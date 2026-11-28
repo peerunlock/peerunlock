@@ -79,3 +79,17 @@ builds. Update and commit `Cargo.lock` when changing dependencies; update
 Report which checks were actually run and any failures or unavailable tools.
 Do not claim that network, initrd, TPM or encrypted-device behavior was tested
 unless it was exercised in the appropriate environment.
+
+## Development environment
+
+The optional development environment in `tools/agents/` provides a jailed
+coding agent with the project's Rust toolchain. Nix access is intentionally
+disabled inside the jail.
+
+Run Cargo builds, formatting, linting and tests directly. If a change
+requires Nix evaluation, Nix package builds, privileged operations or
+encrypted VM integration tests, document the commands that the maintainer
+needs to run.
+
+Do not attempt to bypass sandbox restrictions. Never use real disk-unlocking
+credentials, production identities or actual encrypted root devices in tests.
