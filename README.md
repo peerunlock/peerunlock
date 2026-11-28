@@ -1,0 +1,45 @@
+# PeerUnlock
+
+Peer-to-peer remote disk unlocking without SSH, VPNs, port forwarding, or dedicated key servers.
+
+**Status: initial scaffold. No remote unlocking functionality is implemented. Do not deploy in an initramfs yet.**
+
+PeerUnlock aims to let an administrator manually unlock a LUKS-encrypted Linux server from a laptop or phone. The initial transport will be Iroh, using authenticated encrypted connections with direct connectivity or relay fallback. Public discovery and relay services are availability dependencies, not key custodians.
+
+## Goals
+
+- Explicit human authorization; no unattended release of disk secrets.
+- Pinned peer identities and an administrator-controlled allowlist.
+- No shell, forwarding, or arbitrary command execution in early boot.
+- CLI first, including eventual Termux compatibility; native mobile clients later.
+- NixOS with systemd initrd first; other Linux distributions later.
+- Optional discovery mechanisms and self-hosted relays in the future.
+
+## Development
+
+With stable Rust (edition 2024) or Nix:
+
+```sh
+nix develop
+cargo build --locked --workspace
+cargo test --locked --workspace
+cargo fmt --all -- --check
+cargo clippy --locked --workspace --all-targets -- -D warnings
+```
+
+`nix build .#peerunlock` builds the CLI scaffold; on Linux, `nix build .#peerunlockd` builds the daemon scaffold. Generate and commit `flake.lock` with `nix flake lock` before relying on reproducible Nix builds.
+
+## Layout
+
+- `crates/protocol`: shared wire protocol definitions.
+- `crates/core`: shared client and transport logic.
+- `crates/cli`: `peerunlock` command-line client.
+- `crates/daemon`: `peerunlockd` early-boot daemon.
+
+The first milestone is a manually authorized unlock of an encrypted NixOS VM from a client on another network. See [threat model](docs/THREAT-MODEL.md) and [protocol proposal](docs/PROTOCOL.md).
+
+## License
+
+Licensed under either [MIT](LICENSE-MIT) or [Apache License 2.0](LICENSE-APACHE), at your option.
+
+Unless explicitly stated otherwise, contributions intentionally submitted for inclusion are dual licensed under these same terms, without additional terms or conditions.
