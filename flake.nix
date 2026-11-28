@@ -33,5 +33,58 @@
         } // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
           peerunlockd = mkPackage "peerunlockd";
         });
+      checks = forAll (system:
+        let
+          pkgs = nixpkgs.legacyPackages.${system};
+          packages = self.packages.${system};
+          # Keep the daemon Linux-only, including in workspace checks.
+          workspaceFlags = [ "--workspace" ]
+            ++ pkgs.lib.optionals (!pkgs.stdenv.hostPlatform.isLinux) [
+              "--exclude" "peerunlockd"
+            ];
+          workspaceTests = packages.peerunlock.overrideAttrs (_: {
+            pname = "peerunlock-workspace-tests";
+            cargoTestFlags = workspaceFlags;
+            # cargo test builds its own targets; package checks cover binaries.
+            buildPhase = ''
+              runHook preBuild
+              runHook postBuild
+            '';
+            installPhase = ''
+              runHook preInstall
+              mkdir -p "$out"
+              runHook postInstall
+            '';
+          });
+        in
+        {
+          # Refer to the package outputs so qualification reuses their builds.
+          peerunlock = packages.peerunlock;
+          workspace-tests = workspaceTests;
+          formatting = pkgs.stdenvNoCC.mkDerivation {
+            pname = "peerunlock-formatting";
+            inherit (packages.peerunlock) version src;
+            nativeBuildInputs = [ pkgs.cargo pkgs.rustfmt ];
+            dontConfigure = true;
+            buildPhase = ''
+              runHook preBuild
+              cargo fmt --all -- --check
+              runHook postBuild
+            '';
+            installPhase = ''mkdir -p "$out"'';
+          };
+          clippy = workspaceTests.overrideAttrs (old: {
+            pname = "peerunlock-clippy";
+            nativeBuildInputs = old.nativeBuildInputs ++ [ pkgs.clippy ];
+            buildPhase = ''
+              runHook preBuild
+              cargo clippy --frozen ${pkgs.lib.escapeShellArgs workspaceFlags} --all-targets -- -D warnings
+              runHook postBuild
+            '';
+            doCheck = false;
+          });
+        } // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+          peerunlockd = packages.peerunlockd;
+        });
     };
 }

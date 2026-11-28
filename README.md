@@ -25,9 +25,18 @@ cargo build --locked --workspace
 cargo test --locked --workspace
 cargo fmt --all -- --check
 cargo clippy --locked --workspace --all-targets -- -D warnings
+git diff --check
 ```
 
-`nix build .#peerunlock` builds the CLI scaffold; on Linux, `nix build .#peerunlockd` builds the daemon scaffold. Generate and commit `flake.lock` with `nix flake lock` before relying on reproducible Nix builds.
+The human maintainer runs `nix flake check` outside the agent sandbox for
+authoritative qualification of package compilation, workspace tests, formatting
+and Clippy. The committed `flake.lock` pins the Nix tools and dependencies.
+By default, this checks the current system; the flake supports Linux and macOS,
+with the daemon included only on Linux.
+
+`nix build .#peerunlock` builds the CLI scaffold; on Linux,
+`nix build .#peerunlockd` builds the daemon scaffold.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for contribution and validation policy.
 
 ## Layout
 

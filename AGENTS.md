@@ -61,22 +61,21 @@ protocol messages, secret handling or unlocking.
 - Keep private identities, passphrases and generated secret material out of Git.
   Follow the project's [security reporting policy](SECURITY.md).
 
+### Git review
+
+- Register newly created project files with `git add --intent-to-add -- <path>` so they appear in the maintainer's regular `git diff`.
+- Only register files intentionally created as part of the current task. Do not include generated artifacts, ignored files, secrets or unrelated files.
+- Do not stage file contents, commit or push changes unless explicitly authorized by the maintainer.
+- Run `git diff --check` before reporting completion.
+
 ## Validation
 
-Run the relevant checks from the repository root, using `nix develop` where
-available:
+Follow [CONTRIBUTING.md](CONTRIBUTING.md) for development checks and reporting.
+Agents run relevant Cargo checks and `git diff --check` in their available
+environment. The human maintainer owns authoritative qualification through
+`nix flake check` outside the agent sandbox; agent checks do not replace it.
+For Nix changes, report the required qualification and package build commands.
 
-```sh
-cargo fmt --all -- --check
-cargo clippy --locked --workspace --all-targets -- -D warnings
-cargo test --locked --workspace
-```
-
-For packaging or Nix changes, also run `nix flake check` and the relevant package
-builds. Update and commit `Cargo.lock` when changing dependencies; update
-`flake.lock` intentionally when changing flake inputs.
-
-Report which checks were actually run and any failures or unavailable tools.
 Do not claim that network, initrd, TPM or encrypted-device behavior was tested
 unless it was exercised in the appropriate environment.
 
