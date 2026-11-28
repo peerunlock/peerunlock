@@ -11,7 +11,7 @@ PeerUnlock aims to let an administrator manually unlock a LUKS-encrypted Linux s
 - Explicit human authorization; no unattended release of disk secrets.
 - Pinned peer identities and an administrator-controlled allowlist.
 - No shell, forwarding, or arbitrary command execution in early boot.
-- CLI first, including eventual Termux compatibility; native mobile clients later.
+- CLI first; additional client platforms later.
 - NixOS with systemd initrd first; other Linux distributions later.
 - Optional discovery mechanisms and self-hosted relays in the future.
 
@@ -37,6 +37,11 @@ cargo clippy --locked --workspace --all-targets -- -D warnings
 - `crates/daemon`: `peerunlockd` early-boot daemon.
 
 The first milestone is a manually authorized unlock of an encrypted NixOS VM from a client on another network. See [threat model](docs/THREAT-MODEL.md) and [protocol proposal](docs/PROTOCOL.md).
+
+## Roadmap
+
+See [ROADMAP.md](ROADMAP.md) for the project's direction,
+MVP scope, and development plan.
 
 ## License
 

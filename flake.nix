@@ -19,7 +19,7 @@
           pkgs = nixpkgs.legacyPackages.${system};
           mkPackage = name: pkgs.rustPlatform.buildRustPackage {
             pname = name;
-            version = (builtins.fromTOML (builtins.readFile ./Cargo.toml)).workspace.package.version;
+            version = (fromTOML (builtins.readFile ./Cargo.toml)).workspace.package.version;
             src = pkgs.lib.cleanSource self;
             cargoLock.lockFile = ./Cargo.lock;
             cargoBuildFlags = [ "-p" name ];

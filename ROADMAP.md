@@ -1,0 +1,126 @@
+# PeerUnlock: direction and roadmap
+
+## What we want to build
+
+An encrypted server should be easy to unlock remotely without having to weaken
+its encryption or maintain a separate remote-access infrastructure.
+
+PeerUnlock lets an administrator explicitly unlock a remote machine using a
+trusted client, even when the machine has not yet finished booting. The client
+and server establish an authenticated, encrypted connection, directly where
+possible or through a relay when necessary. Disk unlocking secrets remain under
+the administrator's control rather than being stored on a remote key server.
+
+The first use case is simple: a home server reboots while its administrator is
+away. From a laptop on another network, the administrator can connect, enter
+its LUKS passphrase and let it finish booting.
+
+## Principles
+
+- Manual authorization, not unattended release of disk secrets.
+- No SSH service, VPN, public inbound port forwarding or dedicated key server
+  required for normal operation.
+- Discovery provides reachability, not trust. Pin server identities and
+  explicitly authorize client identities.
+- Public discovery and relay services are acceptable connectivity dependencies;
+  they must not be entrusted with unlocking secrets. Avoid making any
+  project-operated service mandatory.
+- Keep early-boot code small, auditable and narrowly focused on unlocking.
+  No remote shell, arbitrary commands, file transfer or network forwarding.
+- Preserve local console unlocking as a fallback.
+- Prefer proven protocols and libraries. Add abstractions and dependencies when
+  a concrete need arises, not in anticipation of hypothetical features.
+
+See the [threat model](docs/THREAT-MODEL.md) for security requirements and
+limitations. An authenticated endpoint is not proof that a machine is still
+physically safe or that its boot environment has not been compromised.
+
+## MVP
+
+Start with a Linux command-line client (`peerunlock`) and a Linux daemon
+(`peerunlockd`), written in Rust. Use Iroh for connectivity and discovery,
+LUKS for disk encryption and a systemd-based NixOS initrd for the first
+server integration.
+
+The MVP is complete when an administrator can boot a LUKS-encrypted NixOS
+machine, connect from a Linux laptop on a separate network, verify the enrolled
+server identity, enter a passphrase interactively and confirm that the disk
+was successfully unlocked. Neither a separate VPN nor an SSH service should
+be needed. No stored disk-unlocking credentials are required.
+
+### 1. Authenticated connectivity
+
+- [ ] Generate and persist client and server identities.
+- [ ] Enroll peers through explicit, out-of-band public-key exchange.
+- [ ] Establish an Iroh connection and enforce the server-side client allowlist.
+- [ ] Exchange a minimal ping/pong request without root privileges.
+- [ ] Test identity persistence, unauthorized peers, wrong server identities,
+      direct connectivity and relay fallback across separate networks.
+
+### 2. Unlock protocol and local integration
+
+- [ ] Define the versioned, bounded wire protocol and its error semantics.
+- [ ] Report the current pending unlock request.
+- [ ] Accept an interactive passphrase without logging, persisting or passing it
+      through arguments or environment variables.
+- [ ] Deliver the passphrase to the systemd password agent for the configured
+      LUKS device and verify the actual unlock result.
+- [ ] Handle incorrect passphrases, malformed requests, timeouts, disconnects
+      and concurrent local or remote unlock attempts safely.
+
+### 3. Early-boot integration
+
+- [ ] Package the daemon and provide a declarative NixOS module.
+- [ ] Start the daemon in the initrd once networking is available.
+- [ ] Keep disk secrets and client private keys out of the initrd and Nix store.
+- [ ] Support loading server identities from externally managed credentials,
+      including systemd credentials, allowing hardware-backed protection
+      without application-specific TPM integration.
+- [ ] Fail closed if the configured server identity cannot be loaded.
+      Preserve local console unlocking.
+- [ ] Preserve local recovery and terminate the daemon before switching root.
+- [ ] Test successful and unsuccessful unlocks in an encrypted NixOS VM.
+
+### 4. First experimental release
+
+- [ ] Demonstrate the complete workflow across two networks, including a
+      relay-backed connection.
+- [ ] Review the protocol and threat model against the implementation.
+- [ ] Document setup, pairing, key rotation, revocation, failure modes and
+      local recovery.
+- [ ] Publish reproducible build instructions and the experimental limitations.
+
+## Platform scope
+
+| Platform | Priority |
+| --- | --- |
+| NixOS (systemd initrd) | Initial server target |
+| Linux CLI | Initial client target |
+| macOS and Windows CLI | Secondary targets |
+| Android via Termux | Possible best-effort use case |
+| Native Android and iOS clients | Future work |
+| Other Linux distributions | Future work |
+
+Termux compatibility is not an MVP requirement. Keep shared code portable where
+practical, but do not let additional platforms delay a working Linux release.
+
+## Beyond the MVP
+
+Possible directions, not commitments:
+
+- Optional post-boot presence service for authenticated online status
+  and boot completion confirmation.
+- Additional address lookup options: DNS, mDNS and static addresses.
+- User-configurable or self-hosted discovery and relays, potentially under
+  `peerunlock.org`.
+- Native mobile clients, QR-code pairing and OS-protected credentials with
+  explicit user authorization.
+- Multiple encrypted volumes and other storage or initramfs integrations.
+- Document and test TPM-backed server identity protection using systemd
+  encrypted credentials and an appropriate measured boot policy.
+- Explore remote attestation for stronger guarantees of hardware authenticity
+  and boot integrity.
+- Alternative transports if Iroh alone no longer meets a demonstrated need.
+
+Implement these only when the core workflow is reliable and there is a concrete
+reason to expand. The roadmap can evolve as the project develops.
