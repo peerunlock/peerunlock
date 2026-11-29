@@ -1,6 +1,6 @@
 # PeerUnlock protocol
 
-Ping and Pong are implemented. Status, unlock and presence remain proposals.
+Ping/Pong and status queries are implemented. Unlock submission and presence remain proposals.
 See [USER-FLOWS.md](USER-FLOWS.md), [THREAT-MODEL.md](THREAT-MODEL.md) and
 [ROADMAP.md](../ROADMAP.md) for the user experience, security requirements and
 implementation scope.
@@ -30,41 +30,99 @@ and its limitations are described in the threat model. Externally managed
 identity credentials are part of the MVP; TPM-specific provisioning and remote
 attestation are not protocol requirements for the MVP.
 
-## Implemented Ping/Pong wire format
+## Implemented frames
 
-Each direction of one client-initiated bidirectional stream carries exactly one
-frame followed by QUIC FIN. The four-byte unsigned big-endian prefix counts
-payload bytes. The only legal length is one (five bytes total). The payload is
-a canonical CBOR unsigned integer. These complete hex vectors include the prefix:
+One authenticated connection carries one request and its matching response on
+one client-initiated bidirectional stream. Each direction contains a four-byte
+unsigned big-endian payload length, exactly that many CBOR bytes, then QUIC FIN.
+The largest payload is 20 bytes (24 bytes including the prefix). Readers reject
+zero and lengths above 20 before reading a payload. They use a fixed buffer.
 
-| Message | Direction | Bytes |
-| --- | --- | --- |
-| Ping | Client to server | `00 00 00 01 00` |
-| Pong | Server to client | `00 00 00 01 01` |
+The following table specifies every accepted encoding. Integers in the schema
+column are literal unsigned CBOR integers. Brackets denote a definite-length
+CBOR array with fields in the specified order. The example ID has bytes 00
+through 0f. All hex vectors include the length prefix.
 
-Receivers check the prefix before reading the payload into a fixed-size buffer.
-A missing FIN, reset, truncation, extra byte, non-canonical CBOR integer,
-unknown value or wrong direction fails the exchange. Only a complete Ping and
-FIN from an authorized connection elicit Pong and FIN. Errors carry no
-application payload. A second Ping requires a fresh connection.
+| Message | Direction | CBOR schema | Complete frame (hex) |
+| --- | --- | --- | --- |
+| Ping | Client → server | `0` | `00 00 00 01 00` |
+| Pong | Server → client | `1` | `00 00 00 01 01` |
+| StatusRequest | Client → server | `2` | `00 00 00 01 02` |
+| StatusResponse, unavailable | Server → client | `[3, 0]` | `00 00 00 03 82 03 00` |
+| StatusResponse, not awaiting | Server → client | `[3, 1]` | `00 00 00 03 82 03 01` |
+| StatusResponse, awaiting | Server → client | `[3, 2, id]` | `00 00 00 14 83 03 02 50 00 01 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e 0f` |
+
+All fields are required. The only variable field is a definite byte string of
+exactly 16 bytes, required only for awaiting. Only the shortest encoding of
+each integer and length is accepted. Arrays have at most three fields and a
+depth of one. Maps (including duplicate keys), repeated or extra fields, null
+placeholders, tags, indefinite lengths, nested arrays and unknown values all
+fail decoding. The codec matches the fixed layouts directly and treats ID
+bytes as opaque.
+
+Dispatch requires both a valid request and its FIN. Likewise the client accepts
+only the matching response followed by FIN. A reset, truncated header or
+payload, trailing byte or missing FIN fails the exchange. A second request
+requires a fresh connection. A Ping-only daemon can close an admitted stream
+on StatusRequest. The client reports the failed exchange without a disk-state
+inference or fallback to Ping.
+
+## Admission and deadlines
 
 The CLI supplies the expected server ID for each dial. Both sides await the
 authenticated handshake. The server advertises zero incoming stream credit
 during the handshake and grants one bidirectional stream after checking the
 connection's remote ID against its startup allowlist. Denial closes the
-connection with code 1 and an empty reason. Unidirectional streams and
+connection with code 1 and an empty reason before granting stream credit.
+An invalid or expired admitted exchange closes with code 2 and an empty reason.
+Neither closure carries a status frame. Unidirectional streams and
 incoming application datagrams are disabled. Connection and stream receive
-windows are 1 KiB. The daemon admits up to 32 handshake or request workers in
+windows are 1 KiB, sufficient for the largest 24-byte frame. The daemon admits up to 32 handshake or request workers in
 total and refuses excess incoming connections. A sustained flood can still
 occupy those slots and deny service to authorized peers. Binding and connection
 establishment each have a 20-second deadline. Each side has a single
 5-second exchange deadline, including stream establishment and FIN. The
-daemon waits within this budget for the client to close after receiving Pong. SIGINT or
+daemon waits within this budget for the client to close after receiving its response. SIGINT or
 SIGTERM stops admission, cancels workers and closes the endpoint.
 
 A valid Pong confirms that the authenticated server processed the Ping. It
 conveys no disk or boot state. Direct and relay paths use the same wire format
 and trust checks. Incompatible wire changes require a new ALPN.
+
+## Status and local request lifetime
+
+A response is a snapshot for the single configured local unlock target. An
+available source reports either one pending request with an ID, or no pending
+request. An unconfigured or failed source reports unavailable and omits the ID.
+The normal daemon always reports unavailable in this milestone. None of these
+snapshots establishes that a device unlocked or boot completed.
+
+The server assigns an opaque ID when a request becomes current. All authorized
+clients see the same ID across connections for that request's lifetime. Status
+reads do not generate IDs. Replacement, completion and withdrawal invalidate
+the old ID immediately. If the source loses track of continuity, it reports
+unavailable and assigns a fresh ID before reporting a pending request again.
+Clients must treat all 16 bytes as opaque and scope comparisons to the pinned
+server. An ID grants no authority.
+
+Only the test backend currently issues IDs. Fixtures assign a distinct
+eight-byte namespace to each simulated daemon lifetime and append an
+eight-byte big-endian generation, advancing once per new request. State stays
+in memory. Before connecting a real backend, define how it identifies one
+specific local request across rescans and concurrent console activity, how it
+handles multiple candidates and how it issues fresh IDs across restarts.
+Before accepting a submission, revalidate the live request and serialize the
+check and handoff against replacement. An earlier status response alone
+cannot authorize or validate a later attempt.
+
+The CLI distinguishes a valid unavailable response from a failure to obtain
+any response. It reports unauthorized on an authenticated empty-reason denial
+while opening the stream. After admission it treats an interrupted stream as
+ambiguous, including a legacy daemon closing with code 1. Locally identified
+TLS pin-verification failures, unreachable peers, timeouts and invalid or
+unsupported responses have separate diagnostics. Other handshake failures
+use a generic authenticated-connection diagnostic. No failure establishes
+machine or device state.
 
 ## Proposed unlock protocol
 
@@ -74,14 +132,12 @@ commands. Payload limits and CBOR schemas for these operations are undecided.
 
 | Message | Direction | Purpose |
 | --- | --- | --- |
-| `StatusRequest` | Client to server | Query current unlock state. |
-| `StatusResponse` | Server to client | Report whether an unlock is pending and, if so, identify that request. |
 | `UnlockRequest` | Client to server | Submit a passphrase for a specific pending request. |
 | `UnlockResult` | Server to client | Report the verified outcome of that attempt. |
 
 These are logical message types, not final CBOR field names or discriminants.
-The first networking milestone needs only authenticated ping/pong. It must not
-accept passphrases or require root privileges.
+A future implementation must specify how submission follows the status exchange
+and revalidates the observed ID on an authenticated connection.
 
 ## Unlock flow
 

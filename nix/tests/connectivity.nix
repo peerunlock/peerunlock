@@ -70,6 +70,23 @@ pkgs.testers.runNixOSTest {
         assert f"Connected. Authenticated server {server_id}" in output, output
         assert "No valid Pong" in output and "Received Pong." not in output, output
 
+    status = f"status --direct-addr {address}"
+    home_status = f"{status} homeserver"
+    revoked_status = f"--identity-file revoked.key {home_status}"
+
+    def expect_unavailable(arguments: str, target: str = "homeserver") -> None:
+        output = client.succeed(cli(arguments)).splitlines()
+        assert output == [f"{target}\tstatus unavailable\tdirect"], output
+
+    def expect_status_denied(arguments: str) -> None:
+        output = client.fail(cli(arguments) + " 2>&1").splitlines()
+        assert output == ["homeserver\tunauthorized\t-"], output
+
+    expect_unavailable(home_status)
+    expect_unavailable(revoked_status)
+    expect_unavailable(f"{status} {server_id}", server_id)
+    expect_status_denied(f"--identity-file other.key {home_status}")
+
     home_ping = f"{ping} homeserver"
     revoked_ping = f"--identity-file revoked.key {home_ping}"
     expect_pong(home_ping)
@@ -83,12 +100,17 @@ pkgs.testers.runNixOSTest {
     assert "Connected." not in mismatch and "Received Pong." not in mismatch, mismatch
     assert "authenticated connection failed" in mismatch or "connection timed out" in mismatch, mismatch
 
+    wrong_status = client.fail(cli(f"{status} wrong-server") + " 2>&1").splitlines()
+    assert wrong_status == ["wrong-server\tserver identity verification failed\t-"], wrong_status
+
     write_allowlist(client_id)
     server.succeed("systemctl restart peerunlock-test")
     wait_for_bind()
     assert server.succeed(as_operator(daemon + " id")).strip() == server_id
     expect_pong(home_ping)
     expect_denied(revoked_ping)
+    expect_unavailable(home_status)
+    expect_status_denied(revoked_status)
     client.succeed(cli("unpair homeserver"))
     assert "unknown server 'homeserver'" in client.fail(cli(f"{ping} homeserver") + " 2>&1")
     expect_pong(f"{ping} {server_id}")

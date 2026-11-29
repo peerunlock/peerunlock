@@ -125,6 +125,8 @@ fn corrupt_records_fail_the_entire_operation_and_are_preserved() {
             &["unpair", "host"],
             &["pair", "another", &id],
             &["ping", "host"],
+            &["status", "host"],
+            &["status"],
         ] {
             assert!(error(run(args)).contains("enrollment at"));
             assert_eq!(fs::read(&file).unwrap(), bytes);

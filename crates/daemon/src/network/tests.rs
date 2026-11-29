@@ -1,12 +1,13 @@
 //! Real QUIC endpoints on loopback. No relay or address lookup services.
 use super::*;
+use crate::backend::Simulation;
 use iroh::{
     EndpointAddr, SecretKey,
     endpoint::{ConnectError, ConnectingError, ConnectionError, TransportErrorCode, presets},
 };
-use peerunlock::network::{connect, ping};
+use peerunlock::network::{QueryError, connect, ping, status};
 use peerunlock_core::network::bind;
-use peerunlock_protocol::ALPN;
+use peerunlock_protocol::{ALPN, Status};
 use std::time::Duration;
 use tokio::sync::oneshot;
 
@@ -31,11 +32,19 @@ fn start(
     server: &Endpoint,
     peers: &[EndpointId],
 ) -> (oneshot::Sender<()>, tokio::task::JoinHandle<()>) {
+    start_with_backend(server, peers, Backend::Unconfigured)
+}
+
+fn start_with_backend(
+    server: &Endpoint,
+    peers: &[EndpointId],
+    backend: Backend,
+) -> (oneshot::Sender<()>, tokio::task::JoinHandle<()>) {
     let (stop, stopped) = oneshot::channel();
     let ep = server.clone();
     let allowed = peers.iter().copied().collect();
     let task = tokio::spawn(async move {
-        serve(&ep, allowed, async { stopped.await.unwrap() })
+        serve(&ep, allowed, backend, async { stopped.await.unwrap() })
             .await
             .unwrap();
         ep.close().await;
@@ -74,7 +83,9 @@ async fn unauthorized_peer_and_wrong_request_receive_no_pong() {
     );
 
     for invalid in [
-        Message::Pong.frame().to_vec(),
+        Message::Pong.frame(),
+        Message::StatusResponse(Status::Unavailable).frame(),
+        vec![0, 0, 0, 1, 2, 0],
         vec![0xff; 4],
         vec![0, 0, 0, 1],
         vec![0, 0, 0, 1, 0, 0],
@@ -83,13 +94,9 @@ async fn unauthorized_peer_and_wrong_request_receive_no_pong() {
         let (mut send, mut recv) = conn.open_bi().await.unwrap();
         send.write_all(&invalid).await.unwrap();
         send.finish().unwrap();
-        assert!(
-            timeout(REQUEST, expect(&mut recv, Message::Pong))
-                .await
-                .unwrap()
-                .is_err()
-        );
+        assert!(timeout(REQUEST, receive(&mut recv)).await.unwrap().is_err());
     }
+    assert_eq!(observe(&client, &server).await, Ok(Status::Unavailable));
     exchange(&client, &server).await;
     stop.send(()).unwrap();
     task.await.unwrap();
@@ -181,4 +188,102 @@ async fn full_worker_pool_refuses_connections_then_recovers() {
     .unwrap();
     stop.send(()).unwrap();
     task.await.unwrap();
+}
+
+async fn observe(client: &Endpoint, server: &Endpoint) -> Result<Status, QueryError> {
+    let conn = connect(client, address(server), CONNECT).await?;
+    let observation = status(&conn, REQUEST).await;
+    conn.close(0u32.into(), b"");
+    observation
+}
+
+#[tokio::test]
+async fn status_follows_local_lifetime_for_authorized_clients_only() {
+    let (a, b, other, server) = tokio::join!(local(false), local(false), local(false), local(true));
+    let source = Arc::new(std::sync::Mutex::new(Simulation::new([7; 8])));
+    let (stop, task) = start_with_backend(
+        &server,
+        &[a.id(), b.id()],
+        Backend::Simulated(source.clone()),
+    );
+    assert_eq!(observe(&a, &server).await, Ok(Status::NotAwaiting));
+    source.lock().unwrap().replace();
+    let (first, repeated, denied) = tokio::join!(
+        observe(&a, &server),
+        observe(&b, &server),
+        observe(&other, &server)
+    );
+    let Ok(Status::Awaiting(first_id)) = first else {
+        panic!("expected pending request")
+    };
+    assert_eq!(first, repeated);
+    assert_eq!(denied, Err(QueryError::Unauthorized));
+    source.lock().unwrap().replace();
+    let Ok(Status::Awaiting(second_id)) = observe(&a, &server).await else {
+        panic!("expected replacement")
+    };
+    assert_ne!(second_id, first_id);
+    source.lock().unwrap().withdraw();
+    assert_eq!(observe(&b, &server).await, Ok(Status::NotAwaiting));
+    source.lock().unwrap().replace();
+    source.lock().unwrap().fail();
+    assert_eq!(observe(&a, &server).await, Ok(Status::Unavailable));
+    source.lock().unwrap().replace();
+    let Ok(Status::Awaiting(recovered)) = observe(&a, &server).await else {
+        panic!("expected fresh request after recovery")
+    };
+    assert_ne!(recovered, second_id);
+    stop.send(()).unwrap();
+    task.await.unwrap();
+}
+
+#[tokio::test]
+async fn batch_reaches_independent_daemons_despite_unreachable_pin() {
+    use iroh::address_lookup::memory::MemoryLookup;
+    use std::collections::BTreeMap;
+
+    let (one, two) = tokio::join!(local(true), local(true));
+    let lookup = MemoryLookup::new();
+    lookup.add_endpoint_info(address(&one));
+    lookup.add_endpoint_info(address(&two));
+    let builder = Endpoint::builder(presets::Minimal)
+        .clear_ip_transports()
+        .bind_addr("127.0.0.1:0")
+        .unwrap()
+        .address_lookup(lookup);
+    let client = bind(builder, SecretKey::generate()).await.unwrap();
+    let (stop_one, first) = start(&one, &[client.id()]);
+    let source = Arc::new(std::sync::Mutex::new(Simulation::new([9; 8])));
+    let (stop_two, second) = start_with_backend(&two, &[client.id()], Backend::Simulated(source));
+    let mut targets = BTreeMap::from([("absent".into(), SecretKey::generate().public())]);
+    // More aliases than worker slots exercises refilling the batch.
+    for i in 0..6 {
+        targets.insert(
+            format!("host-{i}"),
+            if i % 2 == 0 { one.id() } else { two.id() },
+        );
+    }
+    let results = peerunlock::network::statuses(&client, targets, None)
+        .await
+        .unwrap();
+    assert_eq!(results.len(), 7);
+    assert!(matches!(
+        results["absent"],
+        Err(QueryError::Unreachable | QueryError::TimedOut)
+    ));
+    for i in 0..6 {
+        let observation = results[&format!("host-{i}")].as_ref().unwrap();
+        assert_eq!(
+            observation.status,
+            if i % 2 == 0 {
+                Status::Unavailable
+            } else {
+                Status::NotAwaiting
+            }
+        );
+    }
+    stop_one.send(()).unwrap();
+    stop_two.send(()).unwrap();
+    first.await.unwrap();
+    second.await.unwrap();
 }

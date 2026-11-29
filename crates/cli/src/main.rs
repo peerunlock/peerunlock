@@ -1,14 +1,13 @@
 mod enrollment;
 
-use std::{env, net::SocketAddr, path::PathBuf, process::ExitCode};
+use std::{collections::BTreeMap, env, net::SocketAddr, path::PathBuf, process::ExitCode};
 
 use clap::{Arg, ArgMatches, Command, value_parser};
-use iroh::{Endpoint, endpoint::presets};
-use iroh::{EndpointAddr, EndpointId, SecretKey};
+use iroh::{Endpoint, EndpointId, SecretKey};
 use peerunlock::network;
 use peerunlock_core::{
     identity,
-    network::{CONNECT, REQUEST, bind},
+    network::{CONNECT, REQUEST},
 };
 
 const NAME: &str = env!("CARGO_PKG_NAME");
@@ -34,7 +33,7 @@ fn config_dir(option: &str) -> Result<PathBuf, String> {
 
 fn main() -> ExitCode {
     match execute() {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(code) => code,
         Err(error) => {
             eprintln!("{NAME}: {error}");
             ExitCode::FAILURE
@@ -63,6 +62,11 @@ fn arguments() -> ArgMatches {
         .required(true)
         .value_parser(value_parser!(EndpointId));
     let name = Arg::new("name").required(true);
+    let direct = Arg::new("direct-addr")
+        .long("direct-addr")
+        .value_name("IP:PORT")
+        .value_parser(value_parser!(SocketAddr))
+        .help("Dial this numeric address with public discovery and relays disabled");
     let commands = [
         Command::new("init").about("Create an identity and print its public ID"),
         Command::new("id").about("Print the existing public ID"),
@@ -77,13 +81,11 @@ fn arguments() -> ArgMatches {
         Command::new("ping")
             .about("Ping an enrolled name or an explicitly trusted server ID")
             .arg(Arg::new("name-or-server-id").required(true))
-            .arg(
-                Arg::new("direct-addr")
-                    .long("direct-addr")
-                    .value_name("IP:PORT")
-                    .value_parser(value_parser!(SocketAddr))
-                    .help("Dial this numeric address with public discovery and relays disabled"),
-            ),
+            .arg(direct.clone()),
+        Command::new("status")
+            .about("Query one server or all enrolled servers for a pending unlock request")
+            .arg(Arg::new("name-or-server-id"))
+            .arg(direct),
     ];
     // Define options at each level so conflicting paths across a subcommand are rejected.
     let file = Arg::new("identity-file")
@@ -108,7 +110,7 @@ fn arguments() -> ArgMatches {
         .get_matches()
 }
 
-fn execute() -> Result<(), String> {
+fn execute() -> Result<ExitCode, String> {
     let args = arguments();
     let (command, options) = args.subcommand().expect("required subcommand");
     let store_path = || selected_path(&args, options, "enrollment-dir", "enrollment");
@@ -132,10 +134,10 @@ fn execute() -> Result<(), String> {
         let dir = store_path()?;
         enrollment::list(&dir).map_err(|e| format!("enrollment at {}: {e}", dir.display()))
     };
-    let server = match command {
+    let targets = match command {
         "init" | "id" => {
             println!("{}", load_identity(command == "init")?.public());
-            return Ok(());
+            return Ok(ExitCode::SUCCESS);
         }
         "pair" | "unpair" => {
             let name = options.get_one::<String>("name").expect("required name");
@@ -150,86 +152,129 @@ fn execute() -> Result<(), String> {
             };
             let dir = store_path()?;
             return enrollment::update(&dir, name, id)
+                .map(|()| ExitCode::SUCCESS)
                 .map_err(|e| format!("enrollment at {}: {e}", dir.display()));
         }
         "list" => {
             for (name, id) in list()? {
                 println!("{name}\t{id}");
             }
-            return Ok(());
+            return Ok(ExitCode::SUCCESS);
         }
-        "ping" => {
-            let target = options
-                .get_one::<String>("name-or-server-id")
-                .expect("required target");
-            match target.parse::<EndpointId>() {
-                Ok(id) => id,
-                Err(_) => {
-                    enrollment::validate_name(target)?;
-                    *list()?
-                        .get(target)
-                        .ok_or_else(|| enrollment::unknown(target))?
-                }
+        "ping" | "status" => {
+            if let Some(target) = options.get_one::<String>("name-or-server-id") {
+                let id = match target.parse::<EndpointId>() {
+                    Ok(id) => id,
+                    Err(_) => {
+                        enrollment::validate_name(target)?;
+                        *list()?
+                            .get(target)
+                            .ok_or_else(|| enrollment::unknown(target))?
+                    }
+                };
+                BTreeMap::from([(target.clone(), id)])
+            } else {
+                list()?
             }
         }
         _ => unreachable!("Clap only accepts declared commands"),
     };
+    if targets.is_empty() {
+        println!("No enrolled servers.");
+        return Ok(ExitCode::SUCCESS);
+    }
     let key = load_identity(false)?;
     let direct = options.get_one::<SocketAddr>("direct-addr").copied();
     tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
         .map_err(|_| "cannot start network runtime")?
-        .block_on(run_ping(key, server, direct))
+        .block_on(async {
+            let ep = network::endpoint(key, direct).await?;
+            let result = if command == "ping" {
+                let server = *targets.values().next().expect("ping requires one target");
+                run_ping(&ep, server, direct)
+                    .await
+                    .map(|()| ExitCode::SUCCESS)
+            } else {
+                run_status(&ep, targets, direct).await
+            };
+            ep.close().await;
+            result
+        })
+}
+
+fn error_text(error: network::QueryError) -> &'static str {
+    use network::QueryError::*;
+    match error {
+        TimedOut => "connection or request timed out",
+        Unreachable => "unreachable",
+        IdentityVerification => "server identity verification failed",
+        ConnectionFailed => "authenticated connection failed",
+        Unauthorized => "unauthorized",
+        InvalidResponse => "invalid or unsupported protocol response",
+        Interrupted => "exchange interrupted before a valid response",
+    }
 }
 
 async fn run_ping(
-    key: SecretKey,
+    ep: &Endpoint,
     server: EndpointId,
     direct: Option<SocketAddr>,
 ) -> Result<(), String> {
-    let (builder, addr) = match direct {
-        Some(addr) => {
-            let mut builder = Endpoint::builder(presets::Minimal);
-            // Keep loopback-only qualification inside the local interface, including
-            // in Darwin package sandboxes that restrict wildcard binds.
-            if addr.ip().is_loopback() {
-                let local = if addr.is_ipv4() {
-                    "127.0.0.1:0"
-                } else {
-                    "[::1]:0"
-                };
-                builder = builder
-                    .clear_ip_transports()
-                    .bind_addr(local)
-                    .map_err(|_| "invalid loopback bind address")?;
-            }
-            (builder, EndpointAddr::new(server).with_ip_addr(addr))
+    let conn = network::connect(ep, network::address(server, direct), CONNECT).await.map_err(|e| {
+        if e == network::QueryError::TimedOut {
+            "connection timed out; check server ID, network and daemon availability".into()
+        } else {
+            format!("authenticated connection failed; verify the server ID, daemon and network ({})", error_text(e))
         }
-        None => (Endpoint::builder(presets::N0), server.into()),
-    };
-    let ep = bind(builder, key).await?;
-    let result = async {
-        let conn = network::connect(&ep, addr, CONNECT).await?;
-        println!("Connected. Authenticated server {server}");
-        let response = network::ping(&conn, REQUEST).await;
-        if response.is_ok() {
-            println!("Received Pong.");
-            if let Some(path) = conn.paths().iter().find(|p| p.is_selected()) {
-                if path.is_ip() {
-                    println!("Current path: direct");
-                }
-                if path.is_relay() {
-                    println!("Current path: relay");
-                }
-            }
+    })?;
+    println!("Connected. Authenticated server {server}");
+    let response = network::ping(&conn, REQUEST).await;
+    if response.is_ok() {
+        println!("Received Pong.");
+        if let Some(path) = network::current_path(&conn) {
+            println!("Current path: {path}");
         }
-        conn.close(0u32.into(), b"");
-        response.map_err(|e| {
-            format!("No valid Pong: {e}. Check client authorization and daemon availability")
-        })
     }
-    .await;
-    ep.close().await;
-    result
+    conn.close(0u32.into(), b"");
+    response.map_err(|e| {
+        format!(
+            "No valid Pong: {}. Check client authorization and daemon availability",
+            error_text(e)
+        )
+    })
+}
+
+async fn run_status(
+    ep: &Endpoint,
+    targets: BTreeMap<String, EndpointId>,
+    direct: Option<SocketAddr>,
+) -> Result<ExitCode, String> {
+    use peerunlock_protocol::Status;
+    let results = network::statuses(ep, targets, direct).await?;
+    let mut failures = 0;
+    for (name, result) in &results {
+        match result {
+            Ok(observation) => {
+                let state = match observation.status {
+                    Status::Awaiting(_) => "awaiting unlock",
+                    Status::NotAwaiting => "not awaiting unlock",
+                    Status::Unavailable => "status unavailable",
+                };
+                println!("{name}\t{state}\t{}", observation.path.unwrap_or("-"));
+            }
+            Err(e) => {
+                failures += 1;
+                println!("{name}\t{}\t-", error_text(*e));
+            }
+        }
+    }
+    Ok(if failures == 0 {
+        ExitCode::SUCCESS
+    } else if failures == results.len() {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::from(3)
+    })
 }

@@ -2,7 +2,7 @@
 
 Peer-to-peer remote disk unlocking without SSH, VPNs, port forwarding, or dedicated key servers.
 
-**Development status. The client supports persistent server enrollment. The client and daemon exchange authenticated Ping/Pong using persistent identities. Disk unlocking and initrd integration are future milestones.**
+**Development status. The client supports persistent enrollment, authenticated Ping/Pong and read-only status queries. The normal daemon reports status unavailable until a local unlock backend exists. Disk unlocking and initrd integration are future milestones.**
 
 PeerUnlock aims to let an administrator manually unlock a LUKS-encrypted Linux server from a laptop or phone. The initial transport will be Iroh, using authenticated encrypted connections with direct connectivity or relay fallback. Public discovery and relay services are availability dependencies, not key custodians.
 
@@ -56,16 +56,41 @@ Pairing the same name and ID twice succeeds. Removing a local pin leaves the
 server allowlist intact.
 
 Aliases start with a lowercase ASCII letter and contain up to 32 lowercase
-letters, digits or hyphens. `ping` parses an explicit Iroh ID first (hex or
-base32) and dials it without reading the store. For an alias it looks up the
-pinned ID locally. Unknown names fail before
-network setup. `list` prints tab-separated name and public ID in name order.
+letters, digits or hyphens. Both `ping` and `status` accept an explicit Iroh ID
+(hex or base32) without reading the store. For an alias, both commands look up
+the pinned ID locally. Unknown names fail before network setup. `list` prints tab-separated name and public ID in name order.
 
 Pins live in `$XDG_CONFIG_HOME/peerunlock/enrollment/servers.tsv`, falling
 back to `$HOME/.config/peerunlock/enrollment/servers.tsv`. Use
 `--enrollment-dir DIR` to select an independent store. `--identity-file`
 selects only the private key. Multiple client identities use the same pins
 unless you explicitly select another store. See the [storage details](docs/IDENTITIES.md#server-enrollment).
+
+## Check unlock status
+
+```sh
+peerunlock status homeserver
+peerunlock status "$server_id"
+peerunlock status
+```
+
+The first two commands query one pinned alias or explicitly trusted endpoint ID.
+With no target, the client queries every enrollment in alias order, keeping up
+to four queries in flight. It prints tab-separated target, status and current
+path (`direct`, `relay` or `-` when unavailable). Each dial has a 20-second
+deadline and each exchange has a 5-second deadline. For isolated direct tests,
+`status --direct-addr IP:PORT` supplies the same routing hint to each target.
+
+`awaiting unlock` means the authenticated daemon observed a pending local
+request. `not awaiting unlock` means its backend observed an empty request
+set. The current normal daemon reports `status unavailable` because it has
+no local backend. Connection failures leave the machine's state unknown.
+Status leaves enrollment records untouched and never prompts.
+
+Exit code **0** means every query received a valid status (including
+unavailable), or the store was empty. **1** means local setup failed or all
+queries failed. **2** indicates command-line syntax rejected by the argument
+parser. **3** means some queries received a valid status and others failed.
 
 ## Ping between two machines
 
@@ -143,8 +168,8 @@ The [qualification instructions](CONTRIBUTING.md#maintainer-qualification) cover
 
 - `crates/protocol`: shared wire protocol definitions.
 - `crates/core`: shared identity storage, endpoint setup and stream framing.
-- `crates/cli`: `peerunlock` CLI, authenticated dialing and Ping.
-- `crates/daemon`: `peerunlockd` CLI, connection admission, client authorization and Pong.
+- `crates/cli`: `peerunlock` CLI, authenticated dialing, Ping and status queries.
+- `crates/daemon`: `peerunlockd` CLI, connection admission, client authorization and local status snapshots.
 
 The MVP target is a manually authorized unlock of an encrypted NixOS VM from a client on another network. See [threat model](docs/THREAT-MODEL.md) and [protocol proposal](docs/PROTOCOL.md).
 

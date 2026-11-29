@@ -4,9 +4,9 @@ use std::time::Duration;
 
 use iroh::{
     Endpoint, SecretKey,
-    endpoint::{Builder, QuicTransportConfig, RecvStream},
+    endpoint::{Builder, QuicTransportConfig, ReadExactError, RecvStream},
 };
-use peerunlock_protocol::{FRAME_SIZE, LENGTH_PREFIX, Message};
+use peerunlock_protocol::{MAX_PAYLOAD, Message};
 use tokio::time::timeout;
 
 pub const CONNECT: Duration = Duration::from_secs(20);
@@ -31,28 +31,39 @@ pub async fn bind(builder: Builder, key: SecretKey) -> Result<Endpoint, &'static
     .map_err(|_| "cannot bind endpoint; check local network configuration")
 }
 
-pub async fn expect(recv: &mut RecvStream, expected: Message) -> Result<(), &'static str> {
-    let mut frame = [0; FRAME_SIZE];
-    let (prefix, body) = frame.split_at_mut(LENGTH_PREFIX.len());
-    recv.read_exact(prefix)
-        .await
-        .map_err(|_| "missing or incomplete frame header")?;
-    if prefix != LENGTH_PREFIX {
-        return Err("invalid frame length");
+#[derive(Debug, PartialEq, Eq)]
+pub enum FrameError {
+    Invalid,
+    Interrupted,
+}
+
+impl From<ReadExactError> for FrameError {
+    fn from(error: ReadExactError) -> Self {
+        match error {
+            ReadExactError::FinishedEarly(_) => Self::Invalid,
+            ReadExactError::ReadError(_) => Self::Interrupted,
+        }
     }
-    recv.read_exact(body)
-        .await
-        .map_err(|_| "incomplete frame")?;
-    if Message::decode(&frame) != Some(expected) {
-        return Err("unexpected or malformed message");
+}
+
+pub async fn receive(recv: &mut RecvStream) -> Result<Message, FrameError> {
+    let mut header = [0; 4];
+    recv.read_exact(&mut header).await?;
+    let length = u32::from_be_bytes(header) as usize;
+    let mut buffer = [0; MAX_PAYLOAD];
+    let payload = buffer.get_mut(..length).ok_or(FrameError::Invalid)?;
+    if payload.is_empty() {
+        return Err(FrameError::Invalid);
     }
+    recv.read_exact(payload).await?;
+    let message = Message::decode_payload(payload).ok_or(FrameError::Invalid)?;
     if recv
         .read(&mut [0])
         .await
-        .map_err(|_| "stream reset")?
+        .map_err(|_| FrameError::Interrupted)?
         .is_some()
     {
-        return Err("trailing data after frame");
+        return Err(FrameError::Invalid);
     }
-    Ok(())
+    Ok(message)
 }

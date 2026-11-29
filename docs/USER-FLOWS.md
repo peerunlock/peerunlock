@@ -1,9 +1,9 @@
 # User flows
 
-The client implements `init`, `id`, `pair`, `unpair`, `list` and
-`ping <name-or-server-id>`. The daemon implements `init`, `id` and
-`serve --authorized-peer CLIENT_ID`. For a runnable two-machine example,
-see the [README](../README.md#ping-between-two-machines). Early boot, status,
+The client implements `init`, `id`, `pair`, `unpair`, `list`,
+`ping <name-or-server-id>` and `status [name-or-server-id]`. The daemon
+implements `init`, `id` and `serve --authorized-peer CLIENT_ID`. For a runnable two-machine example,
+see the [README](../README.md#ping-between-two-machines). Early boot,
 unlock and presence below describe future behavior.
 
 PeerUnlock has two primary workflows: pair once, then unlock remotely when
@@ -172,30 +172,37 @@ homeserver	<server-public-id>
 mediaserver	<server-public-id>
 ```
 
-The proposed status command performs authenticated network requests. With no alias it checks enrolled
-servers; with an alias it checks just that server. Requests must have bounded
-timeouts so unreachable peers do not block the entire command indefinitely.
+Use `peerunlock status homeserver` for an enrolled server, or supply an
+explicit verified endpoint ID. With no argument, status queries all pins and
+prints the results in alias order. An empty store prints `No enrolled servers.`
+without loading a client identity. Status never prompts for a passphrase.
 
 ```text
 $ peerunlock status
-NAME          STATUS        CONNECTION
-homeserver    Locked        Relay
-mediaserver   Unreachable   -
+homeserver	status unavailable	direct
+mediaserver	connection or request timed out	-
 ```
 
-| State | Meaning |
+| Status or error | Meaning |
 | --- | --- |
-| Locked | Authenticated unlock daemon reports a pending request for the configured target. |
-| Not awaiting unlock | Authenticated daemon reports no current pending request; this is not proof of successful boot. |
-| Online (optional presence) | Authenticated post-boot presence service responds. |
-| Unreachable | No authenticated response received within the timeout; actual machine state unknown. |
-| Unauthorized | Authenticated server rejected the client, if this can be determined safely. |
-| Identity mismatch | Remote identity could not be verified; do not send secrets. |
+| awaiting unlock | The authenticated daemon reports a current local request. |
+| not awaiting unlock | An available backend observed no pending request. |
+| status unavailable | The daemon lacks a reliable local observation. This is the normal daemon's response today. |
+| unreachable / timed out | The client could not obtain a response. Machine state is unknown. |
+| unauthorized | The authenticated daemon denied stream admission. |
+| server identity verification failed | The client could not verify the expected server identity. |
+| invalid or unsupported protocol response | Peer protocol negotiation or the response encoding, type or completion failed validation. |
+| interrupted / authenticated connection failed | The exchange ended without a valid response or a more specific diagnosis. |
 
-Direct or relay connectivity is informational and may change during a session.
-Do not report cached state as current state or infer that an unreachable machine
-is powered off or already unlocked. No public status or identity enumeration
-interface is required.
+At most four queries run concurrently. Bind and dial each allow 20 seconds.
+The request and response share a 5-second exchange deadline on each side.
+The path column samples Iroh's selected path after a valid response. A dash
+means a path observation is unavailable. Status supplies no post-boot or
+verified disk state.
+
+Exit codes are 0 for all valid responses or an empty store, 1 for local failure
+or no valid responses, 2 for argument-parser errors and 3 for mixed results.
+An authenticated `status unavailable` counts as a valid response.
 
 ## 4. Failure and recovery
 
@@ -303,13 +310,14 @@ presence mode.
 | `peerunlock unpair <name>` | Remove one local enrollment. |
 | `peerunlock list` | List enrollments offline in alias order. |
 | `peerunlock ping <name-or-server-id>` | Authenticate the expected server and request Pong. |
+| `peerunlock status [name-or-server-id]` | Query one server or all enrollments for a pending request. |
 
 | Implemented server command | Purpose |
 | --- | --- |
 | `peerunlockd init`, `peerunlockd id` | Create or display the server public identity. |
-| `peerunlockd serve --authorized-peer <client-id>` | Serve Ping with an explicit startup allowlist. |
+| `peerunlockd serve --authorized-peer <client-id>` | Serve Ping and status with an explicit startup allowlist. |
 
-`status` and `unlock` are future client commands.
+`unlock` is a future client command.
 
 ## 7. MVP boundary
 

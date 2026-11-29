@@ -65,8 +65,14 @@ be needed. No stored disk-unlocking credentials are required.
 
 ### 2. Unlock protocol and local integration
 
-- [ ] Define the versioned, bounded wire protocol and its error semantics.
-- [ ] Report the current pending unlock request.
+- [x] Implement authenticated status queries with bounded CBOR frames and
+      per-server errors. Exercise request lifetimes with a test backend.
+- [x] The maintainer reported that `nix flake check` passed for Milestone 2.1.
+      On Linux this gate covers both packages and the extended two-guest
+      status and revocation test.
+- [ ] Connect status to real local pending requests. The normal daemon
+      currently reports unavailable.
+- [ ] Define bounded secret submission and result messages and their error semantics.
 - [ ] Accept an interactive passphrase without logging, persisting or passing it
       through arguments or environment variables.
 - [ ] Deliver the passphrase to the systemd password agent for the configured

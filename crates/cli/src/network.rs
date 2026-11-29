@@ -1,36 +1,210 @@
-//! Authenticated dialing and Ping for the PeerUnlock client.
+//! Authenticated dialing and one request/response exchange per connection.
 
-use std::time::Duration;
+use std::{collections::BTreeMap, net::SocketAddr, time::Duration};
 
-use iroh::{Endpoint, EndpointAddr, endpoint::Connection};
-use peerunlock_core::network::expect;
-use peerunlock_protocol::{ALPN, Message};
-use tokio::time::timeout;
+use iroh::{
+    Endpoint, EndpointAddr, EndpointId, SecretKey,
+    endpoint::{
+        AuthenticationError, ConnectError, ConnectWithOptsError, ConnectingError, Connection,
+        ConnectionError, TransportErrorCode, presets,
+    },
+};
+use peerunlock_core::network::{CONNECT, FrameError, REQUEST, bind, receive};
+use peerunlock_protocol::{ALPN, DENIED, Message, Status};
+use tokio::{task::JoinSet, time::timeout};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QueryError {
+    TimedOut,
+    Unreachable,
+    IdentityVerification,
+    ConnectionFailed,
+    Unauthorized,
+    InvalidResponse,
+    Interrupted,
+}
+
+pub async fn endpoint(
+    key: SecretKey,
+    direct: Option<SocketAddr>,
+) -> Result<Endpoint, &'static str> {
+    let builder = match direct {
+        None => Endpoint::builder(presets::N0),
+        Some(addr) => {
+            let mut builder = Endpoint::builder(presets::Minimal);
+            // Loopback qualification also runs in Darwin package sandboxes.
+            if addr.ip().is_loopback() {
+                let local = if addr.is_ipv4() {
+                    "127.0.0.1:0"
+                } else {
+                    "[::1]:0"
+                };
+                builder = builder
+                    .clear_ip_transports()
+                    .bind_addr(local)
+                    .map_err(|_| "invalid loopback bind address")?;
+            }
+            builder
+        }
+    };
+    bind(builder, key).await
+}
+
+pub fn address(server: EndpointId, direct: Option<SocketAddr>) -> EndpointAddr {
+    let addr = EndpointAddr::new(server);
+    match direct {
+        Some(ip) => addr.with_ip_addr(ip),
+        None => addr,
+    }
+}
+
+fn connect_error(error: ConnectError) -> QueryError {
+    match error {
+        ConnectError::Connect {
+            source: ConnectWithOptsError::NoAddress { .. },
+            ..
+        } => QueryError::Unreachable,
+        ConnectError::Connecting {
+            source:
+                ConnectingError::HandshakeFailure {
+                    source: AuthenticationError::RemoteId { .. },
+                    ..
+                },
+            ..
+        } => QueryError::IdentityVerification,
+        ConnectError::Connecting {
+            source: ConnectingError::ConnectionError { source, .. },
+            ..
+        }
+        | ConnectError::Connection { source, .. } => match source {
+            ConnectionError::TimedOut => QueryError::TimedOut,
+            // Locally generated TLS bad_certificate or unknown_ca (Iroh's pin check).
+            ConnectionError::TransportError(e)
+                if e.code == TransportErrorCode::crypto(42)
+                    || e.code == TransportErrorCode::crypto(48) =>
+            {
+                QueryError::IdentityVerification
+            }
+            ConnectionError::ConnectionClosed(close)
+                if close.error_code == TransportErrorCode::crypto(120) =>
+            {
+                QueryError::InvalidResponse
+            }
+            ConnectionError::Reset => QueryError::Unreachable,
+            ConnectionError::ConnectionClosed(close)
+                if close.error_code == TransportErrorCode::CONNECTION_REFUSED =>
+            {
+                QueryError::Unreachable
+            }
+            _ => QueryError::ConnectionFailed,
+        },
+        _ => QueryError::ConnectionFailed,
+    }
+}
 
 pub async fn connect(
     ep: &Endpoint,
     addr: EndpointAddr,
     limit: Duration,
-) -> Result<Connection, &'static str> {
-    // Iroh uses addr.id as the expected TLS identity even when lookup supplies addresses.
+) -> Result<Connection, QueryError> {
+    // Iroh uses addr.id as the expected TLS identity even for a numeric routing hint.
     timeout(limit, ep.connect(addr, ALPN))
         .await
-        .map_err(|_| "connection timed out; check server ID, network and daemon availability")?
-        .map_err(|_| "authenticated connection failed; verify the server ID, daemon and network")
+        .map_err(|_| QueryError::TimedOut)?
+        .map_err(connect_error)
 }
 
-pub async fn ping(conn: &Connection, limit: Duration) -> Result<(), &'static str> {
+pub fn current_path(conn: &Connection) -> Option<&'static str> {
+    let paths = conn.paths();
+    let path = paths.iter().find(|p| p.is_selected())?;
+    if path.is_ip() {
+        Some("direct")
+    } else if path.is_relay() {
+        Some("relay")
+    } else {
+        None
+    }
+}
+
+async fn exchange(
+    conn: &Connection,
+    request: Message,
+    limit: Duration,
+) -> Result<Message, QueryError> {
     timeout(limit, async {
-        let (mut send, mut recv) = conn
-            .open_bi()
+        let (mut send, mut recv) = conn.open_bi().await.map_err(|error| match error {
+            // Old servers also used code 1 for malformed traffic AFTER admitting a stream.
+            ConnectionError::ApplicationClosed(close)
+                if close.error_code == DENIED.into() && close.reason.is_empty() =>
+            {
+                QueryError::Unauthorized
+            }
+            _ => QueryError::Interrupted,
+        })?;
+        send.write_all(&request.frame())
             .await
-            .map_err(|_| "cannot open request stream")?;
-        send.write_all(&Message::Ping.frame())
-            .await
-            .map_err(|_| "cannot send Ping")?;
-        send.finish().map_err(|_| "cannot finish Ping")?;
-        expect(&mut recv, Message::Pong).await
+            .map_err(|_| QueryError::Interrupted)?;
+        send.finish().map_err(|_| QueryError::Interrupted)?;
+        receive(&mut recv).await.map_err(|e| match e {
+            FrameError::Invalid => QueryError::InvalidResponse,
+            FrameError::Interrupted => QueryError::Interrupted,
+        })
     })
     .await
-    .map_err(|_| "Ping timed out")?
+    .map_err(|_| QueryError::TimedOut)?
+}
+
+pub async fn ping(conn: &Connection, limit: Duration) -> Result<(), QueryError> {
+    match exchange(conn, Message::Ping, limit).await? {
+        Message::Pong => Ok(()),
+        _ => Err(QueryError::InvalidResponse),
+    }
+}
+
+pub async fn status(conn: &Connection, limit: Duration) -> Result<Status, QueryError> {
+    match exchange(conn, Message::StatusRequest, limit).await? {
+        Message::StatusResponse(status) => Ok(status),
+        _ => Err(QueryError::InvalidResponse),
+    }
+}
+
+pub struct Observation {
+    pub status: Status,
+    pub path: Option<&'static str>,
+}
+
+async fn query(ep: &Endpoint, addr: EndpointAddr) -> Result<Observation, QueryError> {
+    let conn = connect(ep, addr, CONNECT).await?;
+    let result = status(&conn, REQUEST).await.map(|status| Observation {
+        status,
+        path: current_path(&conn),
+    });
+    conn.close(0u32.into(), b"");
+    result
+}
+
+pub async fn statuses(
+    ep: &Endpoint,
+    targets: BTreeMap<String, EndpointId>,
+    direct: Option<SocketAddr>,
+) -> Result<BTreeMap<String, Result<Observation, QueryError>>, &'static str> {
+    const CONCURRENT: usize = 4;
+    let mut targets = targets.into_iter();
+    let mut workers = JoinSet::new();
+    let mut results = BTreeMap::new();
+    loop {
+        while workers.len() < CONCURRENT {
+            let Some((name, server)) = targets.next() else {
+                break;
+            };
+            let ep = ep.clone();
+            workers.spawn(async move { (name, query(&ep, address(server, direct)).await) });
+        }
+        let Some(result) = workers.join_next().await else {
+            break;
+        };
+        let (name, observation) = result.map_err(|_| "status worker terminated unexpectedly")?;
+        results.insert(name, observation);
+    }
+    Ok(results)
 }

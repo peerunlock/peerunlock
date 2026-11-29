@@ -23,7 +23,7 @@ pub fn validate_name(name: &str) -> Result<(), &'static str> {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
     {
         return Err(
-            "use a server name of 1–32 lowercase ASCII letters, digits or hyphens, beginning with a letter, or supply a valid endpoint ID to ping",
+            "use a server name of 1–32 lowercase ASCII letters, digits or hyphens, beginning with a letter, or supply a valid endpoint ID to ping or status",
         );
     }
     // The 32-byte limit excludes both Iroh encodings (52 base32 or 64 hex digits).

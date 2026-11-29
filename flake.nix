@@ -11,7 +11,7 @@
       devShells = forAll (system:
         let pkgs = nixpkgs.legacyPackages.${system}; in {
           default = pkgs.mkShell {
-            packages = with pkgs; [ cargo rustc rustfmt clippy rust-analyzer pkg-config ];
+            packages = with pkgs; [ cargo rustc rustfmt clippy rust-analyzer pkg-config cargo-audit ];
           };
         });
       packages = forAll (system:
@@ -42,8 +42,9 @@
           # Keep the daemon Linux-only, including in workspace checks.
           workspaceFlags = [ "--workspace" ]
             ++ pkgs.lib.optionals (!pkgs.stdenv.hostPlatform.isLinux) [
-              "--exclude" "peerunlockd"
-            ];
+            "--exclude"
+            "peerunlockd"
+          ];
           workspaceTests = packages.peerunlock.overrideAttrs (_: {
             pname = "peerunlock-workspace-tests";
             cargoTestFlags = workspaceFlags;

@@ -1,3 +1,4 @@
+mod backend;
 mod network;
 
 use std::{collections::HashSet, net::SocketAddr, path::PathBuf, process::ExitCode};
@@ -22,7 +23,7 @@ fn main() -> ExitCode {
 
 fn execute() -> Result<(), String> {
     let serve = Command::new("serve")
-        .about("Serve Ping requests from authorized clients")
+        .about("Serve Ping and status requests from authorized clients")
         .arg(
             Arg::new("direct-bind")
                 .long("direct-bind")
@@ -117,7 +118,7 @@ async fn run_server(
     };
     let ep = bind(builder.alpns(vec![peerunlock_protocol::ALPN.to_vec()]), key).await?;
     println!("Local endpoint bound. Server ID: {}", ep.id());
-    let result = network::serve(&ep, allowed, async {
+    let result = network::serve(&ep, allowed, backend::Backend::Unconfigured, async {
         tokio::select! { _ = interrupt.recv() => (), _ = terminate.recv() => () }
     })
     .await;
