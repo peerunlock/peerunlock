@@ -1,6 +1,6 @@
 # NixOS systemd initrd integration
 
-PeerUnlock adds one optional password agent to an existing LUKS2 configuration. The baseline is nixpkgs `78cc855faf4382e44b781c23bf9f456b924ef0e2` with systemd 262.2. This revision always uses systemd in stage 1 and has removed `boot.initrd.systemd.enable`. The earlier VM qualification covered runtime secondary volumes. Full encrypted-root boot qualification remains pending for Milestone 3.2.
+PeerUnlock adds one optional password agent to an existing LUKS2 configuration. The baseline is nixpkgs `78cc855faf4382e44b781c23bf9f456b924ef0e2` with systemd 262.2. This revision always uses systemd in stage 1 and has removed `boot.initrd.systemd.enable`. The pin identifies itself as NixOS 27.05 development. The maintainer qualified runtime secondary volumes and the 3.1 module/image check. The installed EFI guest reported NixOS `27.05pre-git (Axolotl)`, systemd 262.2 and stock systemd-boot 262.2. The maintainer completed two single-entry remote boots with the same server identity and a boot after incorrect-passphrase renewal. Each final client received exit 0. On a fourth boot the link was disconnected after submission. The client received exit 5 after one entry, and the machine reached normal operation with encrypted root mounted and encrypted swap active. The maintainer subsequently reported a passing x86_64 Linux flake check. Local console recovery completed with an invalid initrd identity, a failed backend and a disconnected network. Each case reached `multi-user.target` with one local entry and zero remote handoffs. [Installed-boot qualification record](../review/05-encrypted-boot.md)
 
 ## Configure one target
 
@@ -20,6 +20,26 @@ boot.initrd.services.peerunlock = {
 
 Use the existing attribute name in `boot.initrd.luks.devices`. Its `device` must be `/dev/disk/by-uuid/<uuid>` or `UUID=<uuid>` with a canonical lowercase UUID. Only one configured mapping may select that UUID. PeerUnlock checks the primary LUKS2 header at startup and the directly backed mapping at observation. A label, PARTUUID, guessed UUID, detached header or custom key acquisition needs a different integration. Keep the normal console password agent enabled. The module does not edit crypttab.
 
+For a previously installed encrypted root and encrypted swap sharing a passphrase, the fixture uses ordinary NixOS settings of this form. Substitute the actual LUKS UUIDs from the two outer devices. The root filesystem, swap signature and a single ordinary passphrase slot on each disposable volume are prepared during installation.
+
+```nix
+boot.loader.systemd-boot.enable = true;
+boot.initrd.luks.devices = {
+  cryptroot = {
+    device = "/dev/disk/by-uuid/<root-luks-uuid>";
+    crypttabExtraOpts = [ "x-initrd.attach" "tries=3" "password-cache=yes" ];
+  };
+  cryptswap = {
+    device = "/dev/disk/by-uuid/<swap-luks-uuid>";
+    crypttabExtraOpts = [ "x-initrd.attach" "password-cache=yes" ];
+  };
+};
+fileSystems."/" = { device = "/dev/mapper/cryptroot"; fsType = "ext4"; };
+swapDevices = [ { device = "/dev/mapper/cryptswap"; } ];
+```
+
+The fixture orders the generated swap attach service after the root attach service. This keeps the console on the root prompt across incorrect attempts. After root opens, systemd can read its shared password cache for swap. The two cryptsetup services, kernel keyring and cache lifetime are systemd's responsibility. The packaged client submits to root only. A verified root mapping tells the client nothing about swap or stage 2.
+
 Configure the intended NIC, driver, routes and addressing through the host's existing `boot.initrd.systemd.network` settings. Enable stage-1 networkd explicitly. Production mode uses stage-1 resolved (the pinned networkd default), working DNS, a clock suitable for TLS, and outbound reachability to Iroh's discovery and relay services. At startup the service applies the existing resolved tmpfiles rule for `/etc/resolv.conf` without waiting for all local filesystems. PeerUnlock does not configure DHCP, interfaces, firewall rules or port forwarding. The default N0 preset uses the embedded WebPKI trust roots in the locked Iroh relay library for its TLS configuration, including the HTTPS publisher and resolver. No separately copied OS CA bundle is needed for that preset.
 
 For an isolated test network, optional `directBind = "192.0.2.1:4477";` selects direct-only service. Provide the address before binding, or explicitly choose an IPv4 wildcard bind on the isolated guest and dial its assigned address with `--direct-addr`. Full handshakes, pins and independent authorization on both exchanges apply in either mode.
@@ -38,7 +58,7 @@ The private file is a 32-byte raw seed. Preserve root ownership and mode 0400 or
 
 Choose **exactly one** identity source.
 
-- **Install-time append.** `identityFile` is a quoted filename on the bootloader installation host. The module supplies that string to `boot.initrd.secrets` only when systemd-boot and its append capability are enabled. The installer copies it into a separate cpio archive at installation time. NixOS copies it to `/etc/peerunlock/identity` in stage 1 before the daemon loads it. Use an actual private regular file with restrictive mode. Path literals, interpolated store paths and traversal are unsupported. Never read the seed in Nix or add it to the flake source. The pinned generic fallback for loaders without append support puts secrets in the store. The module declines to configure that fallback. [Pinned appender](https://github.com/NixOS/nixpkgs/blob/78cc855faf4382e44b781c23bf9f456b924ef0e2/nixos/modules/system/boot/stage-1.nix) · [Stage-1 copy service](https://github.com/NixOS/nixpkgs/blob/78cc855faf4382e44b781c23bf9f456b924ef0e2/nixos/modules/system/boot/systemd/initrd-secrets.nix)
+- **Install-time append.** `identityFile` is a quoted filename on the bootloader installation host. The module supplies that string to `boot.initrd.secrets` only when systemd-boot and its append capability are enabled. The installer copies it into a separate cpio archive at installation time. NixOS copies it to `/etc/peerunlock/identity` in stage 1 before the daemon loads it. After that copy succeeds, the module removes only its staging member at `/.initrd-secrets/etc/peerunlock/identity`. The final stage-1 file supports a daemon restart in the same initrd. Switch-root discards that filesystem. The same pathname on the mounted encrypted root refers to the persistent administrator-managed source. Use an actual private regular file with restrictive mode. Path literals, interpolated store paths and traversal are unsupported. Never read the seed in Nix or add it to the flake source. The pinned generic fallback for loaders without append support puts secrets in the store. The module declines to configure that fallback. [Pinned appender](https://github.com/NixOS/nixpkgs/blob/78cc855faf4382e44b781c23bf9f456b924ef0e2/nixos/modules/system/boot/stage-1.nix) · [Stage-1 copy service](https://github.com/NixOS/nixpkgs/blob/78cc855faf4382e44b781c23bf9f456b924ef0e2/nixos/modules/system/boot/systemd/initrd-secrets.nix)
 - **External runtime provisioning.** `runtimeIdentityFile` names a protected file under `/run` already available in stage 1. For a producer service add its name to both `requires` and `after` on `boot.initrd.systemd.services.peerunlock`. The producer must be independent of encrypted root and able to finish before the startup deadline. The producer owns source permissions, lifetime and cleanup, including any files carried across switch-root in `/run`. An externally provisioned systemd credential also works with the daemon's file interface. For example, given an initrd system credential named `peerunlock.identity`, configure the following instead of `identityFile`. Missing or malformed credentials leave remote service unavailable. [Systemd credential acquisition and lifetime](https://systemd.io/CREDENTIALS/)
 
 ```nix
@@ -49,6 +69,20 @@ boot.initrd.systemd.services.peerunlock.serviceConfig.LoadCredential =
 ```
 
 Do not use plaintext `SetCredential`, store-backed `contents`, path interpolation, or Nix-generated files for private keys. No disk passphrase or client private key belongs in an initrd. A plaintext identity appended to an ordinary unencrypted initrd can be extracted by a physical attacker and used to impersonate the server. Keeping it outside the Nix store does not establish hardware identity or boot integrity.
+
+Protect every filesystem containing a bootable copy or backup **before** installation. For a VFAT ESP mounted directly at `/boot`, use a root-owned mount with restrictive file and directory masks.
+
+```nix
+fileSystems."/boot" = {
+  device = "/dev/disk/by-uuid/<esp-filesystem-uuid>";
+  fsType = "vfat";
+  options = [ "uid=0" "gid=0" "fmask=0077" "dmask=0077" ];
+};
+```
+
+Apply the same masks to the installer's first mount of the target ESP. For a separate boot partition, protect that mount and any additional copies too. FAT synthesizes owner and mode from mount options. A `chmod` on an installed FAT file cannot provide independent Unix access control. Verify the active options with `findmnt /boot`, resolve the `initrd` line of the installed loader entry and attempt to open that actual file and the source as an ordinary user. Send any read output to `/dev/null`. Restrict raw block-device access as well. These controls apply while the running OS mediates access. Reading the unencrypted ESP offline still exposes the identity.
+
+The pinned initrd propagates `/run` into stage 2. The append workflow needs no private file there. The daemon's mode-0600 `/run/peerunlockd.attempt` contains per-boot retirement metadata and must survive daemon restarts. With external provisioning, have the producer retire its own files. A unit credential managed through `LoadCredential` follows the service lifetime, while an ordinary file under `/run` can persist. [Pinned switch-root mount](https://github.com/NixOS/nixpkgs/blob/78cc855faf4382e44b781c23bf9f456b924ef0e2/nixos/modules/system/boot/systemd/initrd.nix)
 
 **Signed initrds, UKIs, Lanzaboote and other Secure Boot workflows** must use external runtime provisioning compatible with their signature and credential policies. Do not append bytes after signing. The append flag describes installer capability and cannot detect every external signing hook. The module has no signing hooks or TPM policy and does not require disabling Secure Boot. Qualify the actual credential delivery chain separately.
 
@@ -76,6 +110,19 @@ The service conflicts with and is ordered before switch-root and shutdown. On SI
 
 ## Installation and rotation
 
-Build and run the module check first. For an isolated test configuration, keep a known bootable generation, console access and independent LUKS recovery credentials. Run `nixos-rebuild build --flake .#testguest` before using `nixos-rebuild boot --flake .#testguest` **inside the intended disposable guest**. Verify the selected generation, local prompt and recovery before depending on remote unlocking. A failed credential or networking setup should leave the normal local agent usable. Complete encrypted-root and root/swap boot testing belongs to Milestone 3.2. [Qualification commands](../CONTRIBUTING.md#maintainer-qualification)
+For a new installation, mount the decrypted target root at `/mnt` and the restricted ESP at `/mnt/boot`. Generate or securely provision the dedicated identity at `/mnt/etc/peerunlock/identity` with the permissions above. Read its public ID with `peerunlockd --identity-file /mnt/etc/peerunlock/identity id` and compare it with the client's pin. Supply the verified public client IDs in the installed configuration. Use `identityFile = "/etc/peerunlock/identity"` because `nixos-install` runs the bootloader installer inside the target root. Build the configuration with public inputs alone. Run the normal `nixos-install` workflow for that configuration. The packaged installer writes the base initrd and appends the protected file to the ESP copy. Boot from the installed EFI entry. [Pinned systemd-boot installer](https://github.com/NixOS/nixpkgs/blob/78cc855faf4382e44b781c23bf9f456b924ef0e2/nixos/modules/system/boot/loader/systemd-boot/systemd-boot-builder.py)
+
+For an update, build and run the module check first. For an isolated test configuration, keep a known bootable generation, console access and independent LUKS recovery credentials. Run `nixos-rebuild build --flake .#testguest` before using `nixos-rebuild boot --flake .#testguest` **inside the intended disposable guest**. Verify the selected generation, local prompt and recovery before depending on remote unlocking. A failed credential or networking setup should leave the normal local agent usable. If the new generation fails, select the previous known-working generation in the boot menu, unlock locally and restore the previous configuration before reinstalling. Keep its kernel, initrd, ESP entry and corresponding protected source until recovery has been verified. [Qualification commands](../CONTRIBUTING.md#maintainer-qualification)
 
 To revoke one client, remove its label and rebuild the boot entries. Other verified IDs remain authorized. To rotate a server, provision a new dedicated identity at a new protected path and explicitly verify and re-enroll the new public ID on every client. Keep source files needed by installer rebuilds of older generations. Older boot entries, initrd copies and backups can retain old identities and allowlists. Retire or restrict those copies as part of revocation while retaining a tested local recovery path.
+
+
+## Separate production-network acceptance
+
+Use a disposable EFI VM or dedicated lab machine with independent console access, its own encrypted root and swap and newly enrolled test identities. Keep a working local boot generation. This procedure depends on public services and is a separate release gate.
+
+1. Confirm local recovery on the lab machine. Configure stage-1 NIC drivers, networkd, DHCP or static routing and resolved. Omit `directBind` and every client `--direct-addr` option. Inspect the initrd configuration for the intended uplink, default route and DNS resolver. Verify the RTC or other early time source is suitable for TLS after a cold power-on.
+2. Put the client on a different internet connection, for example a cellular uplink. Use ordinary outbound internet access on both sides, with no VPN, dedicated gateway or PeerUnlock port-forwarding rule. Independently compare the server public ID on the protected source with the enrolled client pin.
+3. Cold-boot the locked machine through its installed bootloader. From the independent client run `peerunlock status <alias>`. Record the authenticated pending state and reported path. If discovery or relay setup fails, use console recovery and inspect the initrd networkd, resolved and PeerUnlock journals for interface readiness, DHCP, DNS and endpoint binding. Verify the configured discovery and relay names resolve and that outbound HTTPS/TLS to the selected relay works from the early-boot network. Record the observed clock and failure before changing the configuration. Stage-2 connectivity alone cannot qualify these prerequisites.
+4. Run `peerunlock unlock <alias>` once and enter the disposable passphrase at its hidden prompt. Record the actual exit and diagnostic. Obtain a verified-target exit 0 in at least one complete run. Confirm the decrypted root's backing UUID, a known root file, active encrypted swap in `/proc/swaps`, `multi-user.target` and daemon termination at the local console. After an unknown result, inspect the machine independently before deciding on a fresh interaction.
+5. Record versions, network conditions, startup and outcome timings, interaction count and observed direct or relay path in the review. Include a run on a network pair that actually needs a relay and shows that path in early boot. For the relay-backed run, retain non-payload flow metadata during the submission or use lab network policy that permits the required discovery and relay connections while preventing a direct peer path. Status and submission use separate connections and can take different paths.

@@ -1,6 +1,6 @@
 # A systemd password agent for one LUKS2 volume
 
-The optional Linux backend answers one explicitly configured, system-wide cryptsetup passphrase prompt. Local console agents continue to work. The maintainer’s Linux flake check passed both runtime VM tests with systemd 262.2. With caching enabled, one remote submission sufficed to open two disposable LUKS2 volumes. Both mappings yielded their expected plaintext. The [initrd module](NIXOS.md) installs this backend. Encrypted-root boot qualification belongs to Milestone 3.2.
+The optional Linux backend answers one explicitly configured, system-wide cryptsetup passphrase prompt. Local console agents continue to work. The maintainer’s Linux flake check passed both runtime VM tests with systemd 262.2. With caching enabled, one remote submission sufficed to open two disposable LUKS2 volumes. Both mappings yielded their expected plaintext. The exported initrd module also passed installed encrypted-root boot and local console recovery on the isolated test network. [NixOS integration](NIXOS.md)
 
 ## Configure a target
 

@@ -2,7 +2,7 @@
 
 Peer-to-peer remote disk unlocking without SSH, VPNs, port forwarding, or dedicated key servers.
 
-**Development status. The client supports persistent enrollment, authenticated Ping/Pong, status queries and interactive request-bound submission. Linux can target one systemd cryptsetup prompt. NixOS VM tests verified runtime LUKS2 unlocking and systemd passphrase reuse across two volumes. A declarative NixOS systemd-initrd module is available. Full encrypted-root boot qualification is pending in Milestone 3.2.**
+**Development status. The client supports persistent enrollment, authenticated Ping/Pong, status queries and interactive request-bound submission. Linux can target one systemd cryptsetup prompt. The exported NixOS module passed an installed EFI boot test on an isolated network. One remote passphrase unlocked root and let systemd activate separately encrypted swap. Local console recovery also passed. Encrypted boot using production discovery and relays across independent networks remains a release requirement.** [Qualification record](review/05-encrypted-boot.md)
 
 PeerUnlock aims to let an administrator manually unlock a LUKS-encrypted Linux server from a laptop or phone. The initial transport will be Iroh, using authenticated encrypted connections with direct connectivity or relay fallback. Public discovery and relay services are availability dependencies, not key custodians.
 
@@ -164,7 +164,7 @@ git diff --check
 
 The human maintainer runs `nix flake check` outside the agent sandbox for
 authoritative qualification of package compilation, workspace tests, formatting
-and Clippy, plus an initrd module/image check and connectivity, secondary-device unlocking and systemd cache-reuse VM tests on Linux. The committed
+and Clippy, plus an initrd module/image check and connectivity, secondary-device unlocking, systemd cache-reuse and installed encrypted-boot VM tests on Linux. The committed
 `flake.lock` pins the Nix tools and dependencies.
 By default, this checks the current system; the flake supports Linux and macOS,
 with the daemon packaged only on Linux. Windows CI is disabled because identity
@@ -172,7 +172,7 @@ permissions, safe file opening and daemon signal handling use Unix APIs.
 
 `nix build .#peerunlock` builds the CLI; on Linux,
 `nix build .#peerunlockd` builds the daemon.
-The [qualification instructions](CONTRIBUTING.md#maintainer-qualification) cover the standalone VM check and KVM requirements. The [milestone review](review/01-authenticated-connectivity.md) records observed paths and outstanding tests.
+The [qualification instructions](CONTRIBUTING.md#maintainer-qualification) cover the individual VM checks and KVM requirements. The [milestone review](review/01-authenticated-connectivity.md) records observed paths and outstanding tests.
 
 ## Layout
 

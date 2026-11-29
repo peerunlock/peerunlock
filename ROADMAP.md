@@ -80,14 +80,14 @@ be needed. No stored disk-unlocking credentials are required.
 - [x] Implement single-target systemd handoff and verification of the configured LUKS2 mapping.
 - [x] Qualify runtime disk unlocking and systemd shared-password reuse in the two [VM checks](review/03-local-unlocking.md).
 - [x] Verify incorrect-passphrase renewal, stale-request rejection and a local console unlock during a pending client interaction in an isolated VM.
-- [ ] Exercise cryptsetup service failure and an expired observation deadline in an encrypted VM.
+- [x] Qualify the extended runtime VM cases for cryptsetup service failure, expired observation and network loss.
 
 ### 3. Early-boot integration
 
 - [x] Provide an opt-in NixOS module for one existing initrd LUKS2 target, explicit authorization and an externally provisioned server identity.
 - [x] Define optional device/network startup, fail-closed credential loading, pre-switch-root shutdown and a module/image qualification check. See the [integration review](review/04-initrd-integration.md).
 - [x] Qualify the initrd module and image check, package builds and runtime VM regressions with the pinned Linux flake.
-- [ ] Test successful and unsuccessful encrypted-root boots, local recovery and single-entry root/swap passphrase reuse through systemd in an encrypted NixOS VM.
+- [x] Test successful and unsuccessful encrypted-root boots, local recovery and single-entry root/swap passphrase reuse through systemd in the [installed encrypted NixOS VM check](review/05-encrypted-boot.md).
 
 ### 4. First experimental release
 

@@ -1,0 +1,235 @@
+# Included by encrypted-boot.nix in the NixOS test driver.
+import hashlib
+import json
+import re
+import shlex
+import time
+from datetime import timedelta
+
+short = timedelta(seconds=35)
+boot_limit = timedelta(minutes=3)
+install_limit = timedelta(minutes=20)
+started = time.monotonic()
+client.start()
+installer.start()
+installer.wait_for_unit("multi-user.target", timeout=boot_limit)
+client.wait_for_unit("multi-user.target", timeout=boot_limit)
+
+
+def public(vm, command):
+    value = vm.succeed(command, timeout=short).strip()
+    assert re.fullmatch("[0-9a-f]{64}", value)
+    return value
+
+
+def power_off(vm):
+    # The guest may close its shell as soon as PID 1 queues poweroff.
+    vm.execute("systemctl --no-block poweroff", check_return=False, check_output=False, timeout=short)
+    vm.wait_for_shutdown(timeout=boot_limit)
+    assert vm.process is not None and vm.process.returncode == 0, f"{vm.name} exited abnormally during poweroff"
+
+
+with subtest("Offline enrollment and build before server key generation"):
+    ids = [public(client, f"peerunlock --identity-file /run/{key}.key init")
+           for key in ("client", "spare", "other")]
+    assert len(set(ids)) == 3
+    peers = shlex.quote(json.dumps({"laptop": ids[0], "spare": ids[1]}))
+    installer.succeed("install -d -m 0700 /tmp/enrollment",
+                      f"cp {enrollment_flake} /tmp/enrollment/flake.nix",
+                      f"cp {installed_config} /tmp/enrollment/installed.nix",
+                      f"echo {peers} > /tmp/enrollment/peers.json",
+                      "nix --extra-experimental-features 'nix-command flakes' build --offline "
+                      "--out-link /run/installed-system path:/tmp/enrollment",
+                      timeout=install_limit)
+    installer.succeed("test -s /run/installed-system/initrd && test ! -e /run/fixture-key",
+                      "install -d -m 0700 /run/fixture-key", timeout=short)
+    sid = public(installer, "peerunlockd --identity-file /run/fixture-key/identity init")
+    assert sid not in ids
+    client.succeed(f"peerunlock --enrollment-dir /run/test-pins pair installed {sid}", timeout=short)
+    for machine in (client, installer):
+        machine.succeed(f"echo {sid} > /run/test-server-id", timeout=short)
+    addr = "192.168.1.3:4477"
+    client.succeed(f"echo {addr} >/run/test-address", timeout=short)
+
+with subtest("Install onto the disposable encrypted disk with stock systemd-boot"):
+    installer.succeed(f"{install_helper} prepare", timeout=boot_limit)
+    installer.succeed("install -d -m 0700 /mnt/etc/peerunlock",
+                      "mv /run/fixture-key/identity /mnt/etc/peerunlock/identity",
+                      timeout=short)
+    assert public(installer, "peerunlockd --identity-file /mnt/etc/peerunlock/identity id") == sid
+    installer.succeed("nixos-install --root /mnt --system $(readlink -f /run/installed-system) "
+                      "--no-channel-copy --no-root-passwd </dev/null", timeout=install_limit)
+    installer.succeed(f"{install_helper} inspect /run/installed-system/initrd",
+                      "install -d -m 0700 /mnt/root",
+                      f"install -m 0644 {verifier_source} /mnt/root/qualification.py",
+                      "umount -R /mnt", "cryptsetup close cryptswap", "cryptsetup close cryptroot",
+                      "udevadm settle && test ! -e /dev/mapper/cryptroot && test ! -e /dev/mapper/cryptswap",
+                      timeout=boot_limit)
+    power_off(installer)
+    server.state_dir = installer.state_dir
+
+
+event_log = server.state_dir / "peerunlock-events"
+
+
+def wait_events(expected, limit):
+    # L = locked in initrd, C = local console ready, P = publisher stopped, R = request retired,
+    # U = root attach completed, B = installed stage-2 test service started.
+    def matches(last):
+        with event_log.open("rb") as stream:
+            observed = stream.read(len(expected) + 1)
+        if observed == expected:
+            return True
+        assert expected.startswith(observed), f"out-of-order boot events {observed!r}, expected {expected!r}"
+        assert not last, f"timed out with boot events {observed!r}, expected {expected!r}"
+        return False
+
+    retry(matches, timeout=limit)
+
+
+def status(key="client", peer="installed"):
+    return f"peerunlock --enrollment-dir /run/test-pins --identity-file /run/{key}.key status {peer} --direct-addr {addr}"
+
+
+def start_locked(scenario):
+    client.succeed("truncate -s 0 /run/test-remote-{entries,prompts}", timeout=short)
+    event_log.write_bytes(b"")
+    start = time.monotonic()
+    server.start()
+    if scenario == "offline":
+        server.block()
+    if scenario in ("clean", "repeat", "renew", "link-loss"):
+        locked = b"LP" if scenario == "link-loss" else b"L"
+        wait_events(locked, boot_limit)
+        client.wait_until_succeeds(status() + " | grep -Ex 'installed[[:space:]]+awaiting unlock[[:space:]]+direct'", timeout=boot_limit)
+        print(f"{scenario}: startup to authenticated pending {time.monotonic() - start:.3f}s")
+        wait_events(locked, short)
+    else:
+        wait_events(b"LC", boot_limit)
+
+
+def job(unit, action, identity="client"):
+    client.succeed('systemd-run --setenv=PATH="$PATH" '
+                   f"--unit={unit} {client_helper} interact {action} {identity}", timeout=short)
+    client.wait_for_file(f"/run/{action}-ready", timeout=short)
+
+
+def milestone(expected=b"LUB"):
+    wait_events(expected, boot_limit)
+    server.wait_for_unit("multi-user.target", timeout=boot_limit)
+    return time.monotonic()
+
+
+def verify(attempts, entries, fault="none"):
+    measured = int(client.succeed("wc -l < /run/test-remote-entries", timeout=short))
+    assert measured == entries
+    prompts = int(client.succeed("wc -l < /run/test-remote-prompts", timeout=short))
+    print(f"remote CLI prompts opened {prompts}, PTY passphrase entries {measured}")
+    print(server.succeed(f"python3 /root/qualification.py verify {sid} {attempts} {fault}", timeout=short).strip())
+    nixos = server.succeed("nixos-version", timeout=short).strip()
+    manager = server.succeed("systemctl show -P Version", timeout=short).strip()
+    assert nixos and manager, "missing installed NixOS or systemd manager version"
+    print(f"NixOS {nixos}, systemd {manager}")
+    info = server.succeed("SYSTEMD_COLORS=0 bootctl --no-pager status", timeout=short)
+    product = re.search(r"Current Boot Loader:\s+Product: (systemd-boot [^\n]+)", info)
+    assert product, "bootctl did not identify systemd-boot as the current EFI loader"
+    print(product[1])
+    # Both timestamps are from this boot and the same guest monotonic clock.
+    root_at = float(server.succeed("cat /run/fixture-root-open", timeout=short))
+    normal_at = int(server.succeed("systemctl show -P ActiveEnterTimestampMonotonic multi-user.target",
+                                   timeout=short)) / 1_000_000
+    assert 0 < root_at <= normal_at
+    print(f"root cryptsetup completion to multi-user.target {normal_at - root_at:.3f}s")
+    return normal_at - root_at
+
+
+def next_boot(fault="none"):
+    server.succeed(f"python3 /root/qualification.py select-fault {fault}", timeout=short)
+    power_off(server)
+
+
+baseline = []
+results = []
+for scenario in ("clean", "repeat", "renew"):
+    with subtest(f"Installed remote boot: {scenario}"):
+        start_locked(scenario)
+        if scenario == "clean":
+            assert client.succeed(status("spare"), timeout=short).split() == ["installed", "awaiting", "unlock", "direct"]
+            assert "unauthorized" in client.fail(status("other"), timeout=short)
+            assert "server identity verification failed" in client.fail(status(peer=ids[2]), timeout=short)
+        elif scenario == "repeat":
+            # Leave a real CLI at its hidden prompt through the cold restart.
+            job("across-boots", "held-stale")
+        else:
+            client.succeed("touch /run/held-stale-continue", timeout=short)
+            client.wait_for_file("/run/held-stale-verified", timeout=short)
+            print(client.succeed(f"{client_helper} interact renew", timeout=boot_limit))
+            assert client.succeed(status(), timeout=short).split() == ["installed", "awaiting", "unlock", "direct"]
+            wait_events(b"L", short)
+        client.succeed("rm -f /run/boot-{continue,ready,result}", timeout=short)
+        job(f"unlock-{scenario}", "boot", "spare" if scenario == "repeat" else "client")
+        start = time.monotonic()
+        client.succeed("touch /run/boot-continue", timeout=short)
+        reached = milestone()
+        client.wait_until_succeeds("test -s /run/boot-result", timeout=boot_limit)
+        exit_code, seconds, message = client.succeed("cat /run/boot-result", timeout=short).strip().split(" ", 2)
+        results.append(int(exit_code))
+        print(f"{scenario}: PTY submission to exit {exit_code} in {seconds}s ({message}); "
+              f"driver release to observed multi-user.target {reached - start:.3f}s")
+        attempts = 2 if scenario == "renew" else 1
+        baseline.append(verify(attempts, 4 if scenario == "renew" else 1))
+        print(server.succeed("journalctl -b -o short-monotonic --no-pager -u peerunlock.service "
+                             "-u initrd-switch-root.service", timeout=short))
+        next_boot("link-loss" if scenario == "renew" else "none")
+assert 0 in results[:2], "neither complete single-entry boot delivered a verified result"
+
+with subtest("Disconnect after acceptance, then switch root with the client awaiting its result"):
+    start_locked("link-loss")
+    client.succeed("rm -f /run/boot-{continue,ready,result}", timeout=short)
+    job("interrupted-boot", "boot")
+    start = time.monotonic()
+    client.succeed("touch /run/boot-continue", timeout=short)
+    wait_events(b"LPR", short)
+    server.block()
+    reached = milestone(b"LPRUB")
+    client.wait_until_succeeds("test -s /run/boot-result", timeout=boot_limit)
+    result = client.succeed("cat /run/boot-result", timeout=short).strip()
+    assert result.startswith("5 ") and "interrupted before a valid result" in result
+    verify(1, 1)
+    server.succeed("test -f /run/fixture-link-loss-complete", "grep -x 0 /run/fixture-vlan-carrier", timeout=short)
+    print(f"Disconnected boot: {result}; remote entries 1, local handoffs 1, console entries 0; "
+          f"driver release to observed multi-user.target {reached - start:.3f}s")
+    next_boot("invalid-identity")
+
+for scenario, following in [("invalid-identity", "invalid-history"), ("invalid-history", "offline"), ("offline", "none")]:
+    with subtest(f"Local console recovery: {scenario}"):
+        start_locked(scenario)
+        rc, observation = client.execute(status(), timeout=short)
+        assert rc == 1 and observation.strip() in {
+            f"installed\t{reason}\t-" for reason in
+            ("unreachable", "connection or request timed out", "authenticated connection failed")
+        }, f"unexpected status during {scenario}: {rc} {observation!r}"
+        wait_events(b"LC", short)
+        # Raw serial input is unlogged by the pinned driver. The installed
+        # systemd console agent has disabled echo while reading this answer.
+        secret = hashlib.sha256(b"peerunlock-vm-only/vault" + sid.encode()).hexdigest()
+        start = time.monotonic()
+        server.send_console(secret + "\n")
+        del secret
+        reached = milestone(b"LCUB")
+        print(f"{scenario}: console entry to observed multi-user.target {reached - start:.3f}s; "
+              "remote entries 0, remote handoffs 0, console entries 1")
+        delay = verify(0, 0, scenario)
+        diagnosis = {"invalid-identity": "invalid identity format",
+                     "invalid-history": "cannot lock or validate the per-boot attempt record"}.get(scenario)
+        if diagnosis and diagnosis not in server.get_console_log():
+            server.succeed(f"journalctl -b -u peerunlock.service --grep={shlex.quote(diagnosis)} --quiet",
+                           timeout=short)
+        if scenario == "offline":
+            server.succeed("grep -x 0 /run/fixture-vlan-carrier", timeout=short)
+        # Catch a stalled optional unit eating its 30s startup budget after
+        # decryption. Compare like-for-like guest milestones on this builder.
+        assert delay < max(baseline) + 10, f"inspect {scenario} post-unlock boot ordering ({delay:.3f}s)"
+        next_boot(following)
+power_off(client)
+print(f"Encrypted-boot machine test elapsed {time.monotonic() - started:.3f}s")

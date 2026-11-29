@@ -10,14 +10,14 @@ let
   requester = "${pkgs.systemd}/bin/.systemd-cryptsetup-wrapped";
   python = pkgs.python3.withPackages (p: [ p.pexpect ]);
   fixture = "${python}/bin/python ${./unlock-fixture.py}";
-  volume = name: uuid: {
+  volume = name: uuid: tries: {
     # Same attach operation and shared keyring as crypttab-generated services.
     # Start only after the harness has formatted the secondary disks.
     serviceConfig = {
       Type = "oneshot";
       RemainAfterExit = true;
       KeyringMode = "shared";
-      ExecStart = "${cryptsetup} attach ${name} /dev/disk/by-uuid/${uuid} none luks,tries=3,password-cache=${cache}";
+      ExecStart = "${cryptsetup} attach ${name} /dev/disk/by-uuid/${uuid} none luks,tries=${toString tries},password-cache=${cache}";
       ExecStop = "${cryptsetup} detach ${name}";
     };
   };
@@ -37,8 +37,9 @@ in pkgs.testers.runNixOSTest {
     boot.kernelModules = [ "dm-crypt" ];
     environment.systemPackages = [ packages.peerunlockd pkgs.cryptsetup pkgs.systemd pkgs.util-linux ];
     networking.firewall.allowedUDPPorts = [ 4477 ];
-    systemd.services.test-vault = volume "vault" vault;
-    systemd.services.test-aux = volume "aux" aux;
+    systemd.services.test-vault = volume "vault" vault 3;
+    systemd.services.test-aux = volume "aux" aux 3;
+    systemd.services.test-last-try = pkgs.lib.mkIf (!reuse) (volume "vault" vault 1);
     systemd.services.peerunlock-test.serviceConfig = {
       LimitCORE = 0;
       EnvironmentFile = "/run/test-allowlist";
@@ -88,8 +89,8 @@ in pkgs.testers.runNixOSTest {
     server.succeed("systemctl --no-ask-password --no-block start test-vault test-aux")
     def request(uuid: str) -> str:
         cmd = f"grep -lxF 'Id=cryptsetup:/dev/disk/by-uuid/{uuid}' /run/systemd/ask-password/ask.*"
-        server.wait_until_succeeds(cmd)
-        paths = server.succeed(cmd).splitlines()
+        server.wait_until_succeeds(cmd, timeout=timedelta(seconds=60))
+        paths = server.succeed(cmd, timeout=timedelta(seconds=30)).splitlines()
         assert len(paths) == 1
         return paths[0]
 
@@ -141,6 +142,78 @@ in pkgs.testers.runNixOSTest {
         client.succeed("touch /run/console-won-continue")
         client.wait_until_succeeds("test -e /run/console-won-verified")
 
+    if not reuse:
+        # Freeze the verified publisher at its live password socket. A stopped
+        # process still owns the descriptors and the kernel queues one datagram.
+        # No daemon hook or shortened production deadline is involved.
+        command_limit = timedelta(seconds=40)
+        for case in ("timeout", "service-failed", "lost-result"):
+            with subtest(f"Accepted local handoff: {case}"):
+                unit = "test-last-try" if case == "service-failed" else "test-vault"
+                server.succeed("systemctl --no-ask-password stop test-vault",
+                               "udevadm settle && test ! -e /dev/mapper/vault",
+                               f"systemctl --no-ask-password --no-block start {unit}", timeout=command_limit)
+                ask = request("${vault}")
+                pid = int(server.succeed(f"sed -n 's/^PID=//p' {ask}", timeout=command_limit).strip())
+                socket = server.succeed(f"sed -n 's/^Socket=//p' {ask}", timeout=command_limit).strip()
+                assert re.fullmatch("/run/systemd/ask-password/+sck[.][a-zA-Z0-9]+", socket)
+                # A connected sender can put the receiving datagram socket in
+                # ESTAB. Match its literal local address and read Recv-Q.
+                receive_queue = (f"ss -xanH | awk -v path='{socket}' "
+                                 """'$1 == "u_dgr" && $5 == path {print $3}'""")
+                extent = "stat -c %s /run/peerunlockd.attempt"
+                before = int(server.succeed(extent, timeout=command_limit))
+                server.succeed(f"test /proc/{pid}/exe -ef ${requester}", f"kill -STOP {pid}", timeout=command_limit)
+                try:
+                    assert server.succeed(receive_queue, timeout=command_limit).strip() == "0", "expected one empty requester queue"
+                    if case != "service-failed":
+                        client.succeed("rm -f /run/held-busy-{ready,continue,verified}",
+                                       'systemd-run --setenv=PATH="$PATH" '
+                                       f"--unit=held-{case} {fixture} interact held-busy", timeout=command_limit)
+                        client.wait_for_file("/run/held-busy-ready", timeout=timedelta(seconds=30))
+                    client.succeed('systemd-run --setenv=PATH="$PATH" '
+                                   f"--unit={case} {fixture} interact {case}", timeout=command_limit)
+                    server.wait_until_succeeds(f'test "$({receive_queue})" -gt 0', timeout=timedelta(seconds=30))
+                    assert int(server.succeed(extent, timeout=command_limit)) == before + 56
+                    if case == "lost-result":
+                        client.block()
+                    if case == "service-failed":
+                        # Real cryptsetup exhausts its last try and cleans up
+                        # its publication. SIGKILL would strand a stale file.
+                        server.succeed(f"kill -CONT {pid}", timeout=command_limit)
+                        server.wait_until_succeeds("systemctl is-failed test-last-try.service", timeout=command_limit)
+                        assert server.succeed("systemctl show -P Result test-last-try", timeout=command_limit).strip() == "exit-code"
+                    # Explicit server Unknown after 60s vs no valid result
+                    # across a disconnected link. Neither can imply cancellation.
+                    client.wait_for_file(f"/run/{case}-verified", timeout=timedelta(seconds=100))
+                    print(client.succeed(f"journalctl -u {case}.service --no-pager -o cat", timeout=command_limit))
+                    if case == "lost-result":
+                        client.unblock()
+                    server.succeed("test ! -e /dev/mapper/vault", timeout=command_limit)
+                    authorize(cid)
+                    assert client.succeed("peerunlock --identity-file /run/client.key " + status, timeout=command_limit).split() == [
+                        sid, "not", "awaiting", "unlock", "direct"]
+                    if case != "service-failed":
+                        assert request("${vault}") == ask
+                        client.succeed("touch /run/held-busy-continue", timeout=command_limit)
+                        client.wait_for_file("/run/held-busy-verified", timeout=timedelta(seconds=30))
+                        assert int(server.succeed(extent, timeout=command_limit)) == before + 56
+                        # Late completion after a timed-out or disconnected
+                        # client and a daemon restart, with no second answer.
+                        server.succeed(f"kill -CONT {pid}", timeout=command_limit)
+                    else:
+                        server.succeed("systemctl --no-ask-password --no-block start test-vault", timeout=command_limit)
+                        assert request("${vault}") != ask
+                        awaiting()
+                        server.succeed(f"{fixture} local vault", timeout=command_limit)
+                    server.wait_for_unit("test-vault.service", timeout=timedelta(seconds=90))
+                    server.succeed(f"{fixture} verify vault /dev/disk/by-id/virtio-peerunlock-vault", timeout=command_limit)
+                    assert int(server.succeed(extent, timeout=command_limit)) == before + 56
+                finally:
+                    if case == "lost-result":
+                        client.unblock()
+                    # Do not leave a stopped service on a driver assertion.
+                    server.execute(f"systemctl --no-ask-password kill --signal=CONT {unit}", timeout=command_limit)
     server.succeed("systemctl --no-ask-password stop peerunlock-test test-vault test-aux",
                    "udevadm settle", "test ! -e /dev/mapper/vault && test ! -e /dev/mapper/aux")
   '';

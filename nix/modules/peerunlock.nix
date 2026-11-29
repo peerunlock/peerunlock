@@ -75,7 +75,9 @@ in {
       description = ''
         Quoted absolute filename on the installation host for a dedicated root-owned
         0400 or 0600 server identity. Opts into the systemd-boot installer appending
-        plaintext to an ordinary initrd. Use runtimeIdentityFile for signed images.
+        plaintext to an ordinary initrd. Restrict access to the installed ESP
+        and boot files, including mount-wide file and directory masks on VFAT.
+        Use runtimeIdentityFile for signed images.
       '';
     };
     runtimeIdentityFile = mkOption {
@@ -137,6 +139,11 @@ in {
     # Never even define a fallback store input when assertions are bypassed by
     # evaluating system.build.initialRamdisk directly.
     boot.initrd.secrets = lib.mkIf canAppend { ${appendedPath} = cfg.identityFile; };
+    # The NixOS oneshot has finished copying this member to its final stage-1
+    # location. Keep that file for daemon restarts until switch-root.
+    boot.initrd.systemd.services.initrd-nixos-copy-secrets = lib.mkIf canAppend {
+      serviceConfig.ExecStartPost = "/bin/rm -f -- /.initrd-secrets${appendedPath}";
+    };
     boot.initrd.systemd.storePaths = [ daemon requester ];
     boot.initrd.systemd.services.peerunlock = lib.mkIf (canAppend || runtimeValid) {
       description = "PeerUnlock initrd password agent";

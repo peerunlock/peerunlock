@@ -1,0 +1,202 @@
+"""Run only in the disposable installer or its installed stage-2 guest."""
+import gzip
+import json
+import os
+from pathlib import Path
+import pwd
+import stat
+import subprocess
+import sys
+
+
+def run(*args, data=None):
+    return subprocess.run(args, input=data, check=True, stdout=subprocess.PIPE).stdout
+
+
+source = Path("/etc/peerunlock/identity")
+disk = Path("/dev/disk/by-id/virtio-root")
+volumes = {
+    "cryptroot": (2, "3270a759-c596-40ca-b7af-3ba9638a97d4"),
+    "cryptswap": (3, "eda8896a-80b2-42ab-9d38-5bc4152f09ac"),
+}
+
+
+def prepare():
+    # Refuse anything except the harness's blank, unmounted 8 GiB virtio disk.
+    assert disk.resolve(strict=True) == Path("/dev/vda")
+    assert run("blockdev", "--getsize64", disk).strip() == str(8192 << 20).encode()
+    assert run("lsblk", "-nr", "-o", "TYPE", disk).split() == [b"disk"]
+    assert not run("lsblk", "-nr", "-o", "MOUNTPOINTS", disk).strip()
+    assert not list(Path("/sys/class/block/vda/holders").iterdir())
+    assert subprocess.run(["blkid", "-p", disk], stdout=subprocess.DEVNULL).returncode == 2
+    run("parted", "-s", disk, "--", "mklabel", "gpt",
+        "mkpart", "ESP", "fat32", "1MiB", "513MiB", "set", "1", "esp", "on",
+        "mkpart", "system", "513MiB", "7936MiB", "mkpart", "paging", "7936MiB", "100%")
+    run("udevadm", "settle")
+    run("mkfs.vfat", "-F32", "-n", "PUESP", f"{disk}-part1")
+    # Same public fixture derivation as the client PTY. No disk key in argv,
+    # environment, disk file, store or console log.
+    import hashlib
+    sid = Path("/run/test-server-id").read_bytes().strip()
+    secret = hashlib.sha256(b"peerunlock-vm-only/vault" + sid).hexdigest().encode()
+    for name, (part, uuid) in volumes.items():
+        raw = f"{disk}-part{part}"
+        run("cryptsetup", "luksFormat", "--batch-mode", "--type", "luks2",
+            "--uuid", uuid, "--pbkdf", "argon2id", "--pbkdf-memory", "32768",
+            "--iter-time", "200", "--key-file", "-", raw, data=secret)
+        run("cryptsetup", "open", "--key-file", "-", raw, name, data=secret)
+    run("mkfs.ext4", "-q", "/dev/mapper/cryptroot")
+    run("mkswap", "/dev/mapper/cryptswap")
+    run("mount", "--mkdir", "/dev/mapper/cryptroot", "/mnt")
+    run("mount", "--mkdir", "-o", "uid=0,gid=0,fmask=0077,dmask=0077",
+        f"{disk}-part1", "/mnt/boot")
+    (Path("/mnt") / "encrypted-root-marker").write_bytes(sid)
+
+
+def private_file(path):
+    info = path.lstat()
+    assert stat.S_ISREG(info.st_mode) and info.st_uid == info.st_gid == 0
+    assert stat.S_IMODE(info.st_mode) in (0o400, 0o600) and info.st_size == 32
+
+
+def denied(path):
+    # Actually open it as nobody. An absent file or broken symlink is a failure.
+    assert path.is_file()
+    nobody = pwd.getpwnam("nobody")
+    result = subprocess.run([sys.executable, "-c",
+        "import errno, os, sys\ntry: os.open(sys.argv[1], os.O_RDONLY)\n"
+        "except PermissionError as e: sys.exit(0 if e.errno == errno.EACCES else 1)\n"
+        "sys.exit(1)", path], user=nobody.pw_uid, group=nobody.pw_gid, extra_groups=[])
+    assert result.returncode == 0
+
+
+def entry(boot):
+    found, = (boot / "loader/entries").glob("*.conf")
+    return found
+
+
+def artifact(boot):
+    path, = [line.split()[1] for line in entry(boot).read_text().splitlines()
+             if line.startswith("initrd ")]
+    image = boot / path.lstrip("/")
+    assert image.resolve(strict=True).is_relative_to(boot)
+    return image
+
+
+def inspect(base):
+    key = Path("/mnt") / source.relative_to("/")
+    private_file(key)
+    installed = artifact(Path("/mnt/boot"))
+    denied(key)
+    denied(installed)
+    pristine = Path(base).read_bytes()
+    # Compare the exact installed prefix, then list/extract only the appended
+    # archive in memory. Never extract a private file into a build directory.
+    with installed.open("rb") as f:
+        assert f.read(len(pristine)) == pristine
+        archive = gzip.decompress(f.read())
+    member = ".initrd-secrets/etc/peerunlock/identity"
+    image = gzip.decompress(pristine)
+    assert key.read_bytes() not in image
+    members = run("cpio", "-it", "--quiet", data=image).decode().splitlines()
+    assert not {member, "etc/peerunlock/identity"} & {str(Path(p)) for p in members}
+    names = run("cpio", "-it", "--quiet", data=archive).decode().splitlines()
+    stored, = [p for p in names if str(Path(p)) == member]
+    assert run("cpio", "-i", "--quiet", "--to-stdout", stored, data=archive) == key.read_bytes()
+
+
+def verify(sid, attempts, fault):
+    assert Path("/run/fixture-started-locked").is_file()
+    assert Path("/encrypted-root-marker").read_text() == sid
+    private_file(source)
+    assert run("peerunlockd", "--identity-file", source, "id").decode().strip() == sid
+    denied(source)
+    boot = Path("/boot")
+    assert run("findmnt", "-no", "FSTYPE", "-M", boot).strip() == b"vfat"
+    assert boot.stat().st_dev == os.stat(f"{disk}-part1").st_rdev
+    image = artifact(boot)
+    for path in (boot, image):
+        info = path.stat()
+        assert info.st_uid == 0 and info.st_mode & 0o077 == 0
+    denied(image)
+    for name, (part, uuid) in volumes.items():
+        raw = Path(f"{disk}-part{part}").resolve(strict=True)
+        assert Path(f"/dev/disk/by-uuid/{uuid}").samefile(raw)
+        assert run("cryptsetup", "luksUUID", raw).decode().strip() == uuid
+        header = json.loads(run("cryptsetup", "luksDump", "--dump-json-metadata", raw))
+        assert len(header["keyslots"]) == 1 and not header["tokens"]
+        mapping = Path("/dev/mapper", name)
+        dm = Path("/sys/class/block", mapping.resolve(strict=True).name)
+        assert (dm / "dm/uuid").read_text().strip() == f"CRYPT-LUKS2-{uuid.replace('-', '')}-{name}"
+        slave, = (dm / "slaves").iterdir()
+        assert slave.name == raw.name and (dm / "dm/suspended").read_text().strip() == "0"
+        print(f"{name} on {raw} with LUKS2 UUID {uuid}")
+    root = os.stat("/dev/mapper/cryptroot").st_rdev
+    assert os.stat("/").st_dev == root
+    assert os.stat("/nix/store").st_dev == root
+    swap, = Path("/proc/swaps").read_text().splitlines()[1:]
+    assert Path(swap.split()[0]).samefile("/dev/mapper/cryptswap")
+    assert int(swap.split()[2]) > 0
+    print(f"/ and /nix/store on {os.major(root)}:{os.minor(root)}, active swap {swap.split()[2]} KiB")
+
+    assert not Path("/run/fixture-staging-remains").exists()
+    stage1_size = 0 if fault == "invalid-identity" else 32
+    assert Path("/run/fixture-credential").read_text().strip() in {
+        f"0:400:{stage1_size}", f"0:600:{stage1_size}"}
+    record = Path("/run/peerunlockd.attempt")
+    if fault == "invalid-identity":
+        assert not record.exists()
+    elif fault == "invalid-history":
+        assert record.read_bytes() == b""
+    else:
+        history = record.read_bytes()
+        assert history.startswith(b"PUHIST1\n") and len(history) == 8 + 56 * int(attempts)
+        print(f"retired local publications {(len(history) - 8) // 56}")
+    # Check the regular, seed-sized files on /run's own tmpfs, including hidden
+    # directories. Avoid procfs, Nix store symlinks, sockets and device files.
+    seed = source.read_bytes()
+    for item in run("find", "-P", "/run", "-ignore_readdir_race", "-xdev", "-type", "f", "-size", "32c", "-print0").split(b"\0"):
+        if item:
+            try:
+                assert Path(os.fsdecode(item)).read_bytes() != seed
+            except FileNotFoundError:
+                pass  # Transient PID file.
+    for name in ("/.initrd-secrets/etc/peerunlock/identity",
+                 "/run/credentials/peerunlock.service/identity", "/run/initramfs/etc/peerunlock/identity"):
+        assert not Path(name).exists()
+    if fault in ("none", "offline"):
+        events = {}
+        for line in run("journalctl", "-b", "-o", "json", "UNIT=peerunlock.service").splitlines():
+            row = json.loads(line)
+            if "MESSAGE_ID" in row:
+                events[row["MESSAGE_ID"]] = int(row["__MONOTONIC_TIMESTAMP"])
+        stopping = events.get("de5b426a63be47a7b6ac3eaac82e2f6f")
+        stopped = events.get("9d1aaa27d60140bd96365438aad20286")
+        if stopping is not None and stopped is not None:
+            assert stopped >= stopping
+            print(f"initrd daemon stop job {(stopped - stopping) / 1e6:.3f}s")
+        else:
+            print("initrd stop interval unavailable in the retained journal")
+    assert not run("ss", "-Hlun", "sport = :4477").strip()
+    assert subprocess.run(["pgrep", "-x", "peerunlockd"]).returncode == 1
+
+
+def select_fault(name):
+    recovery = ("invalid-identity", "invalid-history", "offline")
+    assert name in (*recovery, "link-loss", "none")
+    path = entry(Path("/boot"))
+    lines = path.read_text().splitlines()
+    index, = [i for i, line in enumerate(lines) if line.startswith("options ")]
+    args = [a for a in lines[index].split() if not a.startswith("rd.systemd.wants=fixture-")]
+    if name not in ("none", "offline"):
+        args.append(f"rd.systemd.wants=fixture-{name}.service")
+    if name in recovery:
+        args.append("rd.systemd.wants=fixture-console-ready.service")
+    lines[index] = " ".join(args)
+    path.write_text("\n".join(lines) + "\n")
+
+
+if __name__ == "__main__":
+    # Tracebacks need no data buffers, only identify the failing assertion.
+    {"prepare": prepare, "inspect": inspect, "verify": verify,
+     "select-fault": select_fault}[sys.argv[1]](*sys.argv[2:])

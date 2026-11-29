@@ -56,18 +56,32 @@ def verify(name, device):
         assert disk.read(len(marker(name))) == marker(name)
 
 
-def prompt():
+def count_event(filename):
+    counter = Path(filename)
+    if counter.exists():
+        with counter.open("ab") as f:
+            f.write(b"\n")
+
+
+def prompt(target=None, identity="client"):
     peer = Path("/run/test-server-id").read_text().strip()
     address = Path("/run/test-address").read_text().strip()
-    child = pexpect.spawn("peerunlock", ["--identity-file", "/run/client.key", "unlock",
-                          peer, "--direct-addr", address], timeout=85)
+    child = pexpect.spawn("peerunlock", ["--identity-file", f"/run/{identity}.key",
+                          "--enrollment-dir", "/run/test-pins", "unlock",
+                          target or peer, "--direct-addr", address], timeout=85)
     child.expect_exact(b"Passphrase: ")
+    count_event("/run/test-remote-prompts")
     return child
+
+
+def enter(child, label):
+    child.sendline(password(label))
+    count_event("/run/test-remote-entries")
 
 
 def answer(child, label, message, code):
     start = time.monotonic()
-    child.sendline(password(label))
+    enter(child, label)
     # Avoid printing pexpect's buffer on failure (it could contain echoed input).
     finish(child, message, code)
     print(f"Unlock exit {code} after {time.monotonic() - start:.3f}s", flush=True)
@@ -81,8 +95,17 @@ def finish(child, message, code):
     assert child.exitstatus == code
 
 
-def interact(action):
-    child = prompt()
+def gate(action, seconds=180):
+    Path(f"/run/{action}-ready").touch()
+    deadline = time.monotonic() + seconds
+    while not Path(f"/run/{action}-continue").exists():
+        if time.monotonic() >= deadline:
+            raise RuntimeError("held interaction timed out")
+        time.sleep(0.1)
+
+
+def interact(action, identity="client"):
+    child = prompt("installed" if action in ("boot", "held-stale") else None, identity)
     if action == "renew":
         answer(prompt(), "incorrect", b"A new password request is pending.", 7)
         answer(child, "vault", b"Stale unlock request.", 4)
@@ -90,16 +113,35 @@ def interact(action):
         child.sendcontrol("c")
         finish(child, b"passphrase not submitted: passphrase entry cancelled", 1)
     elif action in ("revoked", "console-won"):
-        Path(f"/run/{action}-ready").touch()
-        deadline = time.monotonic() + 60
-        while not Path(f"/run/{action}-continue").exists():
-            if time.monotonic() > deadline:
-                raise RuntimeError("held interaction timed out")
-            time.sleep(0.1)
+        gate(action)
         if action == "revoked":
             answer(child, "vault", b"passphrase not submitted: unauthorized", 1)
         else:
             answer(child, "vault", b"No pending unlock request.", 4)
+        Path(f"/run/{action}-verified").touch()
+    elif action in ("held-stale", "held-busy"):
+        gate(action)
+        message = b"Stale unlock request." if action == "held-stale" else b"Another attempt is in progress."
+        answer(child, "vault", message, 4)
+        Path(f"/run/{action}-verified").touch()
+    elif action == "boot":
+        gate(action)
+        start = time.monotonic()
+        enter(child, "vault")
+        messages = [b"Target observed unlocked. Which attempt unlocked it is unknown.",
+                    b"Unlock outcome unknown. Submission was interrupted before a valid result.",
+                    b"Unlock outcome unknown. The server could not verify the attempt."]
+        index = child.expect_exact([*messages, pexpect.EOF, pexpect.TIMEOUT])
+        assert index < len(messages)
+        child.expect(pexpect.EOF)
+        child.close()
+        assert child.exitstatus == (0 if index == 0 else 5)
+        Path("/run/boot-result").write_text(
+            f"{child.exitstatus} {time.monotonic() - start:.3f} {messages[index].decode()}\n")
+    elif action in ("timeout", "service-failed", "lost-result"):
+        message = (b"Submission was interrupted before a valid result." if action == "lost-result"
+                   else b"The server could not verify the attempt.")
+        answer(child, "incorrect" if action == "service-failed" else "vault", message, 5)
         Path(f"/run/{action}-verified").touch()
     elif action == "correct":
         answer(child, "vault", b"Target observed unlocked.", 0)

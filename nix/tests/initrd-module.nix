@@ -110,6 +110,9 @@ assert builtins.elem (builtins.toJSON "127.0.0.1:4477") overrideArgs;
 assert bindValue "[::1]:4477" == "[::1]:4477";
 assert !(builtins.tryEval (bindValue "::1:4477")).success;
 assert cfg.package == pkgs.callPackage ../package.nix { name = "peerunlockd"; };
+assert withAppend.boot.initrd.systemd.services.initrd-nixos-copy-secrets.serviceConfig.ExecStartPost
+  == "/bin/rm -f -- /.initrd-secrets/etc/peerunlock/identity";
+assert !((initrd.services.initrd-nixos-copy-secrets.serviceConfig or {}) ? ExecStartPost);
 assert service.unitConfig.DefaultDependencies == false;
 assert builtins.elem "systemd-networkd.service" service.after && builtins.elem "systemd-resolved.service" service.after;
 assert service.wantedBy == [ "initrd.target" ] && service.requiredBy == [];

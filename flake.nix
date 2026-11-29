@@ -85,6 +85,10 @@
           };
           connectivity = import ./nix/tests/connectivity.nix { inherit pkgs packages; };
           unlock = import ./nix/tests/unlock.nix { inherit pkgs packages; };
+          encrypted-boot = import ./nix/tests/encrypted-boot.nix {
+            inherit pkgs packages nixpkgs;
+            inherit self;
+          };
           unlock-cache = import ./nix/tests/unlock.nix { inherit pkgs packages; reuse = true; };
         });
     };
