@@ -1,12 +1,14 @@
 //! Local snapshot for the single configured target. Only tests have an event source.
 
-use peerunlock_protocol::Status;
+use peerunlock_protocol::{Status, UnlockResult};
+#[cfg(test)]
+use std::sync::{Arc, Mutex};
 
 #[derive(Clone)]
 pub(super) enum Backend {
     Unconfigured,
     #[cfg(test)]
-    Simulated(std::sync::Arc<std::sync::Mutex<Simulation>>),
+    Simulated(Arc<Mutex<Simulation>>),
 }
 
 impl Backend {
@@ -16,8 +18,122 @@ impl Backend {
             #[cfg(test)]
             Self::Simulated(source) => source
                 .lock()
-                .map(|s| s.current)
+                .map(|s| {
+                    if s.active {
+                        Status::NotAwaiting
+                    } else {
+                        s.current
+                    }
+                })
                 .unwrap_or(Status::Unavailable),
+        }
+    }
+
+    // The secret is borrowed only for local acceptance. The returned value can
+    // outlive the input frame and never owns a copy of the passphrase.
+    pub(super) fn accept(&self, id: [u8; 16], passphrase: &[u8]) -> Submission {
+        match self {
+            Self::Unconfigured => {
+                let _ = (id, passphrase);
+                Submission::Immediate(UnlockResult::Unavailable)
+            }
+            #[cfg(test)]
+            Self::Simulated(source) => {
+                let Ok(mut state) = source.lock() else {
+                    return Submission::Immediate(UnlockResult::Unavailable);
+                };
+                if state.active {
+                    return Submission::Immediate(UnlockResult::Busy);
+                }
+                let rejection = match state.current {
+                    Status::Unavailable => Some(UnlockResult::Unavailable),
+                    Status::NotAwaiting => Some(UnlockResult::NoPending),
+                    Status::Awaiting(current) if current != id => Some(UnlockResult::Stale),
+                    Status::Awaiting(_) => None,
+                };
+                if let Some(reason) = rejection {
+                    return Submission::Immediate(reason);
+                }
+                state.active = true;
+                state.accepted += 1;
+                let outcome = if passphrase == DISPOSABLE {
+                    UnlockResult::Unlocked
+                } else {
+                    UnlockResult::Incorrect
+                };
+                Submission::Active(Attempt {
+                    source: source.clone(),
+                    id,
+                    outcome: state.next_result.take().unwrap_or(outcome),
+                    release: state.release.take(),
+                    finished: false,
+                })
+            }
+        }
+    }
+}
+
+pub(super) enum Submission {
+    Immediate(UnlockResult),
+    #[cfg(test)]
+    Active(Attempt),
+}
+
+impl Submission {
+    pub(super) async fn result(self) -> UnlockResult {
+        match self {
+            Self::Immediate(result) => result,
+            #[cfg(test)]
+            Self::Active(mut attempt) => {
+                if let Some(release) = attempt.release.take()
+                    && release.await.is_err()
+                {
+                    return UnlockResult::Unknown;
+                }
+                let Ok(mut state) = attempt.source.lock() else {
+                    return UnlockResult::Unknown;
+                };
+                // A local event while waiting defeats attribution. Preserve the new state.
+                let result = if state.current == Status::Awaiting(attempt.id) {
+                    match attempt.outcome {
+                        UnlockResult::Unlocked => state.withdraw(),
+                        UnlockResult::Incorrect => state.replace(),
+                        _ => state.fail(),
+                    }
+                    attempt.outcome
+                } else {
+                    UnlockResult::Unknown
+                };
+                state.active = false;
+                attempt.finished = true;
+                result
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+pub(super) const DISPOSABLE: &[u8] = b"fixture-only passphrase";
+
+#[cfg(test)]
+pub(super) struct Attempt {
+    source: Arc<Mutex<Simulation>>,
+    id: [u8; 16],
+    outcome: UnlockResult,
+    release: Option<tokio::sync::oneshot::Receiver<()>>,
+    finished: bool,
+}
+
+#[cfg(test)]
+impl Drop for Attempt {
+    fn drop(&mut self) {
+        if !self.finished
+            && let Ok(mut state) = self.source.lock()
+        {
+            state.active = false;
+            if state.current == Status::Awaiting(self.id) {
+                state.fail();
+            }
         }
     }
 }
@@ -28,6 +144,10 @@ pub(super) struct Simulation {
     namespace: [u8; 8],
     generation: u64,
     current: Status,
+    active: bool,
+    pub(super) accepted: usize,
+    pub(super) next_result: Option<UnlockResult>,
+    pub(super) release: Option<tokio::sync::oneshot::Receiver<()>>,
 }
 
 #[cfg(test)]
@@ -36,6 +156,10 @@ impl Simulation {
         Self {
             namespace,
             generation: 0,
+            active: false,
+            accepted: 0,
+            next_result: None,
+            release: None,
             current: Status::NotAwaiting,
         }
     }

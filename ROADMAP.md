@@ -72,13 +72,16 @@ be needed. No stored disk-unlocking credentials are required.
       status and revocation test.
 - [ ] Connect status to real local pending requests. The normal daemon
       currently reports unavailable.
-- [ ] Define bounded secret submission and result messages and their error semantics.
-- [ ] Accept an interactive passphrase without logging, persisting or passing it
+- [x] Implement bounded request-bound submission and typed results. Exercise
+      serialized attempts, interruption and verified simulated outcomes on loopback.
+- [x] Accept an interactive passphrase without logging, persisting or passing it
       through arguments or environment variables.
+- [x] The maintainer reported that `nix flake check` passed for Milestone 2.2
+      with fixed-size unlock frames. See the [submission review](review/02-secure-passphrase-transmission.md).
 - [ ] Deliver the passphrase to the systemd password agent for the configured
       LUKS device and verify the actual unlock result.
-- [ ] Handle incorrect passphrases, malformed requests, timeouts, disconnects
-      and concurrent local or remote unlock attempts safely.
+- [ ] Verify real backend failure, timeout and local-console race handling in
+      isolated encrypted VMs, including attribution of each attempt’s result.
 
 ### 3. Early-boot integration
 

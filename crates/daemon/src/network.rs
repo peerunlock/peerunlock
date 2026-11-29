@@ -1,15 +1,21 @@
 //! Connection admission, client authorization and request handling for peerunlockd.
 
 use crate::backend::Backend;
-use iroh::{Endpoint, EndpointId, endpoint::Incoming};
-use peerunlock_core::network::{CONNECT, REQUEST, receive};
-use peerunlock_protocol::{DENIED, INVALID_EXCHANGE, Message};
+use iroh::{
+    Endpoint, EndpointId,
+    endpoint::{Connection, Incoming},
+};
+use peerunlock_core::network::{BACKEND, CONNECT, REQUEST, receive_request};
+use peerunlock_protocol::{DENIED, INVALID_EXCHANGE, Message, UnlockRequest, UnlockResult};
 use std::{
     collections::HashSet,
     future::{Future, IntoFuture},
     sync::Arc,
 };
-use tokio::{task::JoinSet, time::timeout};
+use tokio::{
+    task::JoinSet,
+    time::{Instant, timeout, timeout_at},
+};
 
 const CONNECTIONS: usize = 32;
 
@@ -23,25 +29,51 @@ async fn handle(incoming: Incoming, allowed: Arc<HashSet<EndpointId>>, backend: 
         return;
     }
     conn.set_max_concurrent_bi_streams(1u32.into());
-    let outcome = timeout(REQUEST, async {
-        let (mut send, mut recv) = conn.accept_bi().await.map_err(|_| "stream unavailable")?;
-        let response = match receive(&mut recv).await {
-            Ok(Message::Ping) => Message::Pong,
-            Ok(Message::StatusRequest) => Message::StatusResponse(backend.status()),
+    if exchange(&conn, &backend).await.is_err() {
+        conn.close(INVALID_EXCHANGE.into(), b"");
+    }
+}
+
+async fn exchange(conn: &Connection, backend: &Backend) -> Result<(), &'static str> {
+    let request_deadline = Instant::now() + REQUEST;
+    let (mut send, payload) = timeout_at(request_deadline, async {
+        let (send, mut recv) = conn.accept_bi().await.map_err(|_| "stream unavailable")?;
+        let payload = receive_request(&mut recv)
+            .await
+            .map_err(|_| "invalid request frame")?;
+        Ok::<_, &'static str>((send, payload))
+    })
+    .await
+    .map_err(|_| "request timed out")??;
+
+    let (response, deadline) = if let Some(request) = UnlockRequest::decode_payload(payload.bytes())
+    {
+        let submission = backend.accept(request.id, request.passphrase());
+        drop(payload);
+        let result = timeout(BACKEND, submission.result())
+            .await
+            .unwrap_or(UnlockResult::Unknown);
+        (Message::UnlockResult(result), Instant::now() + REQUEST)
+    } else {
+        let response = match Message::decode_payload(payload.bytes()) {
+            Some(Message::Ping) => Message::Pong,
+            Some(Message::StatusRequest) => Message::StatusResponse(backend.status()),
             _ => return Err("invalid request"),
         };
+        (response, request_deadline)
+    };
+
+    timeout_at(deadline, async {
         send.write_all(&response.frame())
             .await
             .map_err(|_| "write failed")?;
         send.finish().map_err(|_| "finish failed")?;
         // Closing immediately after finish could discard the queued response.
         conn.closed().await;
-        Ok::<(), &'static str>(())
+        Ok(())
     })
-    .await;
-    if !matches!(outcome, Ok(Ok(()))) {
-        conn.close(INVALID_EXCHANGE.into(), b"");
-    }
+    .await
+    .map_err(|_| "response timed out")?
 }
 
 pub(super) async fn serve(

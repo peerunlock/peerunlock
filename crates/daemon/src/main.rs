@@ -23,7 +23,7 @@ fn main() -> ExitCode {
 
 fn execute() -> Result<(), String> {
     let serve = Command::new("serve")
-        .about("Serve Ping and status requests from authorized clients")
+        .about("Serve authenticated Ping, status and request-bound unlock exchanges")
         .arg(
             Arg::new("direct-bind")
                 .long("direct-bind")

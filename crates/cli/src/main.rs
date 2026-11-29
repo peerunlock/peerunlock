@@ -1,4 +1,5 @@
 mod enrollment;
+mod terminal;
 
 use std::{collections::BTreeMap, env, net::SocketAddr, path::PathBuf, process::ExitCode};
 
@@ -82,6 +83,10 @@ fn arguments() -> ArgMatches {
             .about("Ping an enrolled name or an explicitly trusted server ID")
             .arg(Arg::new("name-or-server-id").required(true))
             .arg(direct.clone()),
+        Command::new("unlock")
+            .about("Interactively submit a passphrase for one pending request")
+            .arg(Arg::new("name-or-server-id").required(true))
+            .arg(direct.clone()),
         Command::new("status")
             .about("Query one server or all enrolled servers for a pending unlock request")
             .arg(Arg::new("name-or-server-id"))
@@ -107,7 +112,19 @@ fn arguments() -> ArgMatches {
                 .into_iter()
                 .map(|c| c.arg(file.clone()).arg(store.clone())),
         )
-        .get_matches()
+        .try_get_matches()
+        .unwrap_or_else(|error| {
+            if error.use_stderr()
+                && error
+                    .get(clap::error::ContextKind::Usage)
+                    .is_some_and(|usage| usage.to_string().starts_with("Usage: peerunlock unlock "))
+            {
+                // An accidental extra argument may be sensitive. Avoid Clap's echo.
+                eprintln!("Invalid unlock arguments. See peerunlock unlock --help.");
+                std::process::exit(2);
+            }
+            error.exit()
+        })
 }
 
 fn execute() -> Result<ExitCode, String> {
@@ -161,7 +178,7 @@ fn execute() -> Result<ExitCode, String> {
             }
             return Ok(ExitCode::SUCCESS);
         }
-        "ping" | "status" => {
+        "ping" | "status" | "unlock" => {
             if let Some(target) = options.get_one::<String>("name-or-server-id") {
                 let id = match target.parse::<EndpointId>() {
                     Ok(id) => id,
@@ -196,6 +213,9 @@ fn execute() -> Result<ExitCode, String> {
                 run_ping(&ep, server, direct)
                     .await
                     .map(|()| ExitCode::SUCCESS)
+            } else if command == "unlock" {
+                let server = *targets.values().next().expect("unlock requires one target");
+                run_unlock(&ep, network::address(server, direct)).await
             } else {
                 run_status(&ep, targets, direct).await
             };
@@ -277,4 +297,63 @@ async fn run_status(
     } else {
         ExitCode::from(3)
     })
+}
+
+async fn run_unlock(ep: &Endpoint, addr: iroh::EndpointAddr) -> Result<ExitCode, String> {
+    use peerunlock_protocol::{Status, UnlockResult};
+    use tokio::signal::unix::{SignalKind, signal};
+
+    let mut interrupt = signal(SignalKind::interrupt()).map_err(|_| "cannot handle SIGINT")?;
+    let mut terminate = signal(SignalKind::terminate()).map_err(|_| "cannot handle SIGTERM")?;
+    let mut hangup = signal(SignalKind::hangup()).map_err(|_| "cannot handle SIGHUP")?;
+    let cancelled = async {
+        tokio::select! { _ = interrupt.recv() => (), _ = terminate.recv() => (), _ = hangup.recv() => () }
+    };
+    tokio::pin!(cancelled);
+
+    let prepare = async {
+        let observation = network::query(ep, addr.clone()).await.map_err(error_text)?;
+        let id = match observation.status {
+            Status::Unavailable => return Err("status unavailable"),
+            Status::NotAwaiting => return Err("no pending unlock request"),
+            Status::Awaiting(id) => id,
+        };
+        eprintln!("Authenticated server {} is awaiting unlock.", addr.id);
+        let secret = terminal::prompt().await?;
+        let submission = network::SubmissionConnection::open(ep, addr)
+            .await
+            .map_err(error_text)?;
+        Ok((submission, id, secret))
+    };
+    let (submission, id, secret) = tokio::select! {
+        biased;
+        _ = &mut cancelled => return Err("cancelled before submission".into()),
+        result = prepare => result.map_err(|reason| format!("passphrase not submitted: {reason}"))?,
+    };
+    let outcome = tokio::select! {
+        result = submission.submit(id, secret) => result,
+        _ = cancelled => Err(network::OutcomeUnknown),
+    };
+    let (code, message) = match outcome {
+        Ok(UnlockResult::Unlocked) => (0, "Disk unlocked."),
+        Ok(UnlockResult::Incorrect) => (3, "Incorrect passphrase."),
+        Ok(UnlockResult::Stale) => (4, "Stale unlock request."),
+        Ok(UnlockResult::NoPending) => (4, "No pending unlock request."),
+        Ok(UnlockResult::Busy) => (4, "Another attempt is in progress."),
+        Ok(UnlockResult::Unavailable) => (4, "Local backend unavailable or operation failed."),
+        Ok(UnlockResult::Unknown) => (
+            5,
+            "Unlock outcome unknown. The server could not verify the attempt.",
+        ),
+        Err(_) => (
+            5,
+            "Unlock outcome unknown. Submission was interrupted before a valid result.",
+        ),
+    };
+    if code == 0 {
+        println!("{message}");
+    } else {
+        eprintln!("{message}");
+    }
+    Ok(ExitCode::from(code))
 }

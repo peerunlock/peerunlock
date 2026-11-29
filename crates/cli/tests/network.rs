@@ -252,3 +252,51 @@ async fn cli_status_targets_order_and_exit_codes() {
     );
     responder.abort();
 }
+
+#[tokio::test]
+async fn inconclusive_submission_response_is_unknown_and_never_retried() {
+    use peerunlock::{
+        network::{OutcomeUnknown, SubmissionConnection},
+        secret::Passphrase,
+    };
+    use peerunlock_core::network::receive_request;
+    use peerunlock_protocol::{UnlockRequest, UnlockResult};
+    let (client, server) = tokio::join!(local(), local());
+    let addr = EndpointAddr::new(server.id()).with_ip_addr(server.bound_sockets()[0]);
+    let id = [7; 16];
+    let disposable = [b'x'; 255];
+    for (response, fin) in [
+        (Message::Pong.frame(), true),
+        (vec![0, 0, 0, 3, 0x82, 5, 7], true),
+        (vec![0, 0, 0, 3, 0x82, 5, 0, 0], true),
+        (vec![0, 0, 0, 3, 0x82, 5], true),
+        (vec![0xff; 4], true),
+        (Message::UnlockResult(UnlockResult::Unlocked).frame(), false),
+    ] {
+        let (result, ()) = tokio::join!(
+            async {
+                let conn = SubmissionConnection::open(&client, addr.clone())
+                    .await
+                    .unwrap();
+                conn.submit(id, Passphrase::new(disposable.to_vec().into()).unwrap())
+                    .await
+            },
+            async {
+                let conn = server.accept().await.unwrap().await.unwrap();
+                conn.set_max_concurrent_bi_streams(1u32.into());
+                let (mut send, mut recv) = conn.accept_bi().await.unwrap();
+                let payload = receive_request(&mut recv).await.unwrap();
+                assert_eq!(payload.bytes().len(), 278);
+                let request = UnlockRequest::decode_payload(payload.bytes()).unwrap();
+                assert_eq!(request.id, id);
+                assert!(request.passphrase() == disposable);
+                send.write_all(&response).await.unwrap();
+                if fin {
+                    send.finish().unwrap();
+                }
+                timeout(CONNECT, conn.closed()).await.unwrap();
+            }
+        );
+        assert_eq!(result, Err(OutcomeUnknown));
+    }
+}

@@ -1,10 +1,10 @@
 # User flows
 
 The client implements `init`, `id`, `pair`, `unpair`, `list`,
-`ping <name-or-server-id>` and `status [name-or-server-id]`. The daemon
+`ping <name-or-server-id>`, `status [name-or-server-id]` and `unlock <name-or-server-id>`. The daemon
 implements `init`, `id` and `serve --authorized-peer CLIENT_ID`. For a runnable two-machine example,
 see the [README](../README.md#ping-between-two-machines). Early boot,
-unlock and presence below describe future behavior.
+local disk decryption and presence remain future work.
 
 PeerUnlock has two primary workflows: pair once, then unlock remotely when
 needed. The first target is a Linux CLI and a LUKS-encrypted NixOS server with a
@@ -107,60 +107,44 @@ the same pins. See [identity and enrollment storage](IDENTITIES.md).
   the current configuration does not revoke credentials in those copies.
 - Keep local console access and LUKS recovery credentials available.
 
-## 2. Unlocking (proposed)
-
-The server starts networking and the unlock daemon during early boot. Its
-configured LUKS target remains locked until an authorized administrator supplies
-an appropriate passphrase. The local console prompt remains available.
-
-From another network, the administrator runs:
+## 2. Unlocking
 
 ```sh
 peerunlock unlock homeserver
+peerunlock unlock "$server_id" --direct-addr 192.0.2.1:4477
 ```
 
-Example successful interaction:
+The client resolves one target, queries its authenticated status and closes
+that connection. The normal daemon currently reports `status unavailable`.
+The command exits before prompting. Positive unlock results are available
+only in tests with disposable secrets.
 
-```text
-Connecting to homeserver...
-Enrolled peer identity verified.
-Connected via relay (end-to-end encrypted).
-Server is waiting for disk decryption.
+An awaiting response identifies a pending request. The CLI displays the
+verified server ID and prompts on an interactive terminal with echo disabled.
+Enter 1–255 bytes. Spaces, tabs and non-UTF-8 bytes are preserved. Enter
+(CR or LF) completes entry. Backspace or DEL removes one byte. Ctrl-C and
+Ctrl-D cancel. An overlong entry is rejected in full. Pipes, redirected
+files, arguments and environment variables cannot supply the passphrase.
 
-LUKS passphrase:
-Disk successfully unlocked.
-Boot may now continue.
-```
+The client dials the same verified ID again. Changes to enrollment during
+entry cannot redirect it. The daemon independently checks authorization and
+the current request. Multiple clients may have seen the same ID. At most one
+can submit an accepted attempt for it. An incorrect passphrase requires a new
+invocation and fresh input. Cancellation after submission cannot recall an
+attempt. If an outcome is unknown, check locally before deciding what to do.
 
-The client resolves the pinned endpoint using Iroh and connects directly or
-through a relay as available. Discovery is not a source of trust. The client
-verifies the pinned server identity and the server authorizes the client
-identity before processing application requests. The client obtains the current
-unlock request before prompting for a passphrase.
+| Unlock exit | Meaning |
+| --- | --- |
+| 0 | Server confirmed disk unlock for this attempt. Boot completion is separate. |
+| 1 | Before submission, status, authorization, input, setup or connection failed, or there was no pending request. |
+| 2 | Invalid command syntax. |
+| 3 | Server confirmed an incorrect passphrase. |
+| 4 | Server explicitly rejected the request as stale, absent, busy or locally unavailable/failed. |
+| 5 | Outcome unknown, either reported by the server or because a valid result was lost after writing may have started. |
 
-Passphrase input is interactive and hidden. The passphrase is never supplied as
-an argument, passed through an environment variable, logged, saved or cached.
-It is sent over the authenticated, encrypted connection for the current pending
-request. The daemon delivers it to the local unlocking mechanism, without
-allowing the client to select arbitrary devices, paths or commands.
-
-The daemon must verify the actual configured device's unlock result before
-reporting success. Delivery to a password agent, disappearance of a request or a
-lost connection is not sufficient evidence of successful decryption. The
-unlock-mode daemon terminates before switching root. The result might not reach
-the client if boot advances first; this is an unknown result, not a success.
-
-If an unprotected server identity has been copied, an impersonator may
-successfully authenticate as the enrolled peer. Identity verification
-alone does not eliminate this risk.
-
-Unlock success is not confirmation that the whole operating system finished
-booting. An optional post-boot presence service could provide that additional
-signal (see below).
-
-An authenticated server identity is not proof of its physical location or boot
-integrity. Do not submit a passphrase to a machine suspected to be stolen or
-compromised. Secure Boot does not make an initrd identity secret.
+A copied server identity can impersonate the enrolled peer. Authentication alone
+cannot establish physical safety or boot integrity. Keep local console recovery
+available.
 
 ## 3. Listing servers and checking status
 
@@ -310,14 +294,14 @@ presence mode.
 | `peerunlock unpair <name>` | Remove one local enrollment. |
 | `peerunlock list` | List enrollments offline in alias order. |
 | `peerunlock ping <name-or-server-id>` | Authenticate the expected server and request Pong. |
+| `peerunlock unlock <name-or-server-id>` | Submit one interactive passphrase for the observed request. |
 | `peerunlock status [name-or-server-id]` | Query one server or all enrollments for a pending request. |
 
 | Implemented server command | Purpose |
 | --- | --- |
 | `peerunlockd init`, `peerunlockd id` | Create or display the server public identity. |
-| `peerunlockd serve --authorized-peer <client-id>` | Serve Ping and status with an explicit startup allowlist. |
+| `peerunlockd serve --authorized-peer <client-id>` | Handle authenticated requests with a startup allowlist and an unavailable local backend. |
 
-`unlock` is a future client command.
 
 ## 7. MVP boundary
 

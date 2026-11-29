@@ -83,6 +83,8 @@ pkgs.testers.runNixOSTest {
         assert output == ["homeserver\tunauthorized\t-"], output
 
     expect_unavailable(home_status)
+    unlock = client.fail(cli(f"unlock homeserver --direct-addr {address}") + " </dev/null 2>&1")
+    assert unlock.splitlines() == ["peerunlock: passphrase not submitted: status unavailable"], unlock
     expect_unavailable(revoked_status)
     expect_unavailable(f"{status} {server_id}", server_id)
     expect_status_denied(f"--identity-file other.key {home_status}")

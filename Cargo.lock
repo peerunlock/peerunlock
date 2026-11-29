@@ -1893,6 +1893,7 @@ dependencies = [
  "rustix",
  "tempfile",
  "tokio",
+ "zeroize",
 ]
 
 [[package]]
@@ -1910,6 +1911,9 @@ dependencies = [
 [[package]]
 name = "peerunlock-protocol"
 version = "0.1.0"
+dependencies = [
+ "zeroize",
+]
 
 [[package]]
 name = "peerunlockd"

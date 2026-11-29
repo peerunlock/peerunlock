@@ -6,11 +6,11 @@ use iroh::{
     Endpoint, EndpointAddr, EndpointId, SecretKey,
     endpoint::{
         AuthenticationError, ConnectError, ConnectWithOptsError, ConnectingError, Connection,
-        ConnectionError, TransportErrorCode, presets,
+        ConnectionError, RecvStream, SendStream, TransportErrorCode, presets,
     },
 };
-use peerunlock_core::network::{CONNECT, FrameError, REQUEST, bind, receive};
-use peerunlock_protocol::{ALPN, DENIED, Message, Status};
+use peerunlock_core::network::{BACKEND, CONNECT, FrameError, REQUEST, bind, receive};
+use peerunlock_protocol::{ALPN, DENIED, Message, Status, UnlockResult};
 use tokio::{task::JoinSet, time::timeout};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -126,21 +126,25 @@ pub fn current_path(conn: &Connection) -> Option<&'static str> {
     }
 }
 
+async fn open_stream(conn: &Connection) -> Result<(SendStream, RecvStream), QueryError> {
+    conn.open_bi().await.map_err(|error| match error {
+        // Old servers also used code 1 for malformed traffic AFTER admitting a stream.
+        ConnectionError::ApplicationClosed(close)
+            if close.error_code == DENIED.into() && close.reason.is_empty() =>
+        {
+            QueryError::Unauthorized
+        }
+        _ => QueryError::Interrupted,
+    })
+}
+
 async fn exchange(
     conn: &Connection,
     request: Message,
     limit: Duration,
 ) -> Result<Message, QueryError> {
     timeout(limit, async {
-        let (mut send, mut recv) = conn.open_bi().await.map_err(|error| match error {
-            // Old servers also used code 1 for malformed traffic AFTER admitting a stream.
-            ConnectionError::ApplicationClosed(close)
-                if close.error_code == DENIED.into() && close.reason.is_empty() =>
-            {
-                QueryError::Unauthorized
-            }
-            _ => QueryError::Interrupted,
-        })?;
+        let (mut send, mut recv) = open_stream(conn).await?;
         send.write_all(&request.frame())
             .await
             .map_err(|_| QueryError::Interrupted)?;
@@ -173,7 +177,7 @@ pub struct Observation {
     pub path: Option<&'static str>,
 }
 
-async fn query(ep: &Endpoint, addr: EndpointAddr) -> Result<Observation, QueryError> {
+pub async fn query(ep: &Endpoint, addr: EndpointAddr) -> Result<Observation, QueryError> {
     let conn = connect(ep, addr, CONNECT).await?;
     let result = status(&conn, REQUEST).await.map(|status| Observation {
         status,
@@ -207,4 +211,48 @@ pub async fn statuses(
         results.insert(name, observation);
     }
     Ok(results)
+}
+
+/// A second, fully authenticated connection with an authorized stream. No
+/// application bytes have been written. Consuming self prevents a second send.
+pub struct SubmissionConnection {
+    conn: Connection,
+    send: SendStream,
+    recv: RecvStream,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct OutcomeUnknown;
+
+impl SubmissionConnection {
+    pub async fn open(ep: &Endpoint, addr: EndpointAddr) -> Result<Self, QueryError> {
+        let conn = connect(ep, addr, CONNECT).await?;
+        let (send, recv) = timeout(REQUEST, open_stream(&conn))
+            .await
+            .map_err(|_| QueryError::TimedOut)??;
+        Ok(Self { conn, send, recv })
+    }
+
+    pub async fn submit(
+        mut self,
+        id: [u8; 16],
+        secret: crate::secret::Passphrase,
+    ) -> Result<UnlockResult, OutcomeUnknown> {
+        let write = timeout(REQUEST, async {
+            let frame = secret.into_frame(id);
+            self.send.write_all(frame.bytes()).await.ok()?;
+            self.send.finish().ok()
+        })
+        .await;
+        let result = if matches!(write, Ok(Some(()))) {
+            match timeout(BACKEND + REQUEST, receive(&mut self.recv)).await {
+                Ok(Ok(Message::UnlockResult(result))) => Ok(result),
+                _ => Err(OutcomeUnknown),
+            }
+        } else {
+            Err(OutcomeUnknown)
+        };
+        self.conn.close(0u32.into(), b"");
+        result
+    }
 }

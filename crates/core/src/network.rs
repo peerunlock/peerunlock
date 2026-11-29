@@ -6,10 +6,12 @@ use iroh::{
     Endpoint, SecretKey,
     endpoint::{Builder, QuicTransportConfig, ReadExactError, RecvStream},
 };
-use peerunlock_protocol::{MAX_PAYLOAD, Message};
+use peerunlock_protocol::{MAX_PUBLIC_PAYLOAD, Message, UNLOCK_PAYLOAD_LEN};
 use tokio::time::timeout;
+use zeroize::Zeroizing;
 
 pub const CONNECT: Duration = Duration::from_secs(20);
+pub const BACKEND: Duration = Duration::from_secs(2);
 pub const REQUEST: Duration = Duration::from_secs(5);
 
 /// Bind with the shared transport limits. The caller selects discovery and listening ALPNs.
@@ -47,23 +49,47 @@ impl From<ReadExactError> for FrameError {
 }
 
 pub async fn receive(recv: &mut RecvStream) -> Result<Message, FrameError> {
-    let mut header = [0; 4];
-    recv.read_exact(&mut header).await?;
-    let length = u32::from_be_bytes(header) as usize;
-    let mut buffer = [0; MAX_PAYLOAD];
-    let payload = buffer.get_mut(..length).ok_or(FrameError::Invalid)?;
-    if payload.is_empty() {
+    let frame = receive_payload(recv, &[1, 3, MAX_PUBLIC_PAYLOAD]).await?;
+    Message::decode_payload(frame.bytes()).ok_or(FrameError::Invalid)
+}
+
+// This owner deliberately exposes neither Debug nor Clone. Also covers malformed
+// frames and cancellation between a partial read and FIN.
+/// ```compile_fail
+/// use peerunlock_core::network::Payload;
+/// fn log(frame: &Payload) { eprintln!("{frame:?}"); }
+/// ```
+pub struct Payload(Zeroizing<Vec<u8>>);
+
+impl Payload {
+    pub fn bytes(&self) -> &[u8] {
+        &self.0
+    }
+}
+
+pub async fn receive_request(recv: &mut RecvStream) -> Result<Payload, FrameError> {
+    receive_payload(recv, &[1, UNLOCK_PAYLOAD_LEN]).await
+}
+
+async fn receive_payload(
+    recv: &mut RecvStream,
+    allowed_lengths: &[usize],
+) -> Result<Payload, FrameError> {
+    let mut header = Zeroizing::new([0; 4]);
+    recv.read_exact(&mut header[..]).await?;
+    let length = u32::from_be_bytes(*header) as usize;
+    if !allowed_lengths.contains(&length) {
         return Err(FrameError::Invalid);
     }
-    recv.read_exact(payload).await?;
-    let message = Message::decode_payload(payload).ok_or(FrameError::Invalid)?;
+    let mut payload = Payload(Zeroizing::new(vec![0; length]));
+    recv.read_exact(&mut payload.0).await?;
     if recv
-        .read(&mut [0])
+        .read(&mut header[..1])
         .await
         .map_err(|_| FrameError::Interrupted)?
         .is_some()
     {
         return Err(FrameError::Invalid);
     }
-    Ok(message)
+    Ok(payload)
 }

@@ -53,3 +53,47 @@ hardware authenticity, boot integrity or physical location.
 ## Non-goals
 
 Protection against compromised running hosts, sophisticated physical attacks, denial of service, stolen client credentials or malicious firmware is not guaranteed. No custom cryptography or general-purpose remote management.
+
+## Secret submission in Milestone 2.2
+
+The client retains the out-of-band pin across two independently authenticated
+connections. It closes the status connection before accepting input. Revoking
+the client between exchanges denies stream credit on submission. A request ID
+is public to authorized peers and confers no authority. One accepted attempt
+consumes the ID, even on a confirmed incorrect passphrase. The server requires
+the entire bounded frame and FIN before passing bytes to its local backend.
+
+The CLI uses rustix termios on stdin. A file or pipe fails terminal setup.
+Noncanonical input avoids canonical line truncation. Echo and input
+transformations are disabled before the prompt appears. A direct descriptor
+read fills a 64-byte zeroizing scratch buffer. The input loop builds a
+preallocated 255-byte zeroizing vector, preserves bytes, rejects overflow and
+discards the rest of an overlong entry through Enter. The terminal API does
+not allocate a line or a password string. The guard restores saved settings
+and flushes queued input on normal exit or cancellation. Its destructor also
+runs when an input future is dropped. A restoration error aborts submission.
+
+The encoder copies the passphrase once into a preallocated 282-byte zeroizing
+frame and fills the unused slot with zeros. The client drops the input vector
+as soon as encoding finishes. It passes the whole frame to QUIC in one
+application write and drops the frame before waiting for a response. This
+makes the application write size independent of the secret length. QUIC
+encrypts the inner length byte, passphrase and padding together. Packet
+sizes, timing and other transport metadata may still be observable.
+
+The server checks the outer length before allocating, reads the payload into
+one zeroizing allocation and verifies the inner length and all padding. It
+lends only the declared secret bytes to local acceptance and drops the frame
+before waiting for completion. Malformed frames, rejected submissions, errors and
+cancelled futures release their application buffers through the same owners.
+The passphrase owner, outgoing frame, received payload and borrowed request
+omit Debug, Clone and Copy. Diagnostics use fixed messages. Neither production executable contains a simulated disk.
+
+Zeroization covers the managed buffers and vector capacity on ordinary drop.
+Terminal hardware, line disciplines, allocators, compiler temporaries, registers,
+QUIC/TLS send, retransmission and receive buffers, kernel memory, swap and crash
+dumps can retain data outside this guarantee. Abrupt termination can skip both
+erasure and terminal restoration. The application does not lock pages or disable
+core dumps. An authenticated malicious or compromised endpoint can retain any
+secret it receives. A local console actor can race the future systemd backend.
+Milestone 2.3 must verify the live request, mapped device and attempt outcome.

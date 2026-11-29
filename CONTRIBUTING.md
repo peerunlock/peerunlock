@@ -52,12 +52,12 @@ nix flake check -L
 The standalone check supports x86_64-linux and aarch64-linux. It boots two
 QEMU guests on the test VLAN and runs the packaged executables as ordinary
 users. The harness exchanges only runtime-generated public IDs. The daemon's
-`serve --direct-bind IP:PORT` and the client's `ping` and `status` with `--direct-addr IP:PORT`
+`serve --direct-bind IP:PORT` and the client's `ping`, `status` and `unlock` with `--direct-addr IP:PORT`
 use Iroh's Minimal preset for deterministic reachability without public DNS,
 discovery or relays. The IP is a routing hint. The expected cryptographic
 identity, full handshake, allowlist and protocol limits still apply. Omitting
 these options selects the normal N0 preset. The test exercises success by
-alias and ID, backend-unavailable status, rejection, selective revocation
+alias and ID, backend-unavailable status, unlock exiting before input, rejection, selective revocation
 after daemon restart and local removal.
 
 For real-world qualification use the [two-machine procedure](README.md#ping-between-two-machines)
