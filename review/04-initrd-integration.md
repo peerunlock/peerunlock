@@ -53,11 +53,12 @@ under the qualified configuration. The measurement excludes
 bootloader-appended secrets. These measurements establish a baseline for
 future regression tracking; no size optimization is currently required.
 
-Run on a native supported Linux Nix builder with KVM from the project root:
+Run `nix flake check` for [maintainer qualification](../CONTRIBUTING.md#maintainer-qualification).
+To measure the locked daemon and initrd sizes, run these Bash
+commands from the project root on the native Linux builder:
 
 ```sh
 system="$(uname -m)-linux"
-nix build .#peerunlock
 daemon="$(nix build --no-link --print-out-paths .#peerunlockd)"
 stat -Lc '%s' "$daemon/bin/peerunlockd"
 nix path-info --closure-size "$daemon"
@@ -66,11 +67,6 @@ nix path-info --recursive --size "$daemon"
 check="$(nix build -L --no-link --print-out-paths ".#checks.$system.initrd-module")"
 cat "$check"/{daemon-bytes,disabled-initrd-bytes,enabled-initrd-bytes}
 echo "$(( $(cat "$check/enabled-initrd-bytes") - $(cat "$check/disabled-initrd-bytes") )) additional compressed bytes"
-
-nix build -L ".#checks.$system.connectivity"
-nix build -L ".#checks.$system.unlock"
-nix build -L ".#checks.$system.unlock-cache"
-nix flake check -L
 ```
 
 The image pair uses the same LUKS, networking, kernel and compression settings. The metric excludes bootloader-appended secrets. For Milestone 3.2, exercise a disposable encrypted root with separate shared-passphrase encrypted swap, local recovery with missing credentials/networking or failed service, incorrect input and renewal, switch-root with an active observer, post-switch absence of the daemon, lost results and the existing service-failure/deadline cases. Verify actual mapping contents and swap activation, the number of interactions, and timings on the slowest supported builder.

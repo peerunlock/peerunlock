@@ -80,9 +80,15 @@ cleverness or premature optimization.
 
 Follow [CONTRIBUTING.md](CONTRIBUTING.md) for development checks and reporting.
 Agents run relevant Cargo checks and `git diff --check` in their available
-environment. The human maintainer owns authoritative qualification through
-`nix flake check` outside the agent sandbox; agent checks do not replace it.
-For Nix changes, report the required qualification and package build commands.
+environment. The primary, authoritative gate for ordinary development is
+`nix flake check`. The human maintainer runs it directly from the repository
+root outside the agent sandbox, using the Nixpkgs revision in `flake.lock`.
+For Nix changes, report this command and the relevant package build commands.
+
+The optional `qualify` app supplements the locked gate for alternative
+baselines, exact-revision runs, individual checks and log retrieval. Keep its
+deterministic behavioral tests in the Linux flake checks. Mock Nix commands
+and channel requests so those tests run offline and never launch a nested build.
 
 Do not claim that network, initrd, TPM or encrypted-device behavior was tested
 unless it was exercised in the appropriate environment.

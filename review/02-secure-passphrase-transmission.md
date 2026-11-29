@@ -133,15 +133,9 @@ invocation observed the new request ID and received confirmed simulated unlock
 (exit 0). The simulator recorded two accepted attempts and no pending request
 after completion.
 
-The maintainer owns the package builds and two-guest NixOS test on a native
-Linux Nix builder with KVM. Run from the project root.
-
-```sh
-nix build .#peerunlock
-nix build .#peerunlockd
-nix build -L ".#checks.$(uname -m)-linux.connectivity"
-nix flake check -L
-```
+The maintainer runs `nix flake check` on native Linux with KVM for the package
+builds and two-guest NixOS test. To isolate the latter, select `connectivity`
+with the [qualification app](../CONTRIBUTING.md#qualify-a-nixpkgs-baseline).
 
 Milestone 2.3 must recognize a particular systemd password request for the
 configured target, issue fresh production IDs across same-boot daemon restarts,

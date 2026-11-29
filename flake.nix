@@ -4,7 +4,8 @@
 
   outputs = { self, nixpkgs }:
     let
-      systems = [ "x86_64-linux" "aarch64-linux" "x86_64-darwin" "aarch64-darwin" ];
+      linuxSystems = [ "x86_64-linux" "aarch64-linux" ];
+      systems = linuxSystems ++ [ "x86_64-darwin" "aarch64-darwin" ];
       forAll = nixpkgs.lib.genAttrs systems;
     in
     {
@@ -25,7 +26,18 @@
           peerunlock = mkPackage "peerunlock";
         } // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
           peerunlockd = mkPackage "peerunlockd";
+          qualify = pkgs.writeShellApplication {
+            name = "qualify";
+            runtimeInputs = with pkgs; [ coreutils curl gitMinimal jq nix ];
+            text = builtins.readFile ./nix/tools/qualify.sh;
+          };
         });
+      apps = nixpkgs.lib.genAttrs linuxSystems (system: {
+        qualify = {
+          type = "app";
+          program = "${self.packages.${system}.qualify}/bin/qualify";
+        };
+      });
       checks = forAll (system:
         let
           pkgs = nixpkgs.legacyPackages.${system};
@@ -79,6 +91,14 @@
           });
         } // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
           peerunlockd = packages.peerunlockd;
+          qualify = pkgs.runCommand "peerunlock-qualification-tests" {
+            nativeBuildInputs = with pkgs; [ bash coreutils gitMinimal jq python3 ];
+            QUALIFY_SCRIPT = ./nix/tools/qualify.sh;
+          } ''
+            ${packages.qualify}/bin/qualify --help
+            python3 ${./nix/tests/qualify.py}
+            touch "$out"
+          '';
           initrd-module = import ./nix/tests/initrd-module.nix {
             inherit pkgs nixpkgs;
             module = self.nixosModules.default;

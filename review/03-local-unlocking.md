@@ -56,16 +56,9 @@ The maintainer's first cache-enabled VM run reached both pending prompts, confir
 
 ## Maintainer qualification
 
-On a native Linux Nix builder with KVM, from the repository root:
-
-```sh
-nix build .#peerunlock
-nix build .#peerunlockd
-nix build -L ".#checks.$(uname -m)-linux.connectivity"
-nix build -L ".#checks.$(uname -m)-linux.unlock"
-nix build -L ".#checks.$(uname -m)-linux.unlock-cache"
-nix flake check -L
-```
+The maintainer runs `nix flake check` on a native Linux builder with KVM.
+To isolate either runtime VM check, select `unlock` or `unlock-cache` with
+the [qualification app](../CONTRIBUTING.md#qualify-a-nixpkgs-baseline).
 
 Both unlock checks boot an isolated client and server. The server initializes two blank secondary virtio disks in the VM, independently of its root filesystem, installs distinct plaintext markers inside the two mappings and closes them. Fixture passphrases are derived in guest memory from public disposable setup data. The fixture probes both the expected dm/slave relationship and readable marker after decryption. The cache-disabled check covers denial, revocation between observations and submission, cancellation, bad input, renewal, rejection of a held stale request, correct input, independent local tty-agent recovery and a held remote interaction overtaken by local completion. The cache-enabled check starts both prompts, uses one shared disposable passphrase and requires both volumes to decrypt after exactly one remote interaction for the configured target. It sends nothing to the second prompt. Both tests close all mappings.
 

@@ -22,6 +22,11 @@ git diff --check
 
 On macOS, add `--exclude peerunlockd` after `--workspace` for build, Clippy and tests. This qualifies the CLI, core and protocol crates. Run the same workspace-wide formatting check on both platforms.
 
+For qualification script changes, run `bash -n nix/tools/qualify.sh`,
+`shellcheck -s bash nix/tools/qualify.sh` (when available), and
+`python3 nix/tests/qualify.py`. The Python tests mock Nix, channel responses
+and host capability probes in a disposable Git checkout.
+
 Agents run these checks inside their available environment. Report the checks
 actually executed, their results, unavailable tools and outstanding validation.
 Do not claim network, initrd or encrypted-device coverage without exercising it
@@ -35,59 +40,77 @@ database fetch or missing scanner leaves the audit pending.
 
 ## Maintainer qualification
 
-The human maintainer owns authoritative qualification by running
-`nix flake check` outside the agent sandbox. It checks package compilation,
-workspace tests, formatting and Clippy using the root flake's pinned tools and
-locked dependencies. On Linux it also checks the exported initrd module and images and runs the two-machine connectivity, LUKS2 unlock, systemd password-cache and installed encrypted-boot checks.
-Cargo checks and CI provide development feedback. The runtime unlock checks use secondary disks. The encrypted-boot check uses a separately installed EFI guest.
+For ordinary development, the human maintainer runs the primary, authoritative
+gate from the repository root outside the agent sandbox. The command uses the
+Nixpkgs revision in the project's `flake.lock`.
+
+```sh
+nix flake check
+```
+
+For full Linux qualification, use a native x86_64-linux or aarch64-linux builder
+with KVM accessible to the Nix build user, the `kvm` and `nixos-test` system
+features enabled, and QEMU EFI support for that architecture.
+
+This gate covers package builds, workspace tests, formatting and Clippy. On
+Linux it also checks the initrd module and images, two-machine connectivity,
+LUKS2 unlocking and systemd password caching on secondary disks, and encrypted
+boot in an installed EFI guest. Its `qualify` check runs the packaged app's
+`--help` and the deterministic behavioral tests. Those tests use local mocks
+for Nix and channel requests, so they run offline without a nested flake check.
+Cargo checks and CI provide development feedback.
 
 ### Qualify a Nixpkgs baseline
 
-Use the same PeerUnlock checkout and the same suite for each baseline, on a native Linux builder with KVM available to the build user. The installed EFI test requires the `kvm` and `nixos-test` system features. Resolve the source once per run so every command uses the same revision. The override applies for that invocation and leaves the primary `flake.lock` intact.
+The optional `qualify` app supplements the ordinary gate when selecting another
+baseline, reproducing an exact revision, isolating a check or retrieving its log.
+Run it from the checkout under test on the same native Linux builder. These
+commands work in Fish and Bash.
 
-In Bash, select one revision from the repository root:
-
-```bash
-set -euo pipefail
-baseline=locked-unstable  # or release-26.11, stable-26.11, current-unstable
-case "$baseline" in
-  locked-unstable)
-    rev=$(jq -er '.nodes as $n | $n[$n[.root].inputs.nixpkgs].locked.rev' flake.lock) ;;
-  release-26.11)
-    rev=$(nix flake metadata --refresh --json github:NixOS/nixpkgs/release-26.11 | jq -er .revision) ;;
-  current-unstable)
-    rev=$(curl -fsSL https://channels.nixos.org/nixos-unstable/git-revision) ;;
-  stable-26.11)
-    # Use after the official release. Keep the immutable release URL with the result.
-    release_url=$(curl -fsSL -o /dev/null -w '%{url_effective}' https://channels.nixos.org/nixos-26.11/git-revision)
-    printf '%s\n' "$release_url"
-    [[ "$release_url" == https://releases.nixos.org/nixos/26.11/nixos-26.11.[0-9]*/git-revision ]]
-    rev=$(curl -fsSL "$release_url") ;;
-  *) exit 1 ;;
-esac
-[[ "$rev" =~ ^[0-9a-f]{40}$ ]]
-printf '%s %s\n' "$baseline" "$rev"
-input=(--no-write-lock-file --override-input nixpkgs "github:NixOS/nixpkgs/$rev")
+```sh
+nix build --no-write-lock-file --no-link -L .#qualify
+nix run .#qualify -- --help
+nix run .#qualify -- run release-26.11
 ```
 
-A `release-26.11` run qualifies that branch snapshot. The numbered channel can also publish beta artifacts before release. For published-stable qualification, confirm the official 26.11 release and use its numbered channel's release artifact. Record a separate result even if a candidate and the published channel select the same SHA. Changing the primary input requires both published-stable qualification and explicit maintainer approval. [NixOS releases](https://releases.nixos.org/nixos/26.11/) · [Nix flake input overrides](https://nix.dev/manual/nix/stable/command-ref/new-cli/nix3-flake-check#opt-override-input)
+`run` builds the client and daemon, then runs the full local `nix flake check -L`.
+All three commands use one resolved Nixpkgs SHA and `--no-write-lock-file`.
+Keep the checkout fixed during qualification. Git flakes include tracked files
+and their local edits.
 
-In the same Bash session, run the packages and the complete flake check. On Linux the latter includes formatting, Clippy, workspace tests, `initrd-module`, `connectivity`, `unlock`, `unlock-cache` and `encrypted-boot`.
+| Baseline argument | Source |
+| --- | --- |
+| `locked-unstable` | The current checkout’s `flake.lock` |
+| `release-26.11` | A fresh snapshot of the candidate branch |
+| `current-unstable` | The current `nixos-unstable` channel revision |
+| `stable-26.11 --confirm-release` | The numbered channel’s validated release artifact |
+| Full 40-character lowercase Git SHA | The exact Nixpkgs revision from a previous run |
 
-```bash
-nix build "${input[@]}" --no-link -L .#peerunlock .#peerunlockd
-nix flake check "${input[@]}" -L
+The numbered channel can serve beta artifacts. Verify the official NixOS 26.11
+release announcement before using `--confirm-release`. Retain the artifact URL
+and record candidate and published stable runs separately even if their SHAs match.
+Changing the primary input requires published-stable qualification and
+explicit maintainer approval. [NixOS releases](https://releases.nixos.org/nixos/26.11/)
+
+To reproduce a run, restore its PeerUnlock commit and local edits, then use
+the recorded Nixpkgs SHA. `check` isolates one check and `log` retrieves its
+existing log. For the recorded locked baseline:
+
+```sh
+nix run .#qualify -- check encrypted-boot 78cc855faf4382e44b781c23bf9f456b924ef0e2
+nix run .#qualify -- log encrypted-boot 78cc855faf4382e44b781c23bf9f456b924ef0e2
+nix run .#qualify -- run 78cc855faf4382e44b781c23bf9f456b924ef0e2
 ```
 
-To isolate a check or recover guest version output from an already built test, use the same override. For example:
+For a checkout predating the app, run `nix build .#qualify` in a newer
+checkout, then invoke its `result/bin/qualify` by absolute path from the older one.
 
-```bash
-boot_check=".#checks.$(uname -m)-linux.encrypted-boot"
-nix build "${input[@]}" --no-link -L "$boot_check"
-nix log "${input[@]}" "$boot_check"
-```
-
-For every baseline tested, enter the full Nixpkgs SHA, observed guest NixOS, systemd and systemd-boot versions, and package and flake-check outcomes in the [baseline record](review/05-encrypted-boot.md#nixpkgs-baselines). Include the date, PeerUnlock revision and any local changes, builder architecture, and log or derivation reference. The installed fixture prints `nixos-version`, the running manager's `Version` and the EFI loader product. For a failed or partial run, name the failing check and mark unavailable guest observations as unmeasured. Keep the source revision even when the guest version ends in `-git`.
+In the [baseline record](review/05-encrypted-boot.md#nixpkgs-baselines), enter the
+date, printed PeerUnlock and Nixpkgs SHAs, baseline, working-tree state, builder
+architecture, package and flake-check outcomes, and log or derivation reference.
+Save a patch for any local edits. From the installed guest log, record
+`nixos-version`, running systemd `Version` and the systemd-boot product. For a
+partial run, name failed or skipped checks and mark missing observations unmeasured.
 
 ### What the Linux checks cover
 

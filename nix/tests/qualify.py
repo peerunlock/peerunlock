@@ -1,0 +1,195 @@
+"""Exercise the qualifier against a disposable Git checkout and scripted command replies."""
+
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+
+SCRIPT = Path(os.environ.get("QUALIFY_SCRIPT", Path(__file__).resolve().parents[1] / "tools/qualify.sh"))
+
+REV = "a2" * 20
+SYSTEM = "x86_64-linux"
+CONFIG = {"system": {"value": SYSTEM}, "system-features": {"value": ["kvm", "nixos-test"]}}
+URL = "https://releases.nixos.org/nixos/26.11/nixos-26.11.123.a2a2a2a/git-revision"
+OVERRIDE = ["--no-write-lock-file", "--override-input", "nixpkgs", f"github:NixOS/nixpkgs/{REV}"]
+BUILD = ["nix", "build", *OVERRIDE, "--builders", "", "--no-link", "-L"]
+SUITE = ["nix", "flake", "check", *OVERRIDE, "--builders", "", "-L", "."]
+METADATA = ["nix", "flake", "metadata", "--no-write-lock-file", "--refresh", "--json",
+            "github:NixOS/nixpkgs/release-26.11"]
+STABLE = ["curl", "-fsSL", "-w", r"\n%{url_effective}", "https://channels.nixos.org/nixos-26.11/git-revision"]
+UNSTABLE = ["curl", "-fsSL", "https://channels.nixos.org/nixos-unstable/git-revision"]
+NIX_CONFIG = ["nix", "config", "show", "--json"]
+KVM = ["stat", "-Lc", "%F", "/dev/kvm"]
+
+
+# Unexpected calls fail, including any extra baseline lookup, build or log request.
+MOCK = """
+import json, os, sys
+from pathlib import Path
+args = [Path(sys.argv[0]).name, *sys.argv[1:]]
+assert Path.cwd() == Path(os.environ["CHECKOUT"]), Path.cwd()
+queue = Path(os.environ["REPLIES"])
+replies = json.loads(queue.read_text())
+expected, stdout, status = replies.pop(0)
+assert args == expected, (args, expected)
+queue.write_text(json.dumps(replies))
+print(stdout, end="")
+if status:
+    print("mock command diagnostic", file=sys.stderr)
+sys.exit(status)
+"""
+
+
+class QualifyTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        base = Path(temp.name)
+        self.root = base / "current checkout"
+        self.root.mkdir()
+        self.env = dict(os.environ, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+        for path in ("flake.nix", "crates/cli/Cargo.toml", "crates/daemon/Cargo.toml"):
+            file = self.root / path
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.touch()
+        nodes = {"root": {"inputs": {"nixpkgs": "different-name"}}, "different-name": {"locked": {"rev": REV}}}
+        (self.root / "flake.lock").write_text(json.dumps({"root": "root", "nodes": nodes}))
+        git_commands = [
+            ["init", "-q"],
+            ["add", "."],
+            ["-c", "user.name=Test", "-c", "user.email=test@example.org",
+             "-c", "commit.gpgSign=false", "commit", "-qm", "fixture"],
+        ]
+        for args in git_commands:
+            subprocess.run(["git", *args], cwd=self.root, env=self.env, check=True)
+        self.head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=self.root,
+                                            env=self.env, text=True).strip()
+
+        mock_bin = base / "bin"
+        mock_bin.mkdir()
+        for name in ("nix", "curl", "uname", "stat"):
+            path = mock_bin / name
+            path.write_text(f"#!{sys.executable}\n{MOCK}")
+            path.chmod(0o755)
+        self.queue = base / "replies"
+        self.env.update(PATH=f"{mock_bin}:{os.environ['PATH']}",
+                        CHECKOUT=str(self.root), REPLIES=str(self.queue))
+
+    def invoke(self, args, replies=(), status=0, host=True, arch="x86_64"):
+        calls = [(["uname", "-s"], "Linux", 0), (["uname", "-m"], arch, 0)] if host else []
+        self.queue.write_text(json.dumps([*calls, *replies]))
+        result = subprocess.run(["bash", str(SCRIPT), *args], cwd=self.root / "crates",
+                                env=self.env, capture_output=True, text=True)
+        output = result.stdout + result.stderr
+        self.assertEqual(result.returncode, status, output)
+        self.assertEqual(json.loads(self.queue.read_text()), [], output)
+        return output
+
+    def test_arguments(self):
+        self.assertIn("Usage", self.invoke(["--help"], host=False))
+        for args in ([], ["bogus"], ["run"], ["run", "stable"], ["run", REV[:39]], ["run", REV + "0"],
+                     ["run", REV.upper()], ["check", "unknown", REV], ["check", "unlock"],
+                     ["log", "unlock", "locked-unstable"], ["log", "unlock", REV, "extra"],
+                     ["run", "stable-26.11"], ["run", "release-26.11", "--confirm-release"]):
+            with self.subTest(args=args):
+                self.assertIn("--help", self.invoke(args, status=2, host=False))
+
+    def test_full_run(self):
+        (self.root / "flake.nix").write_text("# local edit\n")
+        output = self.invoke(["run", "locked-unstable"], [
+            (NIX_CONFIG, json.dumps(CONFIG), 0), (KVM, "character special file", 0),
+            ([*BUILD, ".#peerunlock"], "", 0), ([*BUILD, ".#peerunlockd"], "", 0),
+            (SUITE, "suite diagnostic\n", 0),
+        ])
+        for expected in (str(self.root), self.head, "dirty", " M flake.nix", SYSTEM, REV,
+                         "Baseline: locked-unstable", "suite diagnostic", "Passed: flake check"):
+            self.assertIn(expected, output)
+
+    def test_reject_unrelated_checkout(self):
+        (self.root / "crates/cli/Cargo.toml").unlink()
+        output = self.invoke(["run", REV], status=1, host=False)
+        self.assertIn("expected the PeerUnlock root flake", output)
+
+    def test_moving_baselines_resolved_once_for_full_run(self):
+        for args, resolution in [
+            (["release-26.11"], (METADATA, json.dumps({"revision": REV}), 0)),
+            (["current-unstable"], (UNSTABLE, REV + "\n", 0)),
+            (["stable-26.11", "--confirm-release"], (STABLE, f"{REV}\n\n{URL}", 0)),
+        ]:
+            with self.subTest(args=args):
+                output = self.invoke(["run", *args], [
+                    resolution, (NIX_CONFIG, json.dumps(CONFIG), 0), (KVM, "character special file", 0),
+                    ([*BUILD, ".#peerunlock"], "", 0), ([*BUILD, ".#peerunlockd"], "", 0), (SUITE, "", 0),
+                ])
+                self.assertIn(f"Baseline: {args[0]}", output)
+                if args[0] == "stable-26.11":
+                    self.assertIn(URL, output)
+
+    def test_check_and_log(self):
+        target = f".#checks.{SYSTEM}.workspace-tests"
+        output = self.invoke(["check", "workspace-tests", REV], [
+            (NIX_CONFIG, json.dumps(CONFIG), 0), ([*BUILD, target], "build log", 0),
+        ])
+        self.assertIn("build log", output)
+        self.assertIn("Working tree: clean", output)
+        self.assertNotIn("Passed: flake check", output)
+        for status in (0, 9):
+            output = self.invoke(["log", "workspace-tests", REV], [
+                (["nix", "log", *OVERRIDE, target], "guest log", status),
+            ], status=status)
+            self.assertIn("guest log", output)
+            self.assertNotIn("Passed:", output)
+
+    def test_bad_resolutions(self):
+        for url in (URL.replace("26.11.123", "26.11beta123"), URL.replace("releases.", "channels."),
+                    URL.replace("/26.11/", "/26.05/"), URL + "?other"):
+            with self.subTest(url=url):
+                self.invoke(["run", "stable-26.11", "--confirm-release"], [
+                    (STABLE, f"{REV}\n{url}", 0),
+                ], status=1)
+        self.invoke(["run", "current-unstable"], [(UNSTABLE, REV[:12], 0)], status=1)
+        self.invoke(["run", "current-unstable"], [(UNSTABLE, REV, 22)], status=22)
+        # A failing metadata command may still emit valid JSON.
+        self.invoke(["run", "release-26.11"], [(METADATA, json.dumps({"revision": REV}), 42)], status=42)
+        self.invoke(["run", "release-26.11"], [(METADATA, "{}", 0)], status=1)
+        (self.root / "flake.lock").write_text("{}")
+        self.invoke(["run", "locked-unstable"], status=1)
+
+    def test_builder_requirements(self):
+        for kernel, arch in (("Darwin", "aarch64"), ("Linux", "i686")):
+            self.invoke(["run", REV], [(["uname", "-s"], kernel, 0), (["uname", "-m"], arch, 0)],
+                        status=1, host=False)
+        other = dict(CONFIG, system={"value": "aarch64-linux"})
+        self.invoke(["run", REV], [(NIX_CONFIG, json.dumps(other), 0)], status=1)
+        self.invoke(["check", "peerunlock", REV], [
+            (NIX_CONFIG, json.dumps(other), 0), ([*BUILD, ".#checks.aarch64-linux.peerunlock"], "", 0),
+        ], arch="aarch64")
+        cross_eval = dict(CONFIG, **{"eval-system": {"value": "aarch64-darwin"}})
+        self.invoke(["run", REV], [(NIX_CONFIG, json.dumps(cross_eval), 0)], status=1)
+        self.invoke(["run", REV], [(NIX_CONFIG, json.dumps(CONFIG), 0), (KVM, "", 1)], status=1)
+        for features in (["kvm"], ["nixos-test"]):
+            config = dict(CONFIG, **{"system-features": {"value": features}})
+            self.invoke(["check", "encrypted-boot", REV], [
+                (NIX_CONFIG, json.dumps(config), 0), (KVM, "character special file", 0),
+            ], status=1)
+
+    def test_step_failure_stops_qualification(self):
+        steps = [([*BUILD, ".#peerunlock"], "package peerunlock"), ([*BUILD, ".#peerunlockd"], "package peerunlockd"),
+                 (SUITE, "flake check")]
+        for index, (failed, label) in enumerate(steps):
+            with self.subTest(label=label):
+                output = self.invoke(["run", REV], [
+                    (NIX_CONFIG, json.dumps(CONFIG), 0), (KVM, "character special file", 0),
+                    *((cmd, "", 0) for cmd, _ in steps[:index]), (failed, "", 23),
+                ], status=23)
+                self.assertIn(f"Failed: {label} ", output)
+                self.assertIn("mock command diagnostic", output)
+                self.assertEqual(output.count("Passed:"), index)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -106,18 +106,13 @@ The agent ran formatting, all-target Clippy with warnings denied, the locked wor
 
 The separate live `cargo audit` scan exited 0. cargo-audit 0.22.2 checked 368 locked packages against 1,589 advisories at RustSec revision `ea5dfbd1213db9152043a034f2838f9cbf7a2585` dated 2026-11-29. It reported zero vulnerabilities and one informational unmaintained advisory for chrono 0.4.45. The all-target inverse dependency tree reaches Iroh through netwatch, including its wmi branch. The native Linux inverse tree is empty. [RUSTSEC-2026-0543](https://rustsec.org/advisories/RUSTSEC-2026-0543)
 
-To reproduce on a native supported Linux Nix builder with KVM:
+Use the [qualification app](../CONTRIBUTING.md#qualify-a-nixpkgs-baseline) from
+the PeerUnlock checkout under test on a native Linux builder with KVM. Reuse
+the recorded Nixpkgs SHA for the full suite and for guest log retrieval.
 
 ```sh
-system="$(uname -m)-linux"
-nix build .#peerunlock
-nix build .#peerunlockd
-nix build -L ".#checks.$system.initrd-module"
-nix build -L ".#checks.$system.connectivity"
-nix build -L ".#checks.$system.unlock"
-nix build -L ".#checks.$system.unlock-cache"
-nix build -L ".#checks.$system.encrypted-boot"
-nix flake check -L
+nix run .#qualify -- run 78cc855faf4382e44b781c23bf9f456b924ef0e2
+nix run .#qualify -- log encrypted-boot 78cc855faf4382e44b781c23bf9f456b924ef0e2
 ```
 
 The source pin is nixpkgs `78cc855faf4382e44b781c23bf9f456b924ef0e2`. Retain the guest versions, builder architecture and total execution time from the complete passing run. For each cold boot retain the measured startup-to-authenticated-pending time, PTY-entry-to-result duration and diagnostic, entry count, retirement count, root-ready-to-multi-user interval and stop-job duration when journal timestamps are available. Driver release or console entry to observed multi-user includes driver scheduling overhead. Root-ready and target activation use the same guest monotonic clock. Each local recovery must stay within ten seconds of the slowest healthy post-decryption baseline on that builder. Inspect the boot transaction and journal if this fixture guard trips. It is not a hardware-independent performance limit.
