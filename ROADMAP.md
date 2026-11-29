@@ -52,10 +52,13 @@ be needed. No stored disk-unlocking credentials are required.
 
 - [x] Generate and persist client and server identities.
 - [ ] Enroll peers through explicit, out-of-band public-key exchange.
-- [ ] Establish an Iroh connection and enforce the server-side client allowlist.
-- [ ] Exchange a minimal ping/pong request without root privileges.
+- [x] Establish an Iroh connection and enforce the server-side client allowlist.
+- [x] Exchange a minimal ping/pong request without root privileges.
 - [ ] Test identity persistence, unauthorized peers, wrong server identities,
       direct connectivity and relay fallback across separate networks.
+- [ ] Establish reproducible multi-machine integration tests using
+      the NixOS test framework, without dependencies on public
+      discovery or relay infrastructure.
 
 ### 2. Unlock protocol and local integration
 

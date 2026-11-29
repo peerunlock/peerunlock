@@ -62,6 +62,24 @@ fn daemon_command_contract() {
     let other = invoke(binary, home, &["id", "--identity-file", "other.key"]);
     assert_ne!(id.stdout, other.stdout);
     fs::write(home.join("test.key"), b"malformed-secret-marker").unwrap();
+    for path in ["missing.key", "test.key"] {
+        let invalid = invoke(
+            binary,
+            home,
+            &[
+                "--identity-file",
+                path,
+                "serve",
+                "--authorized-peer",
+                expected.as_str(),
+            ],
+        );
+        assert!(!invalid.status.success());
+        assert!(invalid.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&invalid.stderr).contains(path));
+        assert!(!String::from_utf8_lossy(&invalid.stderr).contains("malformed-secret-marker"));
+    }
+    assert!(!home.join("missing.key").exists());
     let invalid = invoke(binary, home, &["id", args[0], args[1]]);
     assert!(!invalid.status.success());
     assert!(invalid.stdout.is_empty());
@@ -83,6 +101,13 @@ fn daemon_command_contract() {
         vec![],
         vec!["serve"],
         vec!["init", "extra"],
+        vec![
+            "--identity-file",
+            "test.key",
+            "id",
+            "--identity-file",
+            "other.key",
+        ],
         vec!["id", "--identity-file"],
         vec!["id", "id"],
         vec!["init", "--identity-file", "--help"],

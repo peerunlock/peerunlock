@@ -11,7 +11,12 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+clap.workspace = true
+iroh.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "time"] }
+peerunlock-protocol = { path = "../protocol" }
 peerunlock-core = { path = "../core" }
 
 [dev-dependencies]
+tokio = { workspace = true, features = ["macros"] }
 tempfile = "3.27.0"

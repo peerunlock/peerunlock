@@ -2,7 +2,9 @@
 
 Status: `init` and `id` are implemented for both binaries; see the
 [identity reference](IDENTITIES.md) for storage, permissions
-and `--identity-file`. All other commands, configuration and output below are
+and `--identity-file`. The [README](../README.md#ping-between-two-machines)
+describes the implemented `serve --authorized-peer` and `ping <server-id>` commands.
+The remaining workflows, configuration and output below are
 proposed behavior and illustrative interfaces.
 
 PeerUnlock has two primary workflows: pair once, then unlock remotely when

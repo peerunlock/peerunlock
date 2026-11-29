@@ -24,6 +24,8 @@
             cargoLock.lockFile = ./Cargo.lock;
             cargoBuildFlags = [ "-p" name ];
             cargoTestFlags = [ "-p" name ];
+            # QUIC integration tests bind only to loopback.
+            __darwinAllowLocalNetworking = pkgs.stdenv.hostPlatform.isDarwin;
             meta.license = with pkgs.lib.licenses; [ mit asl20 ];
           };
         in

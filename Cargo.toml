@@ -2,6 +2,11 @@
 members = ["crates/protocol", "crates/core", "crates/cli", "crates/daemon"]
 resolver = "3"
 
+[workspace.dependencies]
+clap = { version = "4", default-features = false, features = ["std", "help", "usage", "error-context"] }
+iroh = { version = "1.5.0", default-features = false, features = ["tls-ring"] }
+tokio = "1"
+
 [workspace.package]
 version = "0.1.0"
 edition = "2024"

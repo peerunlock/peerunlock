@@ -12,7 +12,8 @@ workspace = true
 
 [dependencies]
 peerunlock-protocol = { path = "../protocol" }
-iroh-base = { version = "1.5.0", default-features = false, features = ["key"] }
+iroh.workspace = true
+tokio = { workspace = true, features = ["time"] }
 rustix = { version = "1.1.6", features = ["fs", "process"] }
 tempfile = "3.27.0"
 zeroize = "1.9.2"

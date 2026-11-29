@@ -10,7 +10,7 @@ use std::{
     path::Path,
 };
 
-use iroh_base::SecretKey;
+use iroh::SecretKey;
 use rustix::{fs::OFlags, process::geteuid};
 use zeroize::Zeroizing;
 

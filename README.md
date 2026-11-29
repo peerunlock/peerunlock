@@ -2,7 +2,7 @@
 
 Peer-to-peer remote disk unlocking without SSH, VPNs, port forwarding, or dedicated key servers.
 
-**Status: persistent identities only. No networking or remote unlocking is implemented. Do not deploy in an initramfs yet.**
+**Development status. The client and daemon support authenticated Ping/Pong with persistent identities. Disk unlocking, persistent enrollment and initrd integration are future milestones.**
 
 PeerUnlock aims to let an administrator manually unlock a LUKS-encrypted Linux server from a laptop or phone. The initial transport will be Iroh, using authenticated encrypted connections with direct connectivity or relay fallback. Public discovery and relay services are availability dependencies, not key custodians.
 
@@ -32,11 +32,54 @@ sudo peerunlockd id
 ```
 
 `init` prints the public identity for copying and never replaces an existing
-identity. Use `id` to display it again later. Pairing, connections and unlocking
-are not available yet.
+identity. Use `id` to display it again later. Verify public IDs through a trusted channel before using them.
 
 Use `--help` for command options, or see [identity storage and provisioning](docs/IDENTITIES.md)
 for default paths, custom identity files and security details.
+
+## Ping between two machines
+
+Run these commands as ordinary users with the binaries on PATH. On the client
+and server respectively, create disposable identities and exchange **only the
+printed public IDs** through a trusted channel. Keep each shell open.
+
+Client:
+
+```sh
+client_dir=$(mktemp -d)
+peerunlock --identity-file "$client_dir/key" init
+```
+
+Server:
+
+```sh
+server_dir=$(mktemp -d)
+peerunlockd --identity-file "$server_dir/key" init
+read -r client_id   # Paste the verified client public ID
+peerunlockd --identity-file "$server_dir/key" serve --authorized-peer "$client_id"
+```
+
+Repeat `--authorized-peer CLIENT_ID` for each additional client. Restart the
+daemon with the revised list to revoke access. “Ready” means the endpoint has
+bound locally. Discovery publication and relay registration can take longer.
+
+Back on the client:
+
+```sh
+read -r server_id   # Paste the verified server public ID
+peerunlock --identity-file "$client_dir/key" ping "$server_id"
+```
+
+For direct-path qualification use separate networks that permit peer UDP.
+For relay qualification repeat the same ping from a test network that blocks
+peer UDP (IPv4 and IPv6) while permitting DNS and outbound HTTPS to Iroh's
+public services. Record the authenticated ID, Pong and reported current path.
+The path is Iroh's selection at the instant after the exchange and may change.
+Only count a path when its label is observed. Stop the daemon with Ctrl-C.
+
+Iroh's public discovery and relay services can observe metadata or deny
+service. Possession of the verified key authenticates the peer. A copied key
+can impersonate its owner. See the [protocol](docs/PROTOCOL.md) for limits.
 
 ## Development
 
@@ -55,7 +98,8 @@ The human maintainer runs `nix flake check` outside the agent sandbox for
 authoritative qualification of package compilation, workspace tests, formatting
 and Clippy. The committed `flake.lock` pins the Nix tools and dependencies.
 By default, this checks the current system; the flake supports Linux and macOS,
-with the daemon included only on Linux.
+with the daemon packaged only on Linux. Windows CI is disabled because identity
+permissions, safe file opening and daemon signal handling use Unix APIs.
 
 `nix build .#peerunlock` builds the CLI; on Linux,
 `nix build .#peerunlockd` builds the daemon.
@@ -64,11 +108,11 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for contribution and validation policy.
 ## Layout
 
 - `crates/protocol`: shared wire protocol definitions.
-- `crates/core`: shared identity management and command handling; future transport logic.
-- `crates/cli`: `peerunlock` command-line client.
-- `crates/daemon`: `peerunlockd` early-boot daemon.
+- `crates/core`: shared identity storage, endpoint setup and stream framing.
+- `crates/cli`: `peerunlock` CLI, authenticated dialing and Ping.
+- `crates/daemon`: `peerunlockd` CLI, connection admission, client authorization and Pong.
 
-The first milestone is a manually authorized unlock of an encrypted NixOS VM from a client on another network. See [threat model](docs/THREAT-MODEL.md) and [protocol proposal](docs/PROTOCOL.md).
+The MVP target is a manually authorized unlock of an encrypted NixOS VM from a client on another network. See [threat model](docs/THREAT-MODEL.md) and [protocol proposal](docs/PROTOCOL.md).
 
 ## Roadmap
 

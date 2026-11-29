@@ -1,13 +1,13 @@
-# Protocol proposal (not implemented)
+# PeerUnlock protocol
 
-This document defines the intended protocol behavior, not a stable wire format.
+Ping and Pong are implemented. Status, unlock and presence remain proposals.
 See [USER-FLOWS.md](USER-FLOWS.md), [THREAT-MODEL.md](THREAT-MODEL.md) and
 [ROADMAP.md](../ROADMAP.md) for the user experience, security requirements and
 implementation scope.
 
 ## Transport and trust
 
-- Initial transport: Iroh authenticated QUIC streams. Proposed ALPN:
+- The transport uses Iroh authenticated QUIC streams with ALPN
   `peerunlock/1`.
 - Pairing is an explicit out-of-band exchange of public endpoint identities.
   The client pins the server identity and the server maintains an explicit
@@ -30,28 +30,50 @@ and its limitations are described in the threat model. Externally managed
 identity credentials are part of the MVP; TPM-specific provisioning and remote
 attestation are not protocol requirements for the MVP.
 
-## Scope and framing
+## Implemented Ping/Pong wire format
 
-Version 1 supports one explicitly configured local LUKS unlock target. The
-client cannot choose arbitrary devices, paths or commands. There is no remote
-shell, forwarding, file transfer or persistent storage of unlocking secrets.
+Each direction of one client-initiated bidirectional stream carries exactly one
+frame followed by QUIC FIN. The four-byte unsigned big-endian prefix counts
+payload bytes. The only legal length is one (five bytes total). The payload is
+a canonical CBOR unsigned integer. These complete hex vectors include the prefix:
 
-Use length-prefixed CBOR with strict frame and field limits. The exact prefix
-representation, message schema, numeric limits and encoding rules must be
-specified before implementing the corresponding messages. Reject oversized
-frames before allocating their payload buffers. Reject malformed or unsupported
-messages safely; never interpret them as unlock requests.
+| Message | Direction | Bytes |
+| --- | --- | --- |
+| Ping | Client to server | `00 00 00 01 00` |
+| Pong | Server to client | `00 00 00 01 01` |
 
-The ALPN identifies the protocol version. Incompatible wire changes require a
-new version rather than silent reinterpretation or downgrade. The first
-experimental version is not yet a compatibility guarantee.
+Receivers check the prefix before reading the payload into a fixed-size buffer.
+A missing FIN, reset, truncation, extra byte, non-canonical CBOR integer,
+unknown value or wrong direction fails the exchange. Only a complete Ping and
+FIN from an authorized connection elicit Pong and FIN. Errors carry no
+application payload. A second Ping requires a fresh connection.
 
-## Proposed messages
+The CLI supplies the expected server ID for each dial. Both sides await the
+authenticated handshake. The server advertises zero incoming stream credit
+during the handshake and grants one bidirectional stream after checking the
+connection's remote ID against its startup allowlist. Denial closes the
+connection with code 1 and an empty reason. Unidirectional streams and
+incoming application datagrams are disabled. Connection and stream receive
+windows are 1 KiB. The daemon admits up to 32 handshake or request workers in
+total and refuses excess incoming connections. A sustained flood can still
+occupy those slots and deny service to authorized peers. Binding and connection
+establishment each have a 20-second deadline. Each side has a single
+5-second exchange deadline, including stream establishment and FIN. The
+daemon waits within this budget for the client to close after receiving Pong. SIGINT or
+SIGTERM stops admission, cancels workers and closes the endpoint.
+
+A valid Pong confirms that the authenticated server processed the Ping. It
+conveys no disk or boot state. Direct and relay paths use the same wire format
+and trust checks. Incompatible wire changes require a new ALPN.
+
+## Proposed unlock protocol
+
+The remaining sections describe future work. The proposed protocol supports
+one configured local LUKS target. The client cannot supply device paths or
+commands. Payload limits and CBOR schemas for these operations are undecided.
 
 | Message | Direction | Purpose |
 | --- | --- | --- |
-| `Ping` | Client to server | Test authenticated connectivity without disk access. |
-| `Pong` | Server to client | Confirm that an authorized peer can exchange messages. |
 | `StatusRequest` | Client to server | Query current unlock state. |
 | `StatusResponse` | Server to client | Report whether an unlock is pending and, if so, identify that request. |
 | `UnlockRequest` | Client to server | Submit a passphrase for a specific pending request. |

@@ -1,6 +1,6 @@
-//! Shared identity management. Transport is not yet implemented.
+//! Shared identity management and networking.
 
-pub mod command;
 pub mod identity;
+pub mod network;
 
 pub use peerunlock_protocol::ALPN;
