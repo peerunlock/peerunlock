@@ -2,7 +2,7 @@
 
 Peer-to-peer remote disk unlocking without SSH, VPNs, port forwarding, or dedicated key servers.
 
-**Development status. The client supports persistent enrollment, authenticated Ping/Pong, status queries and interactive request-bound submission. Linux can target one systemd cryptsetup prompt. The exported NixOS module passed an installed EFI boot test on an isolated network. One remote passphrase unlocked root and let systemd activate separately encrypted swap. Local console recovery also passed. Encrypted boot using production discovery and relays across independent networks remains a release requirement.** [Qualification record](review/05-encrypted-boot.md)
+**Development status.** The client supports persistent enrollment, authenticated Ping/Pong, status queries and interactive submission to one Linux systemd cryptsetup prompt. The installed EFI test ran on an isolated network with NixOS `27.05pre-git (Axolotl)`, systemd 262.2 and stock systemd-boot 262.2 on x86_64 Linux. It booted with an identity appended at installation time. One remote entry opened root, then systemd reused the passphrase for swap. Local console recovery also passed. External runtime identity provisioning has module and image checks only. Encrypted boot using production discovery and relays across independent networks remains a release requirement. [Qualification record](review/05-encrypted-boot.md)
 
 PeerUnlock aims to let an administrator manually unlock a LUKS-encrypted Linux server from a laptop or phone. The initial transport will be Iroh, using authenticated encrypted connections with direct connectivity or relay fallback. Public discovery and relay services are availability dependencies, not key custodians.
 
@@ -151,7 +151,7 @@ can impersonate its owner. See the [protocol](docs/PROTOCOL.md) for limits.
 
 ## Development
 
-With Rust 1.91 or newer (edition 2024) or Nix:
+On Linux, use Rust 1.91 or newer (edition 2024) or the Nix development shell.
 
 ```sh
 nix develop
@@ -161,6 +161,8 @@ cargo fmt --all -- --check
 cargo clippy --locked --workspace --all-targets -- -D warnings
 git diff --check
 ```
+
+On macOS, add `--exclude peerunlockd` after `--workspace` in the build, test and Clippy commands. Formatting covers the whole workspace on both platforms.
 
 The human maintainer runs `nix flake check` outside the agent sandbox for
 authoritative qualification of package compilation, workspace tests, formatting

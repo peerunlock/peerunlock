@@ -183,7 +183,7 @@ for scenario in ("clean", "repeat", "renew"):
         next_boot("link-loss" if scenario == "renew" else "none")
 assert 0 in results[:2], "neither complete single-entry boot delivered a verified result"
 
-with subtest("Disconnect after acceptance, then switch root with the client awaiting its result"):
+with subtest("Disconnect after request retirement, then switch root with the client awaiting its result"):
     start_locked("link-loss")
     client.succeed("rm -f /run/boot-{continue,ready,result}", timeout=short)
     job("interrupted-boot", "boot")
@@ -197,12 +197,12 @@ with subtest("Disconnect after acceptance, then switch root with the client awai
     assert result.startswith("5 ") and "interrupted before a valid result" in result
     verify(1, 1)
     server.succeed("test -f /run/fixture-link-loss-complete", "grep -x 0 /run/fixture-vlan-carrier", timeout=short)
-    print(f"Disconnected boot: {result}; remote entries 1, local handoffs 1, console entries 0; "
+    print(f"Disconnected boot: {result}; remote entries 1, retired requests 1, console entries 0; "
           f"driver release to observed multi-user.target {reached - start:.3f}s")
-    next_boot("invalid-identity")
 
-for scenario, following in [("invalid-identity", "invalid-history"), ("invalid-history", "offline"), ("offline", "none")]:
+for scenario in ("invalid-identity", "absent-identity", "invalid-history", "offline"):
     with subtest(f"Local console recovery: {scenario}"):
+        next_boot(scenario)
         start_locked(scenario)
         rc, observation = client.execute(status(), timeout=short)
         assert rc == 1 and observation.strip() in {
@@ -217,10 +217,11 @@ for scenario, following in [("invalid-identity", "invalid-history"), ("invalid-h
         server.send_console(secret + "\n")
         del secret
         reached = milestone(b"LCUB")
-        print(f"{scenario}: console entry to observed multi-user.target {reached - start:.3f}s; "
-              "remote entries 0, remote handoffs 0, console entries 1")
         delay = verify(0, 0, scenario)
+        print(f"{scenario}: console entry to observed multi-user.target {reached - start:.3f}s; "
+              "remote entries 0, retired requests 0, console entries 1")
         diagnosis = {"invalid-identity": "invalid identity format",
+                     "absent-identity": "identity at /etc/peerunlock/identity: No such file or directory",
                      "invalid-history": "cannot lock or validate the per-boot attempt record"}.get(scenario)
         if diagnosis and diagnosis not in server.get_console_log():
             server.succeed(f"journalctl -b -u peerunlock.service --grep={shlex.quote(diagnosis)} --quiet",
@@ -230,6 +231,6 @@ for scenario, following in [("invalid-identity", "invalid-history"), ("invalid-h
         # Catch a stalled optional unit eating its 30s startup budget after
         # decryption. Compare like-for-like guest milestones on this builder.
         assert delay < max(baseline) + 10, f"inspect {scenario} post-unlock boot ordering ({delay:.3f}s)"
-        next_boot(following)
+next_boot()
 power_off(client)
 print(f"Encrypted-boot machine test elapsed {time.monotonic() - started:.3f}s")

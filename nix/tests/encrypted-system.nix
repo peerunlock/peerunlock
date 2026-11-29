@@ -92,7 +92,11 @@ import (nixpkgs + "/nixos") {
               if [[ -e /.initrd-secrets/etc/peerunlock/identity ]]; then
                 touch /run/fixture-staging-remains
               fi
-              stat -c '%u:%a:%s' /etc/peerunlock/identity > /run/fixture-credential || echo missing > /run/fixture-credential
+              if [[ -e /etc/peerunlock/identity || -L /etc/peerunlock/identity ]]; then
+                stat -c '%u:%a:%s' /etc/peerunlock/identity > /run/fixture-credential
+              else
+                echo missing > /run/fixture-credential
+              fi
             '';
           };
           # Root prompts first, including on the wrong-password boot. Systemd
@@ -126,7 +130,7 @@ import (nixpkgs + "/nixos") {
             '';
           };
           # Only the link-loss boot requests this unit. Hold the verified
-          # cryptsetup publisher until QEMU disconnects its NIC after handoff.
+          # cryptsetup publisher until QEMU disconnects its NIC after retirement.
           fixture-link-loss = {
             unitConfig.DefaultDependencies = false;
             after = [ "peerunlock.service" ];
@@ -176,6 +180,7 @@ import (nixpkgs + "/nixos") {
             '';
           };
           fixture-invalid-identity = fault "/bin/truncate -s 0 /etc/peerunlock/identity";
+          fixture-absent-identity = fault "/bin/rm -- /etc/peerunlock/identity";
           fixture-invalid-history = fault "/bin/touch /run/peerunlockd.attempt";
         };
       };

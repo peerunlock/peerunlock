@@ -140,11 +140,14 @@ def verify(sid, attempts, fault):
     print(f"/ and /nix/store on {os.major(root)}:{os.minor(root)}, active swap {swap.split()[2]} KiB")
 
     assert not Path("/run/fixture-staging-remains").exists()
-    stage1_size = 0 if fault == "invalid-identity" else 32
-    assert Path("/run/fixture-credential").read_text().strip() in {
-        f"0:400:{stage1_size}", f"0:600:{stage1_size}"}
+    credential = Path("/run/fixture-credential").read_text().strip()
+    if fault == "absent-identity":
+        assert credential == "missing"
+    else:
+        stage1_size = 0 if fault == "invalid-identity" else 32
+        assert credential in {f"0:400:{stage1_size}", f"0:600:{stage1_size}"}
     record = Path("/run/peerunlockd.attempt")
-    if fault == "invalid-identity":
+    if fault in ("invalid-identity", "absent-identity"):
         assert not record.exists()
     elif fault == "invalid-history":
         assert record.read_bytes() == b""
@@ -182,7 +185,7 @@ def verify(sid, attempts, fault):
 
 
 def select_fault(name):
-    recovery = ("invalid-identity", "invalid-history", "offline")
+    recovery = ("invalid-identity", "absent-identity", "invalid-history", "offline")
     assert name in (*recovery, "link-loss", "none")
     path = entry(Path("/boot"))
     lines = path.read_text().splitlines()
