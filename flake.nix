@@ -8,6 +8,7 @@
       forAll = nixpkgs.lib.genAttrs systems;
     in
     {
+      nixosModules.default = import ./nix/modules/peerunlock.nix;
       devShells = forAll (system:
         let pkgs = nixpkgs.legacyPackages.${system}; in {
           default = pkgs.mkShell {
@@ -17,17 +18,7 @@
       packages = forAll (system:
         let
           pkgs = nixpkgs.legacyPackages.${system};
-          mkPackage = name: pkgs.rustPlatform.buildRustPackage {
-            pname = name;
-            version = (fromTOML (builtins.readFile ./Cargo.toml)).workspace.package.version;
-            src = pkgs.lib.cleanSource self;
-            cargoLock.lockFile = ./Cargo.lock;
-            cargoBuildFlags = [ "-p" name ];
-            cargoTestFlags = [ "-p" name ];
-            # QUIC integration tests bind only to loopback.
-            __darwinAllowLocalNetworking = pkgs.stdenv.hostPlatform.isDarwin;
-            meta.license = with pkgs.lib.licenses; [ mit asl20 ];
-          };
+          mkPackage = name: pkgs.callPackage ./nix/package.nix { inherit name; };
         in
         {
           default = self.packages.${system}.peerunlock;
@@ -88,6 +79,10 @@
           });
         } // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
           peerunlockd = packages.peerunlockd;
+          initrd-module = import ./nix/tests/initrd-module.nix {
+            inherit pkgs nixpkgs;
+            module = self.nixosModules.default;
+          };
           connectivity = import ./nix/tests/connectivity.nix { inherit pkgs packages; };
           unlock = import ./nix/tests/unlock.nix { inherit pkgs packages; };
           unlock-cache = import ./nix/tests/unlock.nix { inherit pkgs packages; reuse = true; };

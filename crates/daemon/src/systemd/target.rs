@@ -132,6 +132,9 @@ pub(super) fn check_command(data: &[u8], name: &str, source: &[u8]) -> io::Resul
     // detached headers, verification prompts and other acquisition modes.
     let mut seen = BTreeSet::new();
     let options = std::str::from_utf8(options).map_err(|_| super::invalid())?;
+    if options.is_empty() {
+        return Ok(()); // The generator emits an empty fourth argument for default options.
+    }
     for option in options.split(',') {
         let (key, value) = match option.split_once('=') {
             Some((key, v)) => (key, Some(v)),
@@ -139,7 +142,11 @@ pub(super) fn check_command(data: &[u8], name: &str, source: &[u8]) -> io::Resul
         };
         ensure(seen.insert(key))?;
         let supported = match (key, value) {
-            ("luks" | "noauto", None) => true,
+            (
+                "luks" | "noauto" | "discard" | "no-read-workqueue" | "no-write-workqueue"
+                | "x-initrd.attach",
+                None,
+            ) => true,
             ("password-cache", Some(v)) => {
                 v == "read-only"
                     || [
@@ -154,7 +161,7 @@ pub(super) fn check_command(data: &[u8], name: &str, source: &[u8]) -> io::Resul
         };
         ensure(supported)?;
     }
-    ensure(seen.contains("luks"))
+    Ok(())
 }
 
 fn small_decimal(value: &str, max_digits: usize) -> bool {

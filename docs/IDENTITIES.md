@@ -45,8 +45,7 @@ buffers are cleared on drop on a best-effort basis; process memory and filesyste
 storage are not protected against a compromised host.
 
 Plaintext server identity files can be copied by physical attackers, allowing
-server impersonation. This development step provides no TPM protection, initrd
-credential provisioning or hardware/boot integrity assurance. Never put client
+server impersonation. For initrd installation or externally provisioned credentials see the [NixOS guide](NIXOS.md). File loading does not establish hardware or boot integrity. Never put client
 private identities or disk secrets in an initrd, or plaintext private identities
 in the Nix store. See the [threat model](THREAT-MODEL.md).
 

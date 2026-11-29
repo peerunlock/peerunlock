@@ -100,8 +100,10 @@ Both executables set the soft and hard core size limits to zero before loading
 their identities. On Linux they also select PR_SET_DUMPABLE=0. Linux can pipe a
 core to a handler regardless of the size limit. Failure of either protection
 aborts startup. Other supported Unix clients set the resource limits only.
-A future service must also configure LimitCORE=0. Abrupt process death can
+The initrd service also sets LimitCORE=0. Abrupt process death can
 still bypass application cleanup.
+
+A server seed appended outside the store remains extractable from a plaintext initrd. Older boot entries can expose a previous seed or authorize revoked clients. Signed boot workflows need an external stage-1 credential source compatible with their trust policy. [Initrd provisioning and revocation](NIXOS.md)
 
 ## Local systemd handoff
 
@@ -114,7 +116,7 @@ Systemd and the console remain independent. Neither the final scan nor the
 observed dm mapping is an atomic transaction with those processes. A local
 agent can win, a process can exit or a device can close just after observation.
 The protocol reports only verified state and preserves a per-boot consumed
-request marker across disconnection and daemon restart. Local actors can deny
+request history across disconnection and daemon restart. A bounded append-only file in trusted /run prevents torn overwrites or revival of an earlier handoff. Local actors can deny
 service by exhausting scan limits. See [backend assumptions and bounds](SYSTEMD.md).
 
 The validated network frame lends a slice to local acceptance. NUL-containing

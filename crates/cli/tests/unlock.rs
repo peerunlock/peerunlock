@@ -326,7 +326,11 @@ mod pty {
             (Some(NoPending), 4, "No pending"),
             (Some(Busy), 4, "in progress"),
             (Some(Unavailable), 4, "backend unavailable"),
-            (Some(ObservedUnlocked), 6, "Target observed unlocked"),
+            (
+                Some(ObservedUnlocked),
+                0,
+                "Which attempt unlocked it is unknown.",
+            ),
             (Some(NewRequest), 7, "new password request"),
             (Some(UnsupportedPassphrase), 4, "NUL byte"),
             (Some(Unknown), 5, "could not verify"),

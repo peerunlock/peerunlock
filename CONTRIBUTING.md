@@ -36,7 +36,7 @@ database fetch or missing scanner leaves the audit pending.
 The human maintainer owns authoritative qualification by running
 `nix flake check` outside the agent sandbox. It checks package compilation,
 workspace tests, formatting and Clippy using the root flake's pinned tools and
-locked dependencies. On Linux it also runs the two-machine connectivity, LUKS2 unlock and systemd password-cache checks.
+locked dependencies. On Linux it also checks the exported initrd module and images and runs the two-machine connectivity, LUKS2 unlock and systemd password-cache checks.
 Cargo checks and CI provide development feedback. The unlock checks use runtime secondary disks. Boot-time unlocking needs separate qualification.
 
 On a native Linux Nix builder with KVM available to the build user
@@ -45,11 +45,14 @@ On a native Linux Nix builder with KVM available to the build user
 ```sh
 nix build .#peerunlock
 nix build .#peerunlockd
+nix build -L ".#checks.$(uname -m)-linux.initrd-module"
 nix build -L ".#checks.$(uname -m)-linux.connectivity"
 nix build -L ".#checks.$(uname -m)-linux.unlock"
 nix build -L ".#checks.$(uname -m)-linux.unlock-cache"
 nix flake check -L
 ```
+
+The initrd-module check evaluates positive and negative configurations, runs the pinned cryptsetup generator on the generated crypttab and inspects a built initrd. It uses only public IDs and a runtime filename. The [integration review](review/04-initrd-integration.md) gives image and package measurement commands. Full encrypted-root and swap boot testing remains a separate milestone.
 
 The connectivity check supports x86_64-linux and aarch64-linux. It boots two
 QEMU guests on the test VLAN and runs the packaged executables as ordinary

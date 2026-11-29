@@ -5,17 +5,17 @@ mod target;
 use crate::backend::Submission;
 use peerunlock_core::network::LOCAL_SUBMISSION;
 use peerunlock_protocol::{Status, UnlockResult};
-use request::{Discovery, Identity, Origin, Request, process_gone};
+use request::{Discovery, Origin, Request, process_gone};
 use rustix::{
     fs::{Mode, OFlags, open},
     rand::{GetRandomFlags, getrandom},
 };
 use std::{
     fs::{self, File, Metadata, OpenOptions},
-    io::{self, Read},
+    io::{self, Read, Write},
     os::{
         fd::AsRawFd,
-        unix::fs::{FileExt, MetadataExt, OpenOptionsExt},
+        unix::fs::{MetadataExt, OpenOptionsExt},
     },
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
@@ -51,8 +51,12 @@ fn bounded(file: File, limit: u64) -> io::Result<String> {
     Ok(data)
 }
 
-// Only the last consumed local request is needed. Record BEFORE send, even
-// when delivery subsequently fails. Keep across daemon lifetimes within a boot.
+// Append only on the trusted per-boot tmpfs. Never overwrite a previous
+// decision, including when the same publisher issues another request.
+const HEADER: &[u8; 8] = b"PUHIST1\n";
+const MAX_ATTEMPTS: usize = 128;
+const ENTRY_SIZE: usize = 56;
+
 #[derive(Clone, Copy)]
 struct Consumed {
     ask: u64,
@@ -61,40 +65,47 @@ struct Consumed {
 }
 
 impl Consumed {
-    fn blocks(self, next: &Identity, proc_root: &Path) -> bool {
-        self.ask == next.ask
-            || self.socket == next.socket
-            || (self.origin != next.origin && !process_gone(proc_root, self.origin))
-    }
-
-    fn bytes(self) -> [u8; 28] {
-        let mut bytes = [0; 28];
+    fn bytes(self) -> [u8; ENTRY_SIZE] {
+        let mut bytes = [0; ENTRY_SIZE];
         bytes[..8].copy_from_slice(&self.ask.to_be_bytes());
         bytes[8..16].copy_from_slice(&self.socket.to_be_bytes());
         bytes[16..20].copy_from_slice(&self.origin.pid.to_be_bytes());
-        bytes[20..].copy_from_slice(&self.origin.start.to_be_bytes());
+        bytes[20..28].copy_from_slice(&self.origin.start.to_be_bytes());
+        for i in 0..28 {
+            bytes[28 + i] = !bytes[i];
+        }
         bytes
     }
 
-    fn load(f: &File) -> io::Result<Option<Self>> {
-        match f.metadata()?.len() {
-            0 => Ok(None),
-            28 => {
-                let mut bytes = [0; 28];
-                f.read_exact_at(&mut bytes, 0)?;
-                let origin = Origin {
-                    pid: u32::from_be_bytes(bytes[16..20].try_into().unwrap()),
-                    start: u64::from_be_bytes(bytes[20..].try_into().unwrap()),
-                };
-                ensure(origin.pid > 1)?;
-                Ok(Some(Self {
-                    ask: u64::from_be_bytes(bytes[..8].try_into().unwrap()),
-                    socket: u64::from_be_bytes(bytes[8..16].try_into().unwrap()),
-                    origin,
-                }))
-            }
-            _ => Err(invalid()),
+    fn load(record: &File) -> io::Result<Vec<Self>> {
+        let max_size = HEADER.len() + MAX_ATTEMPTS * ENTRY_SIZE;
+        let mut data = Vec::new();
+        record.take(max_size as u64 + 1).read_to_end(&mut data)?;
+        ensure(data.len() <= max_size)?;
+        let entries = data.strip_prefix(HEADER).ok_or_else(invalid)?;
+        let (entries, partial) = entries.as_chunks::<ENTRY_SIZE>();
+        ensure(partial.is_empty())?;
+        let mut history = Vec::new();
+        for entry in entries {
+            ensure((0..28).all(|i| entry[i] == !entry[28 + i]))?;
+            let origin = Origin {
+                pid: u32::from_be_bytes(entry[16..20].try_into().unwrap()),
+                start: u64::from_be_bytes(entry[20..28].try_into().unwrap()),
+            };
+            ensure((2..=i32::MAX as u32).contains(&origin.pid))?;
+            let used = Self {
+                ask: u64::from_be_bytes(entry[..8].try_into().unwrap()),
+                socket: u64::from_be_bytes(entry[8..16].try_into().unwrap()),
+                origin,
+            };
+            ensure(
+                !history
+                    .iter()
+                    .any(|old: &Self| old.ask == used.ask || old.socket == used.socket),
+            )?;
+            history.push(used);
         }
+        Ok(history)
     }
 }
 
@@ -106,7 +117,7 @@ enum Snapshot {
 
 struct Tracker {
     record: File,
-    consumed: Option<Consumed>,
+    consumed: Vec<Consumed>,
     pending: Option<([u8; 16], Request)>,
     last_attempt: Option<[u8; 16]>,
     broken: bool,
@@ -114,19 +125,30 @@ struct Tracker {
 
 impl Tracker {
     fn open(path: &Path, owner: u32) -> io::Result<Self> {
-        let record = OpenOptions::new()
+        let mut options = OpenOptions::new();
+        options
             .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
+            .append(true)
             .custom_flags((OFlags::NOFOLLOW | OFlags::NONBLOCK).bits() as i32)
-            .mode(0o600)
-            .open(path)?;
+            .mode(0o600);
+        let (mut record, fresh) = match options.create_new(true).open(path) {
+            Ok(file) => (file, true),
+            Err(err) if err.kind() == io::ErrorKind::AlreadyExists => {
+                (options.create_new(false).open(path)?, false)
+            }
+            Err(err) => return Err(err),
+        };
         let m = record.metadata()?;
         ensure(m.is_file() && m.nlink() == 1 && m.uid() == owner && m.mode() & 0o7777 == 0o600)?;
         record.try_lock().map_err(io::Error::from)?;
+        let consumed = if fresh {
+            record.write_all(HEADER)?;
+            Vec::new()
+        } else {
+            Consumed::load(&record)?
+        };
         Ok(Self {
-            consumed: Consumed::load(&record)?,
+            consumed,
             record,
             pending: None,
             last_attempt: None,
@@ -140,9 +162,16 @@ impl Tracker {
         let Snapshot::Pending(request) = snapshot? else {
             return Ok(Status::NotAwaiting);
         };
+        ensure(self.consumed.len() < MAX_ATTEMPTS)?;
+        let key = &request.identity;
         if self
             .consumed
-            .is_some_and(|old| old.blocks(&request.identity, proc_root))
+            .iter()
+            .any(|old| old.ask == key.ask || old.socket == key.socket)
+            || self
+                .consumed
+                .last()
+                .is_some_and(|old| old.origin != key.origin && !process_gone(proc_root, old.origin))
         {
             return Ok(Status::NotAwaiting);
         }
@@ -179,7 +208,7 @@ impl Tracker {
                 }
                 UnlockResult::Unavailable
             }
-            Ok(Status::NotAwaiting) if !mapped && self.consumed.is_some() => UnlockResult::Busy,
+            Ok(Status::NotAwaiting) if !mapped && !self.consumed.is_empty() => UnlockResult::Busy,
             Ok(Status::NotAwaiting) => UnlockResult::NoPending,
             _ => UnlockResult::Unavailable,
         };
@@ -201,8 +230,8 @@ impl Tracker {
             origin: key.origin,
         };
         self.broken = true;
-        self.record.write_all_at(&used.bytes(), 0)?;
-        self.consumed = Some(used);
+        self.record.write_all(&used.bytes())?;
+        self.consumed.push(used);
         self.last_attempt = Some(id);
         self.broken = false;
         // Rescan after retiring the ID. Never substitute a newer request's peer.

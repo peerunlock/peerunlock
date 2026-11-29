@@ -84,15 +84,9 @@ be needed. No stored disk-unlocking credentials are required.
 
 ### 3. Early-boot integration
 
-- [ ] Package the daemon and provide a declarative NixOS module.
-- [ ] Start the daemon in the initrd once networking is available.
-- [ ] Keep disk secrets and client private keys out of the initrd and Nix store.
-- [ ] Support loading server identities from externally managed credentials,
-      including systemd credentials, allowing hardware-backed protection
-      without application-specific TPM integration.
-- [ ] Fail closed if the configured server identity cannot be loaded.
-      Preserve local console unlocking.
-- [ ] Preserve local recovery and terminate the daemon before switching root.
+- [x] Provide an opt-in NixOS module for one existing initrd LUKS2 target, explicit authorization and an externally provisioned server identity.
+- [x] Define optional device/network startup, fail-closed credential loading, pre-switch-root shutdown and a module/image qualification check. See the [integration review](review/04-initrd-integration.md).
+- [x] Qualify the initrd module and image check, package builds and runtime VM regressions with the pinned Linux flake.
 - [ ] Test successful and unsuccessful encrypted-root boots, local recovery and single-entry root/swap passphrase reuse through systemd in an encrypted NixOS VM.
 
 ### 4. First experimental release

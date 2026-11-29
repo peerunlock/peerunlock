@@ -102,7 +102,7 @@ def interact(action):
             answer(child, "vault", b"No pending unlock request.", 4)
         Path(f"/run/{action}-verified").touch()
     elif action == "correct":
-        answer(child, "vault", b"Target observed unlocked.", 6)
+        answer(child, "vault", b"Target observed unlocked.", 0)
     else:
         raise ValueError("unknown fixture action")
 

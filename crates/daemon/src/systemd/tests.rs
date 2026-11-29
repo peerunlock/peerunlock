@@ -228,17 +228,36 @@ fn publisher_process_permissions_and_file_types() {
         ("none", "/file"),
         ("password-cache=no", "password-cache=no,password-cache=yes"),
         ("luks", "plain"),
+        ("luks", "header=/run/header"),
+        ("luks", "tpm2-device=auto"),
+        ("luks", "fido2-device=auto"),
+        ("luks", "verify"),
+        ("luks", "try-empty-password=true"),
+        ("luks", "discard,discard"),
+        ("luks", "discard,"),
+        ("luks", "tries=1000"),
+        ("luks", "timeout=infinity"),
     ] {
         fs::write(&cmd, orig.replace(a, b)).unwrap();
         assert!(f.scan().is_err());
     }
     for opt in [
+        "",
+        "discard",
+        "discard,no-read-workqueue,no-write-workqueue",
+        "x-initrd.attach,password-cache=no,tries=3,timeout=30s,discard,no-read-workqueue,no-write-workqueue",
         "luks",
         "luks,password-cache=yes",
         "luks,password-cache=read-only",
         "luks,tries=3,password-cache=no",
     ] {
-        fs::write(&cmd, orig.replace("luks,password-cache=no", opt)).unwrap();
+        // v262.2 generates all six argv entries, including the key placeholder
+        // from NixOS crypttab and the final (possibly empty) options argument.
+        fs::write(
+            &cmd,
+            format!("systemd-cryptsetup\0attach\0vault\0{SOURCE}\0-\0{opt}\0"),
+        )
+        .unwrap();
         assert!(matches!(f.scan(), Ok(Snapshot::Pending(_))));
     }
     fs::remove_file(f.proc.join("47/fd/1")).unwrap();
@@ -439,4 +458,87 @@ fn real_linux_socket_table_matches_bound_datagram_descriptor() {
         fs::read_link(format!("/proc/self/fd/{}", socket.as_raw_fd())).unwrap(),
         Path::new(&holder)
     );
+}
+
+#[test]
+fn partial_appends_and_invalid_history_fail_closed() {
+    let f = Fixture::new();
+    let _first = f.make(1);
+    let mut t = f.tracker();
+    let id = f.pending(&mut t);
+    f.accept(&mut t, id, SAMPLE).unwrap();
+    drop(t);
+    let path = f.temp.path().join("record");
+    let committed = fs::read(&path).unwrap();
+    for length in 0..HEADER.len() {
+        fs::write(&path, &HEADER[..length]).unwrap();
+        assert!(Tracker::open(&path, f.owner).is_err());
+    }
+    for length in 1..ENTRY_SIZE {
+        let mut partial = committed.clone();
+        partial.extend_from_slice(&committed[HEADER.len()..][..length]);
+        fs::write(&path, partial).unwrap();
+        assert!(Tracker::open(&path, f.owner).is_err());
+    }
+    let mut malformed = committed.clone();
+    malformed[HEADER.len()] ^= 1;
+    fs::write(&path, malformed).unwrap();
+    assert!(Tracker::open(&path, f.owner).is_err());
+    fs::write(&path, [&committed[..], &committed[HEADER.len()..]].concat()).unwrap();
+    assert!(Tracker::open(&path, f.owner).is_err());
+    fs::write(&path, committed).unwrap();
+    assert_eq!(
+        f.tracker().refresh(f.scan(), &f.proc).unwrap(),
+        Status::NotAwaiting
+    );
+}
+
+#[test]
+fn earlier_consumed_request_cannot_return_after_another_handoff() {
+    let f = Fixture::new();
+    let first = f.make(1);
+    let mut t = f.tracker();
+    let id = f.pending(&mut t);
+    f.accept(&mut t, id, SAMPLE).unwrap();
+    first.recv(&mut [0; 256]).unwrap();
+    fs::rename(f.ask.join("ask.1"), f.temp.path().join("hidden")).unwrap();
+    let _second = f.make(2);
+    let id = f.pending(&mut t);
+    f.accept(&mut t, id, SAMPLE).unwrap();
+    fs::remove_file(f.ask.join("ask.2")).unwrap();
+    fs::rename(f.temp.path().join("hidden"), f.ask.join("ask.1")).unwrap();
+    for _ in 0..2 {
+        assert_eq!(t.refresh(f.scan(), &f.proc).unwrap(), Status::NotAwaiting);
+        assert_eq!(f.accept(&mut t, id, SAMPLE), Err(UnlockResult::Busy));
+        empty(&first);
+        drop(t);
+        t = f.tracker();
+    }
+}
+
+#[test]
+fn full_history_stays_bounded_across_restart() {
+    let f = Fixture::new();
+    let _peer = f.make(1);
+    let path = f.temp.path().join("record");
+    let t = f.tracker();
+    let mut file = OpenOptions::new().append(true).open(&path).unwrap();
+    for n in 0..MAX_ATTEMPTS {
+        let entry = Consumed {
+            ask: 1000 + n as u64,
+            socket: 2000 + n as u64,
+            origin: Origin {
+                pid: 47,
+                start: 1234,
+            },
+        };
+        file.write_all(&entry.bytes()).unwrap();
+    }
+    drop(t);
+    let mut full = f.tracker();
+    assert!(full.refresh(f.scan(), &f.proc).is_err());
+    assert!(Tracker::open(&path, f.owner).is_err());
+    drop(full);
+    file.write_all(&[0]).unwrap();
+    assert!(Tracker::open(&path, f.owner).is_err());
 }

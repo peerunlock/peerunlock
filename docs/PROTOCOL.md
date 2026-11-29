@@ -165,7 +165,7 @@ Neither an additional attempt identifier nor a replay database is needed.
 | 4 | Another attempt is active | Reject immediately. |
 | 5 | Backend unavailable or a known local operation failure | No success or incorrect-passphrase inference. The simulator invalidates continuity on local failure. |
 | 6 | Backend cannot verify this attempt's outcome | Invalidate uncertain state. Preserve a separately observed replacement or withdrawal. |
-| 7 | Configured target observed unlocked, cause unverified | Point-in-time mapping observation. Complete frame `00 00 00 03 82 05 07`. |
+| 7 | Configured target observed unlocked, cause unverified | Point-in-time mapping observation. CLI exit 0 with unknown cause (previously exit 6). Complete frame `00 00 00 03 82 05 07`. |
 | 8 | A fresh, independently validated password request exists | A fresh interaction may submit. Complete frame `00 00 00 03 82 05 08`. |
 | 9 | Passphrase representation unsupported by backend | No local handoff or retirement. Complete frame `00 00 00 03 82 05 09`. |
 
@@ -178,7 +178,7 @@ exchange have distinct diagnostics and both exit unknown. Never automatically
 retry. For a new attempt the operator starts a new command, observes current
 status and enters a passphrase again. See [CLI exit codes](USER-FLOWS.md#2-unlocking).
 
-One target mutex serializes discovery, ID validation, retirement and the nonblocking datagram send. No synchronous guard or plaintext crosses an observation wait. The backend records the consumed local request in a locked per-boot file before rechecking the exact publication and sending once. Later status, submission and result polls reconcile that marker with independently verified local evidence. A dropped result worker relinquishes only its observation. Neither withdrawal nor timeout authorizes another submission to the same local request, even following daemon restart. See the [systemd backend](SYSTEMD.md) for the evidence, recovery conditions and external-process races.
+One target mutex serializes discovery, ID validation, retirement and the nonblocking datagram send. No synchronous guard or plaintext crosses an observation wait. The backend appends the consumed local request to a bounded, exclusively locked per-boot history before rechecking the exact publication and sending once. Later status, submission and result polls reconcile that marker with independently verified local evidence. During initrd shutdown admission closes first. Accepted work gets a one-second grace period. A dropped result worker relinquishes only its observation. Neither withdrawal nor timeout authorizes another submission to the same local request, even following daemon restart. See the [systemd backend](SYSTEMD.md) for the evidence, recovery conditions and external-process races.
 
 ## Optional presence (future)
 

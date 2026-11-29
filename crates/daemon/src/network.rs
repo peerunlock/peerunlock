@@ -13,15 +13,27 @@ use std::{
     sync::Arc,
 };
 use tokio::{
+    sync::watch,
     task::JoinSet,
     time::{Instant, timeout, timeout_at},
 };
 
 const CONNECTIONS: usize = 32;
+const SHUTDOWN_GRACE: std::time::Duration = std::time::Duration::from_secs(1);
 
-async fn handle(incoming: Incoming, allowed: Arc<HashSet<EndpointId>>, backend: Backend) {
+async fn handle(
+    incoming: Incoming,
+    allowed: Arc<HashSet<EndpointId>>,
+    backend: Backend,
+    mut stopping: watch::Receiver<bool>,
+) {
     // Await the full handshake. Never call into_0rtt or accept a stream before authorization.
-    let Ok(Ok(conn)) = timeout(CONNECT, incoming.into_future()).await else {
+    let handshake = tokio::select! {
+        biased;
+        _ = stopping.changed() => return,
+        result = timeout(CONNECT, incoming.into_future()) => result,
+    };
+    let Ok(Ok(conn)) = handshake else {
         return;
     };
     if !allowed.contains(&conn.remote_id()) {
@@ -29,26 +41,41 @@ async fn handle(incoming: Incoming, allowed: Arc<HashSet<EndpointId>>, backend: 
         return;
     }
     conn.set_max_concurrent_bi_streams(1u32.into());
-    if exchange(&conn, &backend).await.is_err() {
+    if exchange(&conn, &backend, stopping).await.is_err() {
         conn.close(INVALID_EXCHANGE.into(), b"");
     }
 }
 
-async fn exchange(conn: &Connection, backend: &Backend) -> Result<(), &'static str> {
+async fn exchange(
+    conn: &Connection,
+    backend: &Backend,
+    mut stopping: watch::Receiver<bool>,
+) -> Result<(), &'static str> {
     let request_deadline = Instant::now() + REQUEST;
-    let (mut send, payload) = timeout_at(request_deadline, async {
+    let incoming = timeout_at(request_deadline, async {
         let (send, mut recv) = conn.accept_bi().await.map_err(|_| "stream unavailable")?;
         let payload = receive_request(&mut recv)
             .await
             .map_err(|_| "invalid request frame")?;
         Ok::<_, &'static str>((send, payload))
-    })
-    .await
-    .map_err(|_| "request timed out")??;
+    });
+    let (mut send, payload) = tokio::select! {
+        biased;
+        _ = stopping.changed() => return Err("shutting down"),
+        result = incoming => result.map_err(|_| "request timed out")??,
+    };
 
     let (response, deadline) = if let Some(request) = UnlockRequest::decode_payload(payload.bytes())
     {
-        let submission = backend.accept(request.id, request.passphrase());
+        let submission = {
+            // Serialize the shutdown cutoff with synchronous local acceptance.
+            // Drop the watch read guard before awaiting the result.
+            let stopped = stopping.borrow();
+            if *stopped {
+                return Err("shutting down");
+            }
+            backend.accept(request.id, request.passphrase())
+        };
         drop(payload);
         let result = timeout(submission.deadline(), submission.result())
             .await
@@ -87,6 +114,7 @@ pub(super) async fn serve(
     }
     let allowed = Arc::new(allowed);
     let mut workers = JoinSet::new();
+    let (shutdown_admission, stopping) = watch::channel(false);
     tokio::pin!(shutdown);
     loop {
         tokio::select! {
@@ -98,9 +126,14 @@ pub(super) async fn serve(
             incoming = ep.accept() => {
                 let incoming = incoming.ok_or("endpoint closed unexpectedly")?;
                 if workers.len() >= CONNECTIONS { incoming.refuse(); }
-                else { workers.spawn(handle(incoming, allowed.clone(), backend.clone())); }
+                else { workers.spawn(handle(incoming, allowed.clone(), backend.clone(), stopping.clone())); }
             }
         }
+    }
+    shutdown_admission.send_replace(true);
+    let deadline = Instant::now() + SHUTDOWN_GRACE;
+    while let Ok(Some(worker)) = timeout_at(deadline, workers.join_next()).await {
+        worker.map_err(|_| "connection worker terminated unexpectedly")?;
     }
     workers.shutdown().await;
     Ok(())

@@ -537,3 +537,29 @@ async fn normal_backend_safely_rejects_direct_submission() {
     stop.send(()).unwrap();
     task.await.unwrap();
 }
+
+#[tokio::test]
+async fn shutdown_closes_admission_and_allows_an_accepted_result_to_finish() {
+    let (client, server) = tokio::join!(local(false), local(true));
+    let source = Arc::new(std::sync::Mutex::new(Simulation::new([8; 8])));
+    source.lock().unwrap().replace();
+    let (stop, task) =
+        start_with_backend(&server, &[client.id()], Backend::Simulated(source.clone()));
+    let id = pending(&client, &server).await;
+    let (release, gate) = oneshot::channel();
+    source.lock().unwrap().release = Some(gate);
+    let idle = connect(&client, address(&server), CONNECT).await.unwrap();
+    // Stream credit witnesses authorization before we signal shutdown.
+    let (mut partial, _recv) = timeout(REQUEST, idle.open_bi()).await.unwrap().unwrap();
+    partial.write_all(&[0]).await.unwrap();
+    let (result, ()) = tokio::join!(submit(&client, &server, id, DISPOSABLE), async {
+        wait_for_acceptance(&source, 1).await;
+        stop.send(()).unwrap();
+        // Closure of an independently admitted idle connection witnesses the cutoff.
+        timeout(SHUTDOWN_GRACE, idle.closed()).await.unwrap();
+        release.send(()).unwrap();
+    });
+    assert_eq!(result, UnlockResult::Unlocked);
+    task.await.unwrap();
+    assert_eq!(source.lock().unwrap().accepted, 1);
+}

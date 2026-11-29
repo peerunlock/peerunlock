@@ -2,7 +2,7 @@
 
 Peer-to-peer remote disk unlocking without SSH, VPNs, port forwarding, or dedicated key servers.
 
-**Development status. The client supports persistent enrollment, authenticated Ping/Pong, status queries and interactive request-bound submission. Linux can target one systemd cryptsetup prompt. NixOS VM tests verified runtime LUKS2 unlocking and systemd passphrase reuse across two volumes. Initrd integration is planned for Milestone 3.**
+**Development status. The client supports persistent enrollment, authenticated Ping/Pong, status queries and interactive request-bound submission. Linux can target one systemd cryptsetup prompt. NixOS VM tests verified runtime LUKS2 unlocking and systemd passphrase reuse across two volumes. A declarative NixOS systemd-initrd module is available. Full encrypted-root boot qualification is pending in Milestone 3.2.**
 
 PeerUnlock aims to let an administrator manually unlock a LUKS-encrypted Linux server from a laptop or phone. The initial transport will be Iroh, using authenticated encrypted connections with direct connectivity or relay fallback. Public discovery and relay services are availability dependencies, not key custodians.
 
@@ -14,6 +14,8 @@ PeerUnlock aims to let an administrator manually unlock a LUKS-encrypted Linux s
 - CLI first; additional client platforms later.
 - NixOS with systemd initrd first; other Linux distributions later.
 - Optional discovery mechanisms and self-hosted relays in the future.
+
+For initrd configuration, private identity provisioning, local recovery and bootloader limitations, see the [NixOS integration guide](docs/NIXOS.md).
 
 ## Persistent identities
 
@@ -162,7 +164,7 @@ git diff --check
 
 The human maintainer runs `nix flake check` outside the agent sandbox for
 authoritative qualification of package compilation, workspace tests, formatting
-and Clippy, plus connectivity, secondary-device unlocking and systemd cache-reuse VM tests on Linux. The committed
+and Clippy, plus an initrd module/image check and connectivity, secondary-device unlocking and systemd cache-reuse VM tests on Linux. The committed
 `flake.lock` pins the Nix tools and dependencies.
 By default, this checks the current system; the flake supports Linux and macOS,
 with the daemon packaged only on Linux. Windows CI is disabled because identity

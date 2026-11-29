@@ -343,7 +343,7 @@ async fn run_unlock(ep: &Endpoint, addr: iroh::EndpointAddr) -> Result<ExitCode,
         Ok(UnlockResult::Busy) => (4, "Another attempt is in progress."),
         Ok(UnlockResult::Unavailable) => (4, "Local backend unavailable or operation failed."),
         Ok(UnlockResult::ObservedUnlocked) => (
-            6,
+            0,
             "Target observed unlocked. Which attempt unlocked it is unknown.",
         ),
         Ok(UnlockResult::NewRequest) => (

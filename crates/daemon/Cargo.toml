@@ -13,7 +13,7 @@ workspace = true
 [dependencies]
 clap.workspace = true
 iroh.workspace = true
-tokio = { workspace = true, features = ["rt-multi-thread", "time", "signal", "macros"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "time", "signal", "macros", "sync"] }
 peerunlock-protocol = { path = "../protocol" }
 peerunlock-core = { path = "../core" }
 
@@ -22,5 +22,4 @@ zeroize = "1.9.2"
 
 [dev-dependencies]
 peerunlock = { path = "../cli" }
-tokio = { workspace = true, features = ["sync"] }
 tempfile = "3.27.0"

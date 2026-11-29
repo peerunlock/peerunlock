@@ -3,8 +3,7 @@
 The client implements `init`, `id`, `pair`, `unpair`, `list`,
 `ping <name-or-server-id>`, `status [name-or-server-id]` and `unlock <name-or-server-id>`. The daemon
 implements `init`, `id` and `serve --authorized-peer CLIENT_ID`. For a runnable two-machine example,
-see the [README](../README.md#ping-between-two-machines). Early boot
-and presence remain future work. See the [systemd backend](SYSTEMD.md) for runtime disk unlocking.
+see the [README](../README.md#ping-between-two-machines). The [NixOS initrd guide](NIXOS.md) covers early-boot setup. Post-boot presence remains future work. See the [systemd backend](SYSTEMD.md) for runtime disk unlocking.
 
 PeerUnlock has two primary workflows: pair once, then unlock remotely when
 needed. The first target is a Linux CLI and a LUKS-encrypted NixOS server with a
@@ -54,24 +53,7 @@ permissions. Initialization is needed only once per client installation.
 
 ### Authorize the client on the server
 
-Today, start `peerunlockd serve --authorized-peer CLIENT_ID`, repeating the
-option for each verified client. Restart with the revised list to revoke a
-client. The future NixOS module will provide persistent declarative authorization:
-
-```nix
-# Proposed module interface
-boot.initrd.services.peerunlock = {
-  enable = true;
-  authorizedPeers = {
-    laptop = "<client-public-id>";
-  };
-};
-```
-
-Rebuild the system and its initrd so the authorization takes effect. Configure
-server identity provisioning separately; do not put secret key material into
-Nix expressions or the Nix store. The actual module and provisioning interface
-remain to be designed.
+For a manually started daemon, repeat `--authorized-peer CLIENT_ID` for each verified client. In the initrd, set `boot.initrd.services.peerunlock.authorizedPeers` to a mapping of labels to verified public IDs. Rebuild the boot entry after changing the list. The module requires a target and a separately provisioned dedicated server identity. [NixOS configuration](NIXOS.md)
 
 ### Enroll the server on the client
 
@@ -133,14 +115,15 @@ attempt. If an outcome is unknown, check locally before deciding what to do.
 
 | Unlock exit | Meaning |
 | --- | --- |
-| 0 | Server confirmed disk unlock for this attempt. Boot completion is separate. |
+| 0 | Target verified open. The message distinguishes attributed success from observed unlock with unknown cause. Boot completion is separate. |
 | 1 | Before submission, status, authorization, input, setup or connection failed, or there was no pending request. |
 | 2 | Invalid command syntax. |
 | 3 | Server confirmed an incorrect passphrase. |
 | 4 | Server explicitly rejected the request as stale, absent, busy, locally unavailable/failed or containing a NUL byte unsupported by systemd. |
 | 5 | Outcome unknown, either reported by the server or because a valid result was lost after writing may have started. |
-| 6 | Target observed unlocked. The service cannot identify which attempt opened it. |
 | 7 | A new password request is pending. Start a fresh interaction if appropriate. |
+
+Milestone 3.1 changed the experimental observed-unlocked exit from 6 to 0. Wire result 7 and its lack of causal attribution are unchanged.
 
 A copied server identity can impersonate the enrolled peer. Authentication alone
 cannot establish physical safety or boot integrity. Keep local console recovery
