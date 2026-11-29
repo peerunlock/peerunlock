@@ -49,3 +49,29 @@ server impersonation. This development step provides no TPM protection, initrd
 credential provisioning or hardware/boot integrity assurance. Never put client
 private identities or disk secrets in an initrd, or plaintext private identities
 in the Nix store. See the [threat model](THREAT-MODEL.md).
+
+## Server enrollment
+
+The client stores up to 1,024 pins in `servers.tsv` inside the enrollment
+directory. The first line is `name<TAB>endpoint-id`, followed by one
+newline-terminated, tab-separated alias and public Iroh ID per line.
+PeerUnlock writes canonical hex IDs. An absent store is empty. Invalid or
+duplicate rows, bad permissions and read failures abort the whole operation.
+Back up verified pins when migrating clients.
+
+Use a private local filesystem directory owned by the invoking user (0700).
+The data file must be owned by that user with mode 0600 or 0400. The client
+trusts the administrator who supplies the process root (`/`). If its owner
+appears as another UID, as can happen in a build namespace, `/` must deny
+write access to group and others. Every directory component below `/` must
+be a real directory owned by the user or root. Writable shared ancestors
+require the sticky bit, as on /tmp. Symlinks and `..`
+components in the store path are rejected. Use the physical path with
+`--enrollment-dir` if your configuration path includes symlinks.
+
+Writers lock the directory, validate the complete table and sync a private
+temporary file before atomically replacing the table and syncing the directory.
+Readers see a complete version. Use a filesystem with advisory directory
+locking, atomic rename and directory sync. Modify pins with the CLI so writers
+share the lock. If a sync fails after publication, inspect `peerunlock list`
+before retrying. The account owner and root are trusted to control these pins.

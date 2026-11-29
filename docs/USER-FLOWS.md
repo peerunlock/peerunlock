@@ -1,11 +1,10 @@
 # User flows
 
-Status: `init` and `id` are implemented for both binaries; see the
-[identity reference](IDENTITIES.md) for storage, permissions
-and `--identity-file`. The [README](../README.md#ping-between-two-machines)
-describes the implemented `serve --authorized-peer` and `ping <server-id>` commands.
-The remaining workflows, configuration and output below are
-proposed behavior and illustrative interfaces.
+The client implements `init`, `id`, `pair`, `unpair`, `list` and
+`ping <name-or-server-id>`. The daemon implements `init`, `id` and
+`serve --authorized-peer CLIENT_ID`. For a runnable two-machine example,
+see the [README](../README.md#ping-between-two-machines). Early boot, status,
+unlock and presence below describe future behavior.
 
 PeerUnlock has two primary workflows: pair once, then unlock remotely when
 needed. The first target is a Linux CLI and a LUKS-encrypted NixOS server with a
@@ -14,11 +13,10 @@ and [the threat model](THREAT-MODEL.md) for scope and security requirements.
 
 ## 1. Pairing
 
-Pairing establishes mutual trust between a client and a server. It is performed
-while the server is accessible through a trusted administrative channel, not
-while it is waiting for disk decryption. Each device has its own persistent
-cryptographic identity. Only public identities are exchanged; no LUKS
-passphrases, private identity keys or addresses need to be exchanged.
+Enrollment pins a server public ID on the client. Independently, the server's
+administrator authorizes client public IDs. Verify both public IDs through a
+trusted out-of-band administrative channel. Private identity keys and disk
+secrets stay on their respective machines.
 
 ### Create the server identity
 
@@ -56,7 +54,9 @@ permissions. Initialization is needed only once per client installation.
 
 ### Authorize the client on the server
 
-For a NixOS installation, prefer declarative authorization. For example:
+Today, start `peerunlockd serve --authorized-peer CLIENT_ID`, repeating the
+option for each verified client. Restart with the revised list to revoke a
+client. The future NixOS module will provide persistent declarative authorization:
 
 ```nix
 # Proposed module interface
@@ -73,17 +73,6 @@ server identity provisioning separately; do not put secret key material into
 Nix expressions or the Nix store. The actual module and provisioning interface
 remain to be designed.
 
-An imperative alternative for installations without declarative management
-could be:
-
-```sh
-sudo peerunlockd authorize <client-public-id> --name laptop
-```
-
-These are alternative management approaches, not two mandatory steps. The MVP
-should have one authoritative allowlist per installation. Imperative allowlist
-management is optional if the NixOS integration already provides it.
-
 ### Enroll the server on the client
 
 Verify the server's public identity through a trusted channel, then run:
@@ -92,22 +81,18 @@ Verify the server's public identity through a trusted channel, then run:
 peerunlock pair homeserver <server-public-id>
 ```
 
-Example output:
+Pairing is local and works offline, even before client identity initialization.
+Aliases match `[a-z][a-z0-9-]{0,31}`. Repeating a pair with the same pin
+succeeds. A different ID requires explicit removal and re-enrollment.
 
-```text
-Server enrolled locally: homeserver
-Endpoint ID: <server-public-id>
-```
+Use `peerunlock ping homeserver` to authenticate the pinned ID and exchange
+Ping/Pong. An explicit verified ID can also be supplied to `ping` in hex or
+base32. An unknown name fails locally. Discovery supplies reachability only.
 
-The local alias is a convenience, not a security identity. Enrollment pins the
-server public key and does not imply that the server has authorized this client
-or that the server is currently reachable. Do not silently replace an existing
-pinned key or trust an identity returned by discovery. A duplicate alias with a
-different identity requires explicit resolution.
-
-There is no remote enrollment service in the initrd, no account registration
-and no trust on first use. QR codes or pairing strings could simplify the
-exchange later without changing the trust model.
+The default pin file is `$XDG_CONFIG_HOME/peerunlock/enrollment/servers.tsv`
+(or `$HOME/.config/peerunlock/enrollment/servers.tsv`). Use `--enrollment-dir`
+to select a different directory. Selecting another `--identity-file` uses
+the same pins. See [identity and enrollment storage](IDENTITIES.md).
 
 ### Revocation and rotation
 
@@ -122,7 +107,7 @@ exchange later without changing the trust model.
   the current configuration does not revoke credentials in those copies.
 - Keep local console access and LUKS recovery credentials available.
 
-## 2. Unlocking
+## 2. Unlocking (proposed)
 
 The server starts networking and the unlock daemon during early boot. Its
 configured LUKS target remains locked until an authorized administrator supplies
@@ -183,12 +168,11 @@ Listing is a local operation and works without network access:
 
 ```text
 $ peerunlock list
-NAME          ENDPOINT ID
-homeserver    <server-public-id>
-mediaserver   <server-public-id>
+homeserver	<server-public-id>
+mediaserver	<server-public-id>
 ```
 
-Status performs authenticated network requests. With no alias it checks enrolled
+The proposed status command performs authenticated network requests. With no alias it checks enrolled
 servers; with an alias it checks just that server. Requests must have bounded
 timeouts so unreachable peers do not block the entire command indefinitely.
 
@@ -310,30 +294,22 @@ must be treated as compromise of the server's unlocking identity.
 The identity-sharing design should be reviewed before implementing
 presence mode.
 
-## 6. Proposed command reference
+## 6. Command reference
 
-| Client command | Purpose |
+| Implemented client command | Purpose |
 | --- | --- |
-| `peerunlock init` | Initialize a persistent client identity. |
-| `peerunlock id` | Display the client public identity. |
-| `peerunlock pair <name> <id>` | Pin an explicitly verified server identity. |
-| `peerunlock unpair <name>` | Remove local enrollment. |
-| `peerunlock list` | List local enrollments without networking. |
-| `peerunlock status [name]` | Check authenticated remote status. |
-| `peerunlock unlock <name>` | Interactively unlock the configured target. |
+| `peerunlock init`, `peerunlock id` | Create or display the client public identity. |
+| `peerunlock pair <name> <server-id>` | Pin an independently verified server identity. |
+| `peerunlock unpair <name>` | Remove one local enrollment. |
+| `peerunlock list` | List enrollments offline in alias order. |
+| `peerunlock ping <name-or-server-id>` | Authenticate the expected server and request Pong. |
 
-| Server command | Purpose |
+| Implemented server command | Purpose |
 | --- | --- |
-| `peerunlockd init` | Initialize a persistent server identity. |
-| `peerunlockd id` | Display the server public identity. |
-| `peerunlockd serve` | Run the early-boot unlock daemon. |
-| `peerunlockd authorize <id> --name <name>` | Optional imperative authorization. |
-| `peerunlockd revoke <id>` | Optional imperative revocation. |
-| `peerunlockd list` | Optional display of authorized peers. |
+| `peerunlockd init`, `peerunlockd id` | Create or display the server public identity. |
+| `peerunlockd serve --authorized-peer <client-id>` | Serve Ping with an explicit startup allowlist. |
 
-The server service invocation and configuration for presence mode are deferred.
-The names above are proposed UX, not a requirement to implement every management
-command in the first release. Prefer declarative NixOS authorization initially.
+`status` and `unlock` are future client commands.
 
 ## 7. MVP boundary
 

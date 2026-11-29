@@ -51,14 +51,17 @@ be needed. No stored disk-unlocking credentials are required.
 ### 1. Authenticated connectivity
 
 - [x] Generate and persist client and server identities.
-- [ ] Enroll peers through explicit, out-of-band public-key exchange.
+- [x] Pin verified server public IDs under local names and manage enrollment offline.
 - [x] Establish an Iroh connection and enforce the server-side client allowlist.
 - [x] Exchange a minimal ping/pong request without root privileges.
-- [ ] Test identity persistence, unauthorized peers, wrong server identities,
-      direct connectivity and relay fallback across separate networks.
-- [ ] Establish reproducible multi-machine integration tests using
-      the NixOS test framework, without dependencies on public
-      discovery or relay infrastructure.
+- [x] Exercise identity persistence, alias and explicit-ID dialing, unauthorized
+      peers, wrong pins, direct loopback and worker saturation/recovery in Cargo.
+- [x] Add a Linux NixOS package check for two guests on an isolated direct link.
+- [x] Qualify both package builds and the two-VM connectivity test through
+      the maintainer's Linux flake check.
+- [ ] Demonstrate direct connectivity across networks and force a relay path
+      in a controlled fixture. The maintainer observed LAN Ping/Pong and a
+      cellular relay path on Milestone 1.2. See the [qualification record](review/01-authenticated-connectivity.md).
 
 ### 2. Unlock protocol and local integration
 

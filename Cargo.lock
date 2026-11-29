@@ -1890,6 +1890,7 @@ dependencies = [
  "iroh",
  "peerunlock-core",
  "peerunlock-protocol",
+ "rustix",
  "tempfile",
  "tokio",
 ]

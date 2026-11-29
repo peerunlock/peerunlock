@@ -1,6 +1,6 @@
 mod network;
 
-use std::{collections::HashSet, path::PathBuf, process::ExitCode};
+use std::{collections::HashSet, net::SocketAddr, path::PathBuf, process::ExitCode};
 
 use clap::{Arg, ArgAction, Command, value_parser};
 use iroh::{Endpoint, endpoint::presets};
@@ -23,6 +23,13 @@ fn main() -> ExitCode {
 fn execute() -> Result<(), String> {
     let serve = Command::new("serve")
         .about("Serve Ping requests from authorized clients")
+        .arg(
+            Arg::new("direct-bind")
+                .long("direct-bind")
+                .value_name("IP:PORT")
+                .value_parser(value_parser!(SocketAddr))
+                .help("Bind this numeric address with public discovery and relays disabled"),
+        )
         .arg(
             Arg::new("authorized-peer")
                 .long("authorized-peer")
@@ -87,18 +94,29 @@ fn execute() -> Result<(), String> {
         .enable_all()
         .build()
         .map_err(|_| "cannot start network runtime")?
-        .block_on(run_server(key, allowed))
+        .block_on(run_server(
+            key,
+            allowed,
+            options.get_one::<SocketAddr>("direct-bind").copied(),
+        ))
 }
 
-async fn run_server(key: SecretKey, allowed: HashSet<EndpointId>) -> Result<(), String> {
+async fn run_server(
+    key: SecretKey,
+    allowed: HashSet<EndpointId>,
+    direct: Option<SocketAddr>,
+) -> Result<(), String> {
     let mut interrupt = signal(SignalKind::interrupt()).map_err(|_| "cannot handle SIGINT")?;
     let mut terminate = signal(SignalKind::terminate()).map_err(|_| "cannot handle SIGTERM")?;
-    let ep = bind(
-        Endpoint::builder(presets::N0).alpns(vec![peerunlock_protocol::ALPN.to_vec()]),
-        key,
-    )
-    .await?;
-    println!("Ready to accept connections. Server ID: {}", ep.id());
+    let builder = match direct {
+        Some(ip) => Endpoint::builder(presets::Minimal)
+            .clear_ip_transports()
+            .bind_addr(ip)
+            .map_err(|_| "invalid direct bind address")?,
+        None => Endpoint::builder(presets::N0),
+    };
+    let ep = bind(builder.alpns(vec![peerunlock_protocol::ALPN.to_vec()]), key).await?;
+    println!("Local endpoint bound. Server ID: {}", ep.id());
     let result = network::serve(&ep, allowed, async {
         tokio::select! { _ = interrupt.recv() => (), _ = terminate.recv() => () }
     })

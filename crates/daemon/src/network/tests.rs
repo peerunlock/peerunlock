@@ -1,6 +1,9 @@
 //! Real QUIC endpoints on loopback. No relay or address lookup services.
 use super::*;
-use iroh::{EndpointAddr, SecretKey, endpoint::presets};
+use iroh::{
+    EndpointAddr, SecretKey,
+    endpoint::{ConnectError, ConnectingError, ConnectionError, TransportErrorCode, presets},
+};
 use peerunlock::network::{connect, ping};
 use peerunlock_core::network::bind;
 use peerunlock_protocol::ALPN;
@@ -121,6 +124,61 @@ async fn incomplete_request_expires_without_pong() {
         .unwrap();
     assert!(!matches!(read, Ok(Some(_))));
     exchange(&client, &server).await;
+    stop.send(()).unwrap();
+    task.await.unwrap();
+}
+
+#[tokio::test]
+async fn full_worker_pool_refuses_connections_then_recovers() {
+    let (client, server) = tokio::join!(local(false), local(true));
+    let (stop, task) = start(&server, &[client.id()]);
+    // Each authorized Ping has received a Pong, but its worker is still waiting
+    // for the client to close. Start them together within the exchange deadline.
+    let mut dials = JoinSet::new();
+    for _ in 0..CONNECTIONS {
+        let client = client.clone();
+        let addr = address(&server);
+        dials.spawn(async move {
+            let conn = connect(&client, addr, CONNECT).await.unwrap();
+            ping(&conn, REQUEST).await.unwrap();
+            conn
+        });
+    }
+    let held = dials.join_all().await;
+    let error = timeout(REQUEST, client.connect(address(&server), ALPN))
+        .await
+        .unwrap()
+        .unwrap_err();
+    let ConnectError::Connecting {
+        source:
+            ConnectingError::ConnectionError {
+                source: ConnectionError::ConnectionClosed(close),
+                ..
+            },
+        ..
+    } = error
+    else {
+        panic!("expected QUIC connection refusal, got {error}")
+    };
+    assert_eq!(close.error_code, TransportErrorCode::CONNECTION_REFUSED);
+    assert!(held.iter().all(|conn| conn.close_reason().is_none()));
+
+    for conn in held {
+        conn.close(0u32.into(), b"");
+    }
+    // Close notifications and completed workers are reaped asynchronously.
+    timeout(CONNECT, async {
+        loop {
+            if let Ok(conn) = connect(&client, address(&server), REQUEST).await {
+                ping(&conn, REQUEST).await.unwrap();
+                conn.close(0u32.into(), b"");
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
     stop.send(()).unwrap();
     task.await.unwrap();
 }

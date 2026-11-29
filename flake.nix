@@ -87,6 +87,7 @@
           });
         } // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
           peerunlockd = packages.peerunlockd;
+          connectivity = import ./nix/tests/connectivity.nix { inherit pkgs packages; };
         });
     };
 }

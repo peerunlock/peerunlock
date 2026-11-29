@@ -30,8 +30,32 @@ in the appropriate environment; privileged unlock tests belong in isolated VMs.
 The human maintainer owns authoritative qualification by running
 `nix flake check` outside the agent sandbox. It checks package compilation,
 workspace tests, formatting and Clippy using the root flake's pinned tools and
-locked dependencies. Cargo checks and CI provide development feedback; they do
-not replace this gate. Nix checks do not establish remote-unlock or boot behavior.
+locked dependencies. On Linux it also runs the two-machine connectivity check.
+Cargo checks and CI provide development feedback. Nix checks do not establish remote-unlock or boot behavior.
+
+On a native Linux Nix builder with KVM available to the build user
+(`/dev/kvm` and the `kvm` Nix system feature), run:
+
+```sh
+nix build .#peerunlock
+nix build .#peerunlockd
+nix build -L ".#checks.$(uname -m)-linux.connectivity"
+nix flake check -L
+```
+
+The standalone check supports x86_64-linux and aarch64-linux. It boots two
+QEMU guests on the test VLAN and runs the packaged executables as ordinary
+users. The harness exchanges only runtime-generated public IDs. The daemon's
+`serve --direct-bind IP:PORT` and the client's `ping --direct-addr IP:PORT`
+use Iroh's Minimal preset for deterministic reachability without public DNS,
+discovery or relays. The IP is a routing hint. The expected cryptographic
+identity, full handshake, allowlist and protocol limits still apply. Omitting
+these options selects the normal N0 preset. The test exercises success by
+alias and ID, rejection, daemon restart and local removal.
+
+For real-world qualification use the [two-machine procedure](README.md#ping-between-two-machines)
+and record the build, network conditions, successful exchange and observed path
+in the [milestone review](review/01-authenticated-connectivity.md).
 
 Nix access is intentionally unavailable in the agent jail. Do not bypass that
 restriction; report the exact commands the maintainer still needs to run,

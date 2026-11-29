@@ -2,7 +2,7 @@
 
 Peer-to-peer remote disk unlocking without SSH, VPNs, port forwarding, or dedicated key servers.
 
-**Development status. The client and daemon support authenticated Ping/Pong with persistent identities. Disk unlocking, persistent enrollment and initrd integration are future milestones.**
+**Development status. The client supports persistent server enrollment. The client and daemon exchange authenticated Ping/Pong using persistent identities. Disk unlocking and initrd integration are future milestones.**
 
 PeerUnlock aims to let an administrator manually unlock a LUKS-encrypted Linux server from a laptop or phone. The initial transport will be Iroh, using authenticated encrypted connections with direct connectivity or relay fallback. Public discovery and relay services are availability dependencies, not key custodians.
 
@@ -37,6 +37,36 @@ identity. Use `id` to display it again later. Verify public IDs through a truste
 Use `--help` for command options, or see [identity storage and provisioning](docs/IDENTITIES.md)
 for default paths, custom identity files and security details.
 
+## Enroll a server
+
+Independently verify the server's public endpoint ID through a trusted
+out-of-band channel, such as its local console. Pin it under a local name:
+
+```sh
+read -r server_id  # Paste the verified server public ID
+peerunlock pair homeserver "$server_id"
+peerunlock list
+peerunlock ping homeserver
+```
+
+`pair`, `list` and `unpair` work offline without a client private key.
+The server independently authorizes your client ID at startup. To change a
+pin, verify the new ID, run `peerunlock unpair homeserver`, then pair again.
+Pairing the same name and ID twice succeeds. Removing a local pin leaves the
+server allowlist intact.
+
+Aliases start with a lowercase ASCII letter and contain up to 32 lowercase
+letters, digits or hyphens. `ping` parses an explicit Iroh ID first (hex or
+base32) and dials it without reading the store. For an alias it looks up the
+pinned ID locally. Unknown names fail before
+network setup. `list` prints tab-separated name and public ID in name order.
+
+Pins live in `$XDG_CONFIG_HOME/peerunlock/enrollment/servers.tsv`, falling
+back to `$HOME/.config/peerunlock/enrollment/servers.tsv`. Use
+`--enrollment-dir DIR` to select an independent store. `--identity-file`
+selects only the private key. Multiple client identities use the same pins
+unless you explicitly select another store. See the [storage details](docs/IDENTITIES.md#server-enrollment).
+
 ## Ping between two machines
 
 Run these commands as ordinary users with the binaries on PATH. On the client
@@ -60,13 +90,16 @@ peerunlockd --identity-file "$server_dir/key" serve --authorized-peer "$client_i
 ```
 
 Repeat `--authorized-peer CLIENT_ID` for each additional client. Restart the
-daemon with the revised list to revoke access. “Ready” means the endpoint has
-bound locally. Discovery publication and relay registration can take longer.
+daemon with the revised list to revoke access. “Local endpoint bound” reports
+local readiness. Discovery publication and relay registration can take longer.
 
 Back on the client:
 
 ```sh
 read -r server_id   # Paste the verified server public ID
+peerunlock --enrollment-dir "$client_dir/enrollment" pair homeserver "$server_id"
+peerunlock --enrollment-dir "$client_dir/enrollment" list
+peerunlock --identity-file "$client_dir/key" --enrollment-dir "$client_dir/enrollment" ping homeserver
 peerunlock --identity-file "$client_dir/key" ping "$server_id"
 ```
 
@@ -96,14 +129,15 @@ git diff --check
 
 The human maintainer runs `nix flake check` outside the agent sandbox for
 authoritative qualification of package compilation, workspace tests, formatting
-and Clippy. The committed `flake.lock` pins the Nix tools and dependencies.
+and Clippy, plus a two-machine connectivity test on Linux. The committed
+`flake.lock` pins the Nix tools and dependencies.
 By default, this checks the current system; the flake supports Linux and macOS,
 with the daemon packaged only on Linux. Windows CI is disabled because identity
 permissions, safe file opening and daemon signal handling use Unix APIs.
 
 `nix build .#peerunlock` builds the CLI; on Linux,
 `nix build .#peerunlockd` builds the daemon.
-See [CONTRIBUTING.md](CONTRIBUTING.md) for contribution and validation policy.
+The [qualification instructions](CONTRIBUTING.md#maintainer-qualification) cover the standalone VM check and KVM requirements. The [milestone review](review/01-authenticated-connectivity.md) records observed paths and outstanding tests.
 
 ## Layout
 

@@ -16,7 +16,8 @@ iroh.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "time"] }
 peerunlock-protocol = { path = "../protocol" }
 peerunlock-core = { path = "../core" }
+rustix = { version = "1.1.6", features = ["fs", "process"] }
+tempfile = "3.27.0"
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros"] }
-tempfile = "3.27.0"
