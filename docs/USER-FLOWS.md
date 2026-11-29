@@ -1,7 +1,9 @@
 # User flows
 
-Status: proposed user-facing behavior. Commands, configuration and output in
-this document are illustrative, not implemented interfaces.
+Status: `init` and `id` are implemented for both binaries; see the
+[identity reference](IDENTITIES.md) for storage, permissions
+and `--identity-file`. All other commands, configuration and output below are
+proposed behavior and illustrative interfaces.
 
 PeerUnlock has two primary workflows: pair once, then unlock remotely when
 needed. The first target is a Linux CLI and a LUKS-encrypted NixOS server with a
@@ -22,7 +24,7 @@ On the running server:
 
 ```sh
 sudo peerunlockd init
-peerunlockd id
+sudo peerunlockd id
 ```
 
 The server identity must persist across boots and be made available to the

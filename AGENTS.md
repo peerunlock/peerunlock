@@ -49,6 +49,14 @@ protocol messages, secret handling or unlocking.
 
 ## Implementation and review
 
+Prefer straightforward, idiomatic and readable Rust over clever or highly abstract
+implementations. Avoid unnecessary generics, traits, macros and lifetime complexity.
+Favor explicit control flow and ownership boundaries, particularly in security-sensitive
+code. Explain non-obvious Rust-specific design decisions in implementation reports.
+
+Prioritize maintainability and ease of human review over implementation
+cleverness or premature optimization.
+
 - Preserve the workspace's unsafe-code prohibition. Review dependencies and
   feature flags when adding them, especially for the privileged initrd daemon.
 - Keep protocol behavior, user-facing errors, tests and documentation aligned.

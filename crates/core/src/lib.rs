@@ -1,3 +1,6 @@
-//! Shared client and transport logic (not yet implemented).
+//! Shared identity management. Transport is not yet implemented.
+
+pub mod command;
+pub mod identity;
 
 pub use peerunlock_protocol::ALPN;

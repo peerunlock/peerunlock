@@ -31,7 +31,7 @@
 
           jailedCodex =
             jailed-agents.lib.${system}.makeJailedCodex {
-              extraPkgs = projectTools ++ [ pkgs.stdenv.cc ];
+              extraPkgs = projectTools ++ [ pkgs.stdenv.cc pkgs.python3 ];
 
               fwdEnv = [ "CARGO_HOME" ];
             };

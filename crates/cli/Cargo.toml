@@ -12,3 +12,6 @@ workspace = true
 
 [dependencies]
 peerunlock-core = { path = "../core" }
+
+[dev-dependencies]
+tempfile = "3.27.0"

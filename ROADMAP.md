@@ -50,7 +50,7 @@ be needed. No stored disk-unlocking credentials are required.
 
 ### 1. Authenticated connectivity
 
-- [ ] Generate and persist client and server identities.
+- [x] Generate and persist client and server identities.
 - [ ] Enroll peers through explicit, out-of-band public-key exchange.
 - [ ] Establish an Iroh connection and enforce the server-side client allowlist.
 - [ ] Exchange a minimal ping/pong request without root privileges.

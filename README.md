@@ -2,7 +2,7 @@
 
 Peer-to-peer remote disk unlocking without SSH, VPNs, port forwarding, or dedicated key servers.
 
-**Status: initial scaffold. No remote unlocking functionality is implemented. Do not deploy in an initramfs yet.**
+**Status: persistent identities only. No networking or remote unlocking is implemented. Do not deploy in an initramfs yet.**
 
 PeerUnlock aims to let an administrator manually unlock a LUKS-encrypted Linux server from a laptop or phone. The initial transport will be Iroh, using authenticated encrypted connections with direct connectivity or relay fallback. Public discovery and relay services are availability dependencies, not key custodians.
 
@@ -15,9 +15,32 @@ PeerUnlock aims to let an administrator manually unlock a LUKS-encrypted Linux s
 - NixOS with systemd initrd first; other Linux distributions later.
 - Optional discovery mechanisms and self-hosted relays in the future.
 
+## Persistent identities
+
+Create a client identity on your laptop:
+
+```sh
+peerunlock init
+peerunlock id
+```
+
+Create a separate daemon identity on the server:
+
+```sh
+sudo peerunlockd init
+sudo peerunlockd id
+```
+
+`init` prints the public identity for copying and never replaces an existing
+identity. Use `id` to display it again later. Pairing, connections and unlocking
+are not available yet.
+
+Use `--help` for command options, or see [identity storage and provisioning](docs/IDENTITIES.md)
+for default paths, custom identity files and security details.
+
 ## Development
 
-With stable Rust (edition 2024) or Nix:
+With Rust 1.91 or newer (edition 2024) or Nix:
 
 ```sh
 nix develop
@@ -34,14 +57,14 @@ and Clippy. The committed `flake.lock` pins the Nix tools and dependencies.
 By default, this checks the current system; the flake supports Linux and macOS,
 with the daemon included only on Linux.
 
-`nix build .#peerunlock` builds the CLI scaffold; on Linux,
-`nix build .#peerunlockd` builds the daemon scaffold.
+`nix build .#peerunlock` builds the CLI; on Linux,
+`nix build .#peerunlockd` builds the daemon.
 See [CONTRIBUTING.md](CONTRIBUTING.md) for contribution and validation policy.
 
 ## Layout
 
 - `crates/protocol`: shared wire protocol definitions.
-- `crates/core`: shared client and transport logic.
+- `crates/core`: shared identity management and command handling; future transport logic.
 - `crates/cli`: `peerunlock` command-line client.
 - `crates/daemon`: `peerunlockd` early-boot daemon.
 
