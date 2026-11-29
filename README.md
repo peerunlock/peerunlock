@@ -2,7 +2,7 @@
 
 Peer-to-peer remote disk unlocking without SSH, VPNs, port forwarding, or dedicated key servers.
 
-**Development status. The client supports persistent enrollment, authenticated Ping/Pong, status queries and interactive request-bound submission. The normal daemon reports status unavailable until a local unlock backend exists. Disk unlocking and initrd integration are future milestones.**
+**Development status. The client supports persistent enrollment, authenticated Ping/Pong, status queries and interactive request-bound submission. Linux can target one systemd cryptsetup prompt. NixOS VM tests verified runtime LUKS2 unlocking and systemd passphrase reuse across two volumes. Initrd integration is planned for Milestone 3.**
 
 PeerUnlock aims to let an administrator manually unlock a LUKS-encrypted Linux server from a laptop or phone. The initial transport will be Iroh, using authenticated encrypted connections with direct connectivity or relay fallback. Public discovery and relay services are availability dependencies, not key custodians.
 
@@ -82,9 +82,7 @@ deadline and each exchange has a 5-second deadline. For isolated direct tests,
 `status --direct-addr IP:PORT` supplies the same routing hint to each target.
 
 `awaiting unlock` means the authenticated daemon observed a pending local
-request. `not awaiting unlock` means its backend observed an empty request
-set. The current normal daemon reports `status unavailable` because it has
-no local backend. Connection failures leave the machine's state unknown.
+request. `not awaiting unlock` means its backend observed no submittable request. An unconfigured daemon reports `status unavailable`. Connection failures leave the machine's state unknown.
 Status leaves enrollment records untouched and never prompts.
 
 Exit code **0** means every query received a valid status (including
@@ -95,15 +93,12 @@ parser. **3** means some queries received a valid status and others failed.
 ## Submit an unlock attempt
 
 `peerunlock unlock homeserver` accepts one enrolled name or explicit verified ID
-and the optional `--direct-addr IP:PORT` routing hint. With today's production
-daemon it exits 1 with `status unavailable` before asking for input. It cannot
-unlock a real disk.
+and the optional `--direct-addr IP:PORT` routing hint. The optional [systemd backend](docs/SYSTEMD.md) requires an explicitly configured local LUKS2 target. Without one the client exits before prompting.
 
 For a pending request the client closes the status connection, prompts on a
 terminal with echo disabled, then reauthenticates to the same ID. It sends the
 observed request ID and 1–255 passphrase bytes once in a fixed 282-byte frame. A lost result is reported
-as unknown. Successful and incorrect outcomes are exercised with a test-only
-backend. See [input controls and exit codes](docs/USER-FLOWS.md#2-unlocking).
+as unknown. Systemd can report a verified open mapping or a fresh prompt. It cannot identify which agent supplied the winning password. See [input controls and exit codes](docs/USER-FLOWS.md#2-unlocking).
 
 ## Ping between two machines
 
@@ -167,7 +162,7 @@ git diff --check
 
 The human maintainer runs `nix flake check` outside the agent sandbox for
 authoritative qualification of package compilation, workspace tests, formatting
-and Clippy, plus a two-machine connectivity test on Linux. The committed
+and Clippy, plus connectivity, secondary-device unlocking and systemd cache-reuse VM tests on Linux. The committed
 `flake.lock` pins the Nix tools and dependencies.
 By default, this checks the current system; the flake supports Linux and macOS,
 with the daemon packaged only on Linux. Windows CI is disabled because identity

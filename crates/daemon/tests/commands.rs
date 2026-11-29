@@ -100,6 +100,27 @@ fn daemon_command_contract() {
     for args in [
         vec![],
         vec!["serve"],
+        vec![
+            "serve",
+            "--authorized-peer",
+            &expected,
+            "--luks-uuid",
+            "00000000-0000-0000-0000-000000000000",
+        ],
+        vec![
+            "serve",
+            "--authorized-peer",
+            &expected,
+            "--mapping",
+            "vault",
+        ],
+        vec![
+            "serve",
+            "--authorized-peer",
+            &expected,
+            "--systemd-cryptsetup",
+            "/bin/systemd-cryptsetup",
+        ],
         vec!["init", "extra"],
         vec![
             "--identity-file",

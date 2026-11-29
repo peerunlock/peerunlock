@@ -128,6 +128,7 @@ fn arguments() -> ArgMatches {
 }
 
 fn execute() -> Result<ExitCode, String> {
+    peerunlock_core::protect_process()?;
     let args = arguments();
     let (command, options) = args.subcommand().expect("required subcommand");
     let store_path = || selected_path(&args, options, "enrollment-dir", "enrollment");
@@ -341,6 +342,18 @@ async fn run_unlock(ep: &Endpoint, addr: iroh::EndpointAddr) -> Result<ExitCode,
         Ok(UnlockResult::NoPending) => (4, "No pending unlock request."),
         Ok(UnlockResult::Busy) => (4, "Another attempt is in progress."),
         Ok(UnlockResult::Unavailable) => (4, "Local backend unavailable or operation failed."),
+        Ok(UnlockResult::ObservedUnlocked) => (
+            6,
+            "Target observed unlocked. Which attempt unlocked it is unknown.",
+        ),
+        Ok(UnlockResult::NewRequest) => (
+            7,
+            "A new password request is pending. Start a fresh unlock interaction.",
+        ),
+        Ok(UnlockResult::UnsupportedPassphrase) => (
+            4,
+            "Passphrase contains a NUL byte unsupported by this backend.",
+        ),
         Ok(UnlockResult::Unknown) => (
             5,
             "Unlock outcome unknown. The server could not verify the attempt.",

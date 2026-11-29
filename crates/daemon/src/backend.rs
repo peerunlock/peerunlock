@@ -1,12 +1,16 @@
-//! Local snapshot for the single configured target. Only tests have an event source.
+//! Local snapshot for the single configured target. Production and simulated handoffs both borrow the network frame.
 
+use crate::systemd::Systemd;
 use peerunlock_protocol::{Status, UnlockResult};
-#[cfg(test)]
-use std::sync::{Arc, Mutex};
+use std::{
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 
 #[derive(Clone)]
 pub(super) enum Backend {
     Unconfigured,
+    Systemd(Arc<Mutex<Systemd>>),
     #[cfg(test)]
     Simulated(Arc<Mutex<Simulation>>),
 }
@@ -15,6 +19,10 @@ impl Backend {
     pub(super) fn status(&self) -> Status {
         match self {
             Self::Unconfigured => Status::Unavailable,
+            Self::Systemd(source) => source
+                .try_lock()
+                .map(|mut s| s.status())
+                .unwrap_or(Status::Unavailable),
             #[cfg(test)]
             Self::Simulated(source) => source
                 .lock()
@@ -33,6 +41,7 @@ impl Backend {
     // outlive the input frame and never owns a copy of the passphrase.
     pub(super) fn accept(&self, id: [u8; 16], passphrase: &[u8]) -> Submission {
         match self {
+            Self::Systemd(source) => Systemd::accept(source, id, passphrase),
             Self::Unconfigured => {
                 let _ = (id, passphrase);
                 Submission::Immediate(UnlockResult::Unavailable)
@@ -75,14 +84,24 @@ impl Backend {
 
 pub(super) enum Submission {
     Immediate(UnlockResult),
+    Observe(Arc<Mutex<Systemd>>, [u8; 16]),
     #[cfg(test)]
     Active(Attempt),
 }
 
 impl Submission {
+    pub(super) fn deadline(&self) -> Duration {
+        #[cfg(test)]
+        if matches!(self, Self::Active(_)) {
+            return Duration::from_secs(2);
+        }
+        peerunlock_core::network::OBSERVATION
+    }
+
     pub(super) async fn result(self) -> UnlockResult {
         match self {
             Self::Immediate(result) => result,
+            Self::Observe(source, id) => Systemd::observe(source, id).await,
             #[cfg(test)]
             Self::Active(mut attempt) => {
                 if let Some(release) = attempt.release.take()

@@ -36,8 +36,8 @@ database fetch or missing scanner leaves the audit pending.
 The human maintainer owns authoritative qualification by running
 `nix flake check` outside the agent sandbox. It checks package compilation,
 workspace tests, formatting and Clippy using the root flake's pinned tools and
-locked dependencies. On Linux it also runs the two-machine connectivity check.
-Cargo checks and CI provide development feedback. Nix checks do not establish remote-unlock or boot behavior.
+locked dependencies. On Linux it also runs the two-machine connectivity, LUKS2 unlock and systemd password-cache checks.
+Cargo checks and CI provide development feedback. The unlock checks use runtime secondary disks. Boot-time unlocking needs separate qualification.
 
 On a native Linux Nix builder with KVM available to the build user
 (`/dev/kvm` and the `kvm` Nix system feature), run:
@@ -46,10 +46,12 @@ On a native Linux Nix builder with KVM available to the build user
 nix build .#peerunlock
 nix build .#peerunlockd
 nix build -L ".#checks.$(uname -m)-linux.connectivity"
+nix build -L ".#checks.$(uname -m)-linux.unlock"
+nix build -L ".#checks.$(uname -m)-linux.unlock-cache"
 nix flake check -L
 ```
 
-The standalone check supports x86_64-linux and aarch64-linux. It boots two
+The connectivity check supports x86_64-linux and aarch64-linux. It boots two
 QEMU guests on the test VLAN and runs the packaged executables as ordinary
 users. The harness exchanges only runtime-generated public IDs. The daemon's
 `serve --direct-bind IP:PORT` and the client's `ping`, `status` and `unlock` with `--direct-addr IP:PORT`
@@ -59,6 +61,15 @@ identity, full handshake, allowlist and protocol limits still apply. Omitting
 these options selects the normal N0 preset. The test exercises success by
 alias and ID, backend-unavailable status, unlock exiting before input, rejection, selective revocation
 after daemon restart and local removal.
+
+Both encrypted-device checks create fresh secondary disks inside isolated guests.
+The cache-disabled check covers incorrect input, renewal, stale and revoked clients,
+decrypted fixture contents and local-agent recovery. The cache-enabled check requires
+one remote interaction to open two shared-passphrase devices through systemd. Record
+the systemd version and elapsed submission-to-mapping observations for each path,
+including on the slowest supported builder. Qualify the proposed 1-second local
+handoff, 60-second observation and 70-second client result budgets.
+See the [implementation and qualification record](review/03-local-unlocking.md).
 
 For real-world qualification use the [two-machine procedure](README.md#ping-between-two-machines)
 and record the build, network conditions, successful exchange and observed path

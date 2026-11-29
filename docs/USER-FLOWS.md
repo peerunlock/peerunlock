@@ -3,8 +3,8 @@
 The client implements `init`, `id`, `pair`, `unpair`, `list`,
 `ping <name-or-server-id>`, `status [name-or-server-id]` and `unlock <name-or-server-id>`. The daemon
 implements `init`, `id` and `serve --authorized-peer CLIENT_ID`. For a runnable two-machine example,
-see the [README](../README.md#ping-between-two-machines). Early boot,
-local disk decryption and presence remain future work.
+see the [README](../README.md#ping-between-two-machines). Early boot
+and presence remain future work. See the [systemd backend](SYSTEMD.md) for runtime disk unlocking.
 
 PeerUnlock has two primary workflows: pair once, then unlock remotely when
 needed. The first target is a Linux CLI and a LUKS-encrypted NixOS server with a
@@ -115,9 +115,7 @@ peerunlock unlock "$server_id" --direct-addr 192.0.2.1:4477
 ```
 
 The client resolves one target, queries its authenticated status and closes
-that connection. The normal daemon currently reports `status unavailable`.
-The command exits before prompting. Positive unlock results are available
-only in tests with disposable secrets.
+that connection. An unconfigured daemon reports `status unavailable`, and the client exits before prompting. A locally configured systemd backend reports an eligible pending request.
 
 An awaiting response identifies a pending request. The CLI displays the
 verified server ID and prompts on an interactive terminal with echo disabled.
@@ -139,8 +137,10 @@ attempt. If an outcome is unknown, check locally before deciding what to do.
 | 1 | Before submission, status, authorization, input, setup or connection failed, or there was no pending request. |
 | 2 | Invalid command syntax. |
 | 3 | Server confirmed an incorrect passphrase. |
-| 4 | Server explicitly rejected the request as stale, absent, busy or locally unavailable/failed. |
+| 4 | Server explicitly rejected the request as stale, absent, busy, locally unavailable/failed or containing a NUL byte unsupported by systemd. |
 | 5 | Outcome unknown, either reported by the server or because a valid result was lost after writing may have started. |
+| 6 | Target observed unlocked. The service cannot identify which attempt opened it. |
+| 7 | A new password request is pending. Start a fresh interaction if appropriate. |
 
 A copied server identity can impersonate the enrolled peer. Authentication alone
 cannot establish physical safety or boot integrity. Keep local console recovery
@@ -170,8 +170,8 @@ mediaserver	connection or request timed out	-
 | Status or error | Meaning |
 | --- | --- |
 | awaiting unlock | The authenticated daemon reports a current local request. |
-| not awaiting unlock | An available backend observed no pending request. |
-| status unavailable | The daemon lacks a reliable local observation. This is the normal daemon's response today. |
+| not awaiting unlock | An available backend observed no submittable request. |
+| status unavailable | The daemon lacks a reliable local observation. This includes an unconfigured backend. |
 | unreachable / timed out | The client could not obtain a response. Machine state is unknown. |
 | unauthorized | The authenticated daemon denied stream admission. |
 | server identity verification failed | The client could not verify the expected server identity. |
@@ -192,7 +192,7 @@ An authenticated `status unavailable` counts as a valid response.
 
 | Situation | Expected behavior |
 | --- | --- |
-| Incorrect passphrase | Report a confirmed failure; allow a fresh interactive attempt subject to limits. |
+| Incorrect passphrase | Systemd may issue a fresh prompt. Report renewal or unknown unless a backend can confirm the cause. |
 | Unreachable server | Report failure to reach the server; do not prompt for a secret. |
 | Unauthorized client | Reject the request without accepting a secret. |
 | Wrong server identity | Abort; never silently accept the new identity. |
@@ -300,7 +300,7 @@ presence mode.
 | Implemented server command | Purpose |
 | --- | --- |
 | `peerunlockd init`, `peerunlockd id` | Create or display the server public identity. |
-| `peerunlockd serve --authorized-peer <client-id>` | Handle authenticated requests with a startup allowlist and an unavailable local backend. |
+| `peerunlockd serve --authorized-peer <client-id>` | Handle authenticated requests with a startup allowlist. Add the three local [target options](SYSTEMD.md) to enable systemd submission. |
 
 
 ## 7. MVP boundary

@@ -28,6 +28,9 @@ pub enum UnlockResult {
     Busy = 4,
     Unavailable = 5,
     Unknown = 6,
+    ObservedUnlocked = 7,
+    NewRequest = 8,
+    UnsupportedPassphrase = 9,
 }
 
 impl UnlockResult {
@@ -40,6 +43,9 @@ impl UnlockResult {
             4 => Self::Busy,
             5 => Self::Unavailable,
             6 => Self::Unknown,
+            7 => Self::ObservedUnlocked,
+            8 => Self::NewRequest,
+            9 => Self::UnsupportedPassphrase,
             _ => return None,
         })
     }
@@ -269,7 +275,7 @@ mod tests {
     fn unlock_result_vectors() {
         for code in 0..=255 {
             let frame = [0, 0, 0, 3, 0x82, 5, code];
-            if code <= 6 {
+            if code <= 9 {
                 let result = Message::decode_payload(&frame[4..]).unwrap();
                 assert_eq!(result.frame(), frame);
             } else {

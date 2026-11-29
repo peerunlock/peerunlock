@@ -54,7 +54,7 @@ hardware authenticity, boot integrity or physical location.
 
 Protection against compromised running hosts, sophisticated physical attacks, denial of service, stolen client credentials or malicious firmware is not guaranteed. No custom cryptography or general-purpose remote management.
 
-## Secret submission in Milestone 2.2
+## Secret submission
 
 The client retains the out-of-band pin across two independently authenticated
 connections. It closes the status connection before accepting input. Revoking
@@ -93,7 +93,37 @@ Zeroization covers the managed buffers and vector capacity on ordinary drop.
 Terminal hardware, line disciplines, allocators, compiler temporaries, registers,
 QUIC/TLS send, retransmission and receive buffers, kernel memory, swap and crash
 dumps can retain data outside this guarantee. Abrupt termination can skip both
-erasure and terminal restoration. The application does not lock pages or disable
-core dumps. An authenticated malicious or compromised endpoint can retain any
-secret it receives. A local console actor can race the future systemd backend.
-Milestone 2.3 must verify the live request, mapped device and attempt outcome.
+erasure and terminal restoration. The application does not lock pages.
+A malicious or compromised endpoint can retain a secret.
+
+Both executables set the soft and hard core size limits to zero before loading
+their identities. On Linux they also select PR_SET_DUMPABLE=0. Linux can pipe a
+core to a handler regardless of the size limit. Failure of either protection
+aborts startup. Other supported Unix clients set the resource limits only.
+A future service must also configure LimitCORE=0. Abrupt process death can
+still bypass application cleanup.
+
+## Local systemd handoff
+
+The daemon trusts root, the kernel, udev, the configured systemd-cryptsetup
+binary and administrator-controlled path ancestry and namespaces. It checks
+ownership, file type, modes, exact request identity, process incarnation,
+attach arguments and the requester's open request and response socket.
+Holding pinned descriptors prevents path replacement from redirecting a send.
+Systemd and the console remain independent. Neither the final scan nor the
+observed dm mapping is an atomic transaction with those processes. A local
+agent can win, a process can exit or a device can close just after observation.
+The protocol reports only verified state and preserves a per-boot consumed
+request marker across disconnection and daemon restart. Local actors can deny
+service by exhausting scan limits. See [backend assumptions and bounds](SYSTEMD.md).
+
+The validated network frame lends a slice to local acceptance. NUL-containing
+input fails before local encoding. For a supported passphrase, one bounded
+zeroizing allocation holds the positive prefix, exact bytes and NUL terminator through a single
+nonblocking send. The response buffer and receive owner drop before result
+observation, including on error. No plaintext enters the marker, diagnostics
+or a PeerUnlock cache. Systemd may temporarily cache an agent-supplied
+passphrase in its kernel keyring according to local password-cache policy.
+That extends exposure and can let other locally configured volumes reuse it.
+PeerUnlock cannot erase copies in systemd, cryptsetup, transport or kernel
+memory. [Systemd cache behavior](SYSTEMD.md#cache-policy)

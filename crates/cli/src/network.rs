@@ -9,7 +9,7 @@ use iroh::{
         ConnectionError, RecvStream, SendStream, TransportErrorCode, presets,
     },
 };
-use peerunlock_core::network::{BACKEND, CONNECT, FrameError, REQUEST, bind, receive};
+use peerunlock_core::network::{CONNECT, FrameError, REQUEST, RESULT_WAIT, bind, receive};
 use peerunlock_protocol::{ALPN, DENIED, Message, Status, UnlockResult};
 use tokio::{task::JoinSet, time::timeout};
 
@@ -245,7 +245,7 @@ impl SubmissionConnection {
         })
         .await;
         let result = if matches!(write, Ok(Some(()))) {
-            match timeout(BACKEND + REQUEST, receive(&mut self.recv)).await {
+            match timeout(RESULT_WAIT, receive(&mut self.recv)).await {
                 Ok(Ok(Message::UnlockResult(result))) => Ok(result),
                 _ => Err(OutcomeUnknown),
             }

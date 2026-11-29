@@ -1924,8 +1924,10 @@ dependencies = [
  "peerunlock",
  "peerunlock-core",
  "peerunlock-protocol",
+ "rustix",
  "tempfile",
  "tokio",
+ "zeroize",
 ]
 
 [[package]]

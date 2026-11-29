@@ -17,6 +17,9 @@ tokio = { workspace = true, features = ["rt-multi-thread", "time", "signal", "ma
 peerunlock-protocol = { path = "../protocol" }
 peerunlock-core = { path = "../core" }
 
+rustix = { version = "1.1.6", features = ["fs", "process", "rand", "time"] }
+zeroize = "1.9.2"
+
 [dev-dependencies]
 peerunlock = { path = "../cli" }
 tokio = { workspace = true, features = ["sync"] }

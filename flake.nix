@@ -89,6 +89,8 @@
         } // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
           peerunlockd = packages.peerunlockd;
           connectivity = import ./nix/tests/connectivity.nix { inherit pkgs packages; };
+          unlock = import ./nix/tests/unlock.nix { inherit pkgs packages; };
+          unlock-cache = import ./nix/tests/unlock.nix { inherit pkgs packages; reuse = true; };
         });
     };
 }

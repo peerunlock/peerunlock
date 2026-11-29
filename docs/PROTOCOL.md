@@ -1,6 +1,6 @@
 # PeerUnlock protocol
 
-Ping/Pong, status and request-bound unlock submission are implemented. Only a test backend can exercise local acceptance. The production daemon reports unavailable.
+Ping/Pong, status and request-bound unlock submission are implemented. On Linux the daemon can answer one configured systemd password request. An unconfigured daemon reports unavailable.
 See [USER-FLOWS.md](USER-FLOWS.md), [THREAT-MODEL.md](THREAT-MODEL.md) and
 [ROADMAP.md](../ROADMAP.md) for the user experience, security requirements and
 implementation scope.
@@ -100,10 +100,13 @@ workers can deny service. Local acceptance has one slot and no secret queue.
 Endpoint binding and each dial/handshake have 20-second deadlines. Ping and
 status retain one 5-second exchange budget. The daemon allows 5 seconds from
 stream admission through request FIN. After accepting a submission it allows
-2 seconds for backend completion, then 5 seconds to send the result and observe
+a 1-second local scan/submission budget (a single nonblocking send), up to
+60 seconds to observe the local result, then 5 seconds to send the result and observe
 client closure. On the client the submission stream has 5 seconds to open,
-5 seconds to write through FIN and 7 seconds to receive the complete result.
-A backend timeout produces unknown if a reply can still be sent. SIGINT or
+5 seconds to write through FIN and 70 seconds to receive the complete result.
+The simulator retains its 2-second deadline. A production observation timeout
+produces unknown if a reply can still be sent. Disconnect and timeout have no
+cancellation effect on cryptsetup. Both runtime VM checks passed within these deadlines. Timing margin for slower LUKS settings remains unmeasured. SIGINT or
 SIGTERM stops daemon admission, cancels workers and closes the endpoint.
 
 A valid Pong confirms that the authenticated server processed the Ping. It
@@ -115,12 +118,12 @@ and trust checks. Incompatible wire changes require a new ALPN.
 A response is a snapshot for the single configured local unlock target. An
 available source reports either one pending request with an ID, or no pending
 request. An unconfigured or failed source reports unavailable and omits the ID.
-The normal daemon always reports unavailable in this milestone. None of these
-snapshots establishes that a device unlocked or boot completed.
+None of these snapshots establishes that a device unlocked or boot completed.
 
 The server assigns an opaque ID when a request becomes current. All authorized
 clients see the same ID across connections for that request's lifetime. Status
-reads do not generate IDs. Replacement, completion and withdrawal invalidate
+rescans reuse the ID while the same local publication remains current. Replacement, completion and
+withdrawal invalidate
 the old ID immediately. If the source loses track of continuity, it reports
 unavailable and assigns a fresh ID before reporting a pending request again.
 Clients must treat all 16 bytes as opaque and scope comparisons to the pinned
@@ -162,13 +165,11 @@ Neither an additional attempt identifier nor a replay database is needed.
 | 4 | Another attempt is active | Reject immediately. |
 | 5 | Backend unavailable or a known local operation failure | No success or incorrect-passphrase inference. The simulator invalidates continuity on local failure. |
 | 6 | Backend cannot verify this attempt's outcome | Invalidate uncertain state. Preserve a separately observed replacement or withdrawal. |
+| 7 | Configured target observed unlocked, cause unverified | Point-in-time mapping observation. Complete frame `00 00 00 03 82 05 07`. |
+| 8 | A fresh, independently validated password request exists | A fresh interaction may submit. Complete frame `00 00 00 03 82 05 08`. |
+| 9 | Passphrase representation unsupported by backend | No local handoff or retirement. Complete frame `00 00 00 03 82 05 09`. |
 
-Fixtures use a distinct eight-byte lifetime namespace and an eight-byte
-big-endian generation incremented for every new ID. Production issues no IDs
-today. Milestone 2.3 must use fresh OS CSPRNG-generated 128-bit IDs on each new
-request, including rediscovery after restart. This provides probabilistic
-uniqueness across daemon lifetimes. Fail closed if randomness or continuity is
-unavailable. A boot ID alone is insufficient across same-boot daemon restarts.
+The systemd backend issues a fresh 128-bit ID using Linux getrandom for each newly recognized request and after daemon restart. Randomness failure prevents submission. Its continuity check covers publisher PID/start ticks, request and socket names and inodes, request change time and expiry. Loss of observed continuity invalidates the pending ID. Production codes 7 and 8 report local observations. Systemd cannot establish the causal evidence required for codes 0 and 1. Older decoders reject the new codes as unknown outcomes after submission. The 282-byte secret-bearing frame and every earlier encoding are unchanged.
 
 An interrupted client before writing reports that the passphrase was not
 submitted. After writing may have begun, cancellation stops waiting. It cannot
@@ -177,13 +178,7 @@ exchange have distinct diagnostics and both exit unknown. Never automatically
 retry. For a new attempt the operator starts a new command, observes current
 status and enters a passphrase again. See [CLI exit codes](USER-FLOWS.md#2-unlocking).
 
-Milestone 2.3 must identify and revalidate the specific systemd request for the
-configured target, handle conflicting candidates, deliver locally and verify
-both mapped-device state and attribution. External console attempts do not
-participate in the daemon mutex. A disappearing password-agent request, a closed
-stream or an independently opened device cannot justify code 0 or 1. Local
-console recovery must survive daemon failure. In particular, an expired wait
-cannot release the active slot while a real local operation might still run.
+One target mutex serializes discovery, ID validation, retirement and the nonblocking datagram send. No synchronous guard or plaintext crosses an observation wait. The backend records the consumed local request in a locked per-boot file before rechecking the exact publication and sending once. Later status, submission and result polls reconcile that marker with independently verified local evidence. A dropped result worker relinquishes only its observation. Neither withdrawal nor timeout authorizes another submission to the same local request, even following daemon restart. See the [systemd backend](SYSTEMD.md) for the evidence, recovery conditions and external-process races.
 
 ## Optional presence (future)
 

@@ -1,5 +1,6 @@
 mod backend;
 mod network;
+mod systemd;
 
 use std::{collections::HashSet, net::SocketAddr, path::PathBuf, process::ExitCode};
 
@@ -22,7 +23,30 @@ fn main() -> ExitCode {
 }
 
 fn execute() -> Result<(), String> {
+    peerunlock_core::protect_process()?;
     let serve = Command::new("serve")
+        .arg(
+            Arg::new("luks-uuid")
+                .long("luks-uuid")
+                .value_name("UUID")
+                .requires_all(["mapping", "systemd-cryptsetup"])
+                .help("Enable systemd handoff for this LUKS2 UUID"),
+        )
+        .arg(
+            Arg::new("mapping")
+                .long("mapping")
+                .value_name("NAME")
+                .requires("luks-uuid")
+                .help("Expected dm-crypt mapping name"),
+        )
+        .arg(
+            Arg::new("systemd-cryptsetup")
+                .long("systemd-cryptsetup")
+                .value_name("PATH")
+                .requires("luks-uuid")
+                .value_parser(value_parser!(PathBuf))
+                .help("Absolute path to the trusted systemd-cryptsetup executable"),
+        )
         .about("Serve authenticated Ping, status and request-bound unlock exchanges")
         .arg(
             Arg::new("direct-bind")
@@ -86,6 +110,18 @@ fn execute() -> Result<(), String> {
         println!("{}", key.public());
         return Ok(());
     }
+    let backend = match options.get_one::<String>("luks-uuid") {
+        None => backend::Backend::Unconfigured,
+        Some(uuid) => backend::Backend::Systemd(systemd::Systemd::open(
+            uuid,
+            options
+                .get_one::<String>("mapping")
+                .expect("required mapping"),
+            options
+                .get_one::<PathBuf>("systemd-cryptsetup")
+                .expect("required executable"),
+        )?),
+    };
     let allowed = options
         .get_many::<EndpointId>("authorized-peer")
         .expect("required allowlist")
@@ -98,6 +134,7 @@ fn execute() -> Result<(), String> {
         .block_on(run_server(
             key,
             allowed,
+            backend,
             options.get_one::<SocketAddr>("direct-bind").copied(),
         ))
 }
@@ -105,6 +142,7 @@ fn execute() -> Result<(), String> {
 async fn run_server(
     key: SecretKey,
     allowed: HashSet<EndpointId>,
+    backend: backend::Backend,
     direct: Option<SocketAddr>,
 ) -> Result<(), String> {
     let mut interrupt = signal(SignalKind::interrupt()).map_err(|_| "cannot handle SIGINT")?;
@@ -118,7 +156,7 @@ async fn run_server(
     };
     let ep = bind(builder.alpns(vec![peerunlock_protocol::ALPN.to_vec()]), key).await?;
     println!("Local endpoint bound. Server ID: {}", ep.id());
-    let result = network::serve(&ep, allowed, backend::Backend::Unconfigured, async {
+    let result = network::serve(&ep, allowed, backend, async {
         tokio::select! { _ = interrupt.recv() => (), _ = terminate.recv() => () }
     })
     .await;

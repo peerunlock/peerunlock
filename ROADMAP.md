@@ -70,18 +70,17 @@ be needed. No stored disk-unlocking credentials are required.
 - [x] The maintainer reported that `nix flake check` passed for Milestone 2.1.
       On Linux this gate covers both packages and the extended two-guest
       status and revocation test.
-- [ ] Connect status to real local pending requests. The normal daemon
-      currently reports unavailable.
+- [x] Connect status to a configured Linux systemd password request.
 - [x] Implement bounded request-bound submission and typed results. Exercise
       serialized attempts, interruption and verified simulated outcomes on loopback.
 - [x] Accept an interactive passphrase without logging, persisting or passing it
       through arguments or environment variables.
 - [x] The maintainer reported that `nix flake check` passed for Milestone 2.2
       with fixed-size unlock frames. See the [submission review](review/02-secure-passphrase-transmission.md).
-- [ ] Deliver the passphrase to the systemd password agent for the configured
-      LUKS device and verify the actual unlock result.
-- [ ] Verify real backend failure, timeout and local-console race handling in
-      isolated encrypted VMs, including attribution of each attempt’s result.
+- [x] Implement single-target systemd handoff and verification of the configured LUKS2 mapping.
+- [x] Qualify runtime disk unlocking and systemd shared-password reuse in the two [VM checks](review/03-local-unlocking.md).
+- [x] Verify incorrect-passphrase renewal, stale-request rejection and a local console unlock during a pending client interaction in an isolated VM.
+- [ ] Exercise cryptsetup service failure and an expired observation deadline in an encrypted VM.
 
 ### 3. Early-boot integration
 
@@ -94,7 +93,7 @@ be needed. No stored disk-unlocking credentials are required.
 - [ ] Fail closed if the configured server identity cannot be loaded.
       Preserve local console unlocking.
 - [ ] Preserve local recovery and terminate the daemon before switching root.
-- [ ] Test successful and unsuccessful unlocks in an encrypted NixOS VM.
+- [ ] Test successful and unsuccessful encrypted-root boots, local recovery and single-entry root/swap passphrase reuse through systemd in an encrypted NixOS VM.
 
 ### 4. First experimental release
 

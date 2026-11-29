@@ -5,7 +5,7 @@ use iroh::{
     Endpoint, EndpointId,
     endpoint::{Connection, Incoming},
 };
-use peerunlock_core::network::{BACKEND, CONNECT, REQUEST, receive_request};
+use peerunlock_core::network::{CONNECT, REQUEST, receive_request};
 use peerunlock_protocol::{DENIED, INVALID_EXCHANGE, Message, UnlockRequest, UnlockResult};
 use std::{
     collections::HashSet,
@@ -50,7 +50,7 @@ async fn exchange(conn: &Connection, backend: &Backend) -> Result<(), &'static s
     {
         let submission = backend.accept(request.id, request.passphrase());
         drop(payload);
-        let result = timeout(BACKEND, submission.result())
+        let result = timeout(submission.deadline(), submission.result())
             .await
             .unwrap_or(UnlockResult::Unknown);
         (Message::UnlockResult(result), Instant::now() + REQUEST)

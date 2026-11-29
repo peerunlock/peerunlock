@@ -11,7 +11,9 @@ use tokio::time::timeout;
 use zeroize::Zeroizing;
 
 pub const CONNECT: Duration = Duration::from_secs(20);
-pub const BACKEND: Duration = Duration::from_secs(2);
+pub const LOCAL_SUBMISSION: Duration = Duration::from_secs(1);
+pub const OBSERVATION: Duration = Duration::from_secs(60);
+pub const RESULT_WAIT: Duration = Duration::from_secs(70);
 pub const REQUEST: Duration = Duration::from_secs(5);
 
 /// Bind with the shared transport limits. The caller selects discovery and listening ALPNs.

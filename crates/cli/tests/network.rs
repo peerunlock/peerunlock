@@ -267,7 +267,7 @@ async fn inconclusive_submission_response_is_unknown_and_never_retried() {
     let disposable = [b'x'; 255];
     for (response, fin) in [
         (Message::Pong.frame(), true),
-        (vec![0, 0, 0, 3, 0x82, 5, 7], true),
+        (vec![0, 0, 0, 3, 0x82, 5, 10], true),
         (vec![0, 0, 0, 3, 0x82, 5, 0, 0], true),
         (vec![0, 0, 0, 3, 0x82, 5], true),
         (vec![0xff; 4], true),
@@ -294,7 +294,12 @@ async fn inconclusive_submission_response_is_unknown_and_never_retried() {
                 if fin {
                     send.finish().unwrap();
                 }
-                timeout(CONNECT, conn.closed()).await.unwrap();
+                timeout(
+                    peerunlock_core::network::RESULT_WAIT + REQUEST,
+                    conn.closed(),
+                )
+                .await
+                .unwrap();
             }
         );
         assert_eq!(result, Err(OutcomeUnknown));
