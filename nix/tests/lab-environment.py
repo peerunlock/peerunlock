@@ -3,6 +3,7 @@
 import json
 import os
 import shutil
+import subprocess
 from pathlib import Path
 
 
@@ -32,14 +33,22 @@ def check(env):
     bootspec = json.loads((target / "boot.json").read_text())["org.nixos.bootspec.v1"]
     if not bootspec.get("initrdSecrets"):
         raise SystemExit("lab target: boot spec is missing the initrd secret appender")
+    appender = Path(bootspec["initrdSecrets"])
+    if not appender.samefile(target / "append-initrd-secrets"):
+        raise SystemExit("lab target: Bootspec and toplevel appenders disagree")
     # nixos-enter and the systemd-boot builder use absolute paths for these.
     for exe in (target / "activate", target / "sw/bin/bash", target / "sw/bin/systemd-tmpfiles",
                 target / "bin/switch-to-configuration", Path(env["bootInstaller"]),
                 target / "systemd/bin/bootctl", Path(env["targetFindmnt"]),
-                Path(env["targetNix"]) / "bin/nix-env", Path(bootspec["initrdSecrets"])):
+                Path(env["targetNix"]) / "bin/nix-env", Path(env["targetPython"]), appender):
         if (not exe.is_file() or not os.access(exe, os.X_OK)
                 or not any(p in closure for p in (exe, *exe.parents))):
             raise SystemExit(f"lab target: missing executable in installed closure: {exe}")
+    # Exercise the actual Bootspec wrapper, isolated interpreter and stdlib
+    # imports. --help never looks up the installation identity.
+    if subprocess.check_output([appender, "--help"], text=True).strip() != (
+            "Append the validated PeerUnlock identity to INITRD_FILE"):
+        raise SystemExit("lab target: expected the PeerUnlock single-file appender")
 
 
 if __name__ == "__main__":

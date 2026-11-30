@@ -1,12 +1,15 @@
 """Run only in the disposable installer or its installed stage-2 guest."""
 import gzip
+import hashlib
 import json
 import os
 from pathlib import Path
 import pwd
+import runpy
 import stat
 import subprocess
 import sys
+import zlib
 
 
 def run(*args, data=None):
@@ -36,7 +39,6 @@ def prepare():
     run("mkfs.vfat", "-F32", "-n", "PUESP", f"{disk}-part1")
     # Same public fixture derivation as the client PTY. No disk key in argv,
     # environment, disk file, store or console log.
-    import hashlib
     sid = Path("/run/test-server-id").read_bytes().strip()
     secret = hashlib.sha256(b"peerunlock-vm-only/vault" + sid).hexdigest().encode()
     for name, (part, uuid) in volumes.items():
@@ -71,8 +73,11 @@ def denied(path):
 
 
 def entry(boot):
-    found, = (boot / "loader/entries").glob("*.conf")
-    return found
+    default, = [line.split()[1] for line in (boot / "loader/loader.conf").read_text().splitlines()
+                if line.startswith("default ")]
+    path = boot / "loader/entries" / default
+    assert path.is_file() and path.name == default
+    return path
 
 
 def artifact(boot):
@@ -83,26 +88,73 @@ def artifact(boot):
     return image
 
 
-def inspect(base):
-    key = Path("/mnt") / source.relative_to("/")
+def digest(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").digest()
+
+
+def inspect(root, system, keyname, reader):
+    root = Path(root)
+    key = root / "etc/peerunlock" / keyname
     private_file(key)
-    installed = artifact(Path("/mnt/boot"))
+    installed = artifact(root / "boot")
     denied(key)
     denied(installed)
-    pristine = Path(base).read_bytes()
-    # Compare the exact installed prefix, then list/extract only the appended
-    # archive in memory. Never extract a private file into a build directory.
+    pristine = (Path(system) / "initrd").read_bytes()
+    newc = runpy.run_path(reader)
+    members = newc["members"]
     with installed.open("rb") as f:
         assert f.read(len(pristine)) == pristine
-        archive = gzip.decompress(f.read())
-    member = ".initrd-secrets/etc/peerunlock/identity"
+        suffix = f.read()
+    # The pinned generic appender uses the fixture's configured gzip. The
+    # final, four-byte-aligned archive is raw newc; inspect every member.
+    decoder = zlib.decompressobj(16 + zlib.MAX_WBITS)
+    other = decoder.decompress(suffix)
+    assert decoder.eof
+    padding = -(installed.stat().st_size - len(decoder.unused_data)) % 4
+    assert decoder.unused_data[:padding] == bytes(padding)
+    identity = decoder.unused_data[padding:]
+    assert identity.startswith(b"070701")
+    seed = key.read_bytes()
     image = gzip.decompress(pristine)
-    assert key.read_bytes() not in image
-    members = run("cpio", "-it", "--quiet", data=image).decode().splitlines()
-    assert not {member, "etc/peerunlock/identity"} & {str(Path(p)) for p in members}
-    names = run("cpio", "-it", "--quiet", data=archive).decode().splitlines()
-    stored, = [p for p in names if str(Path(p)) == member]
-    assert run("cpio", "-i", "--quiet", "--to-stdout", stored, data=archive) == key.read_bytes()
+    assert all(seed not in part for part in (pristine, image, other))
+    final = Path("etc/peerunlock/identity")
+    links = set()
+    for part in (image, other):
+        newc["check"](part, links)
+    records = [(fields, pos) for name, fields, pos in members(other)
+               if Path(os.fsdecode(name)) == Path(".initrd-secrets/etc/fixture-provisioned/nested/record")]
+    (fields, pos), = records
+    assert fields[1:4] == (0o100640, 0, 0)
+    assert other[pos:pos + fields[6]] == (root / "etc/fixture-input/nested/record").read_bytes()
+    directory, file = members(identity)
+    assert directory[0] == b"etc/peerunlock" and stat.S_ISDIR(directory[1][1])
+    name, fields, pos = file
+    assert name == os.fsencode(final) and fields[1:5] == (0o100400, 0, 0, 1) and fields[6] == 32
+    assert identity[pos:pos + 32] == seed
+    # Keep an independent reader of the newc writer's output. Extract only
+    # to this process's private pipe in the guest.
+    assert run("cpio", "-it", "--quiet", data=identity).splitlines() == [directory[0], name]
+    assert run("cpio", "-i", "--quiet", "--to-stdout", os.fsdecode(name), data=identity) == seed
+
+
+def recover(reader):
+    # First real remote boot used the still-installed prior entry after the
+    # rejected new generation. Retry the normal boot action from stage 2.
+    profile = Path("/nix/var/nix/profiles/system").resolve(strict=True)
+    running = Path("/run/current-system").resolve(strict=True)
+    assert profile != running
+    boot = Path("/boot")
+    old_entry, old_image = entry(boot), artifact(boot)
+    assert f"init={running}/init" in old_entry.read_text()
+    good = digest(old_entry), digest(old_image)
+    update = subprocess.run([profile / "bin/switch-to-configuration", "boot"], check=True,
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    assert b"failed to update initrd secrets for an older generation" in update.stdout
+    assert entry(boot) != old_entry and artifact(boot) != old_image
+    assert f"init={profile}/init" in entry(boot).read_text()
+    assert (digest(old_entry), digest(old_image)) == good
+    inspect("/", profile, "identity", reader)
 
 
 def verify(sid, attempts, fault):
@@ -140,6 +192,8 @@ def verify(sid, attempts, fault):
     print(f"/ and /nix/store on {os.major(root)}:{os.minor(root)}, active swap {swap.split()[2]} KiB")
 
     assert not Path("/run/fixture-staging-remains").exists()
+    assert Path("/run/fixture-other-secret").read_text().split()[0] == digest(
+        Path("/etc/fixture-input/nested/record")).hex()
     credential = Path("/run/fixture-credential").read_text().strip()
     if fault == "absent-identity":
         assert credential == "missing"
@@ -201,5 +255,5 @@ def select_fault(name):
 
 if __name__ == "__main__":
     # Tracebacks need no data buffers, only identify the failing assertion.
-    {"prepare": prepare, "inspect": inspect, "verify": verify,
+    {"prepare": prepare, "inspect": inspect, "verify": verify, "recover": recover,
      "select-fault": select_fault}[sys.argv[1]](*sys.argv[2:])

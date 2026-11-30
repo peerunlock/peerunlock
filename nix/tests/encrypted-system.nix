@@ -1,6 +1,6 @@
 # Evaluated both to prebuild offline inputs and inside the installer with the
 # public IDs generated in the independent client. No private files are inputs.
-{ module, nixpkgs, system, peers, daemon }:
+{ module, nixpkgs, system, peers, daemon, identityFile ? "/etc/peerunlock/identity" }:
 import (nixpkgs + "/nixos") {
   inherit system;
   configuration = { config, lib, pkgs, modulesPath, utils, ... }:
@@ -36,6 +36,8 @@ import (nixpkgs + "/nixos") {
       boot.initrd = {
         prepend = lib.mkForce [];
         compressor = "gzip";
+        # An ordinary recursive directory secret, outside the managed identity.
+        secrets."/etc/fixture-provisioned" = "/etc/fixture-input";
         systemd.network = {
           enable = true;
           networks."10-qualification" = {
@@ -60,10 +62,11 @@ import (nixpkgs + "/nixos") {
           package = daemon;
           authorizedPeers = peers;
           target = "cryptroot";
-          identityFile = "/etc/peerunlock/identity";
+          inherit identityFile;
           directBind = "0.0.0.0:4477";
         };
         systemd.services = {
+          initrd-nixos-copy-secrets.serviceConfig.ExecStartPost = "/bin/test ! -s /etc/peerunlock/identity";
           # Fixed observations on the actual generated unit. Neither hook can
           # unlock anything or run commands received over the network.
           "systemd-cryptsetup@cryptroot" = {
@@ -91,6 +94,9 @@ import (nixpkgs + "/nixos") {
               # cryptsetup fail after the console administrator opened root.
               if [[ -e /.initrd-secrets/etc/peerunlock/identity ]]; then
                 touch /run/fixture-staging-remains
+              fi
+              if [[ -f /etc/fixture-provisioned/nested/record ]]; then
+                sha256sum /etc/fixture-provisioned/nested/record > /run/fixture-other-secret
               fi
               if [[ -e /etc/peerunlock/identity || -L /etc/peerunlock/identity ]]; then
                 stat -c '%u:%a:%s' /etc/peerunlock/identity > /run/fixture-credential
@@ -198,6 +204,6 @@ import (nixpkgs + "/nixos") {
         options = [ "uid=0" "gid=0" "fmask=0077" "dmask=0077" ];
       };
       swapDevices = [ { device = "/dev/mapper/cryptswap"; } ];
-      environment.systemPackages = [ daemon pkgs.cryptsetup pkgs.python3 pkgs.iproute2 ];
+      environment.systemPackages = [ daemon pkgs.cryptsetup pkgs.python3 pkgs.iproute2 pkgs.cpio ];
     };
 }

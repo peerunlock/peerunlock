@@ -11,9 +11,12 @@ let
   };
   # Warm the installer store with the inputs of the few derivations that
   # change on enrollment. No build closure is installed on the encrypted root.
-  template = (import ./encrypted-system.nix (args // {
+  templateFor = identityFile: (import ./encrypted-system.nix (args // {
+    inherit identityFile;
     peers.placeholder = lib.concatStrings (lib.replicate 64 "0");
   })).config;
+  template = templateFor "/etc/peerunlock/identity";
+  prior = (templateFor "/etc/peerunlock/previous").system.build.toplevel;
   units = template.boot.initrd.systemd.contents."/etc/systemd/system".source;
   build = template.system.build;
   # The enrollment flake contains only its configuration and two public IDs.
@@ -24,15 +27,19 @@ let
       inputs.nixpkgs.url = "path:${nixpkgs.outPath}";
       inputs.peerunlock.url = "path:${self.outPath}";
       inputs.peerunlock.inputs.nixpkgs.follows = "nixpkgs";
-      outputs = { self, nixpkgs, peerunlock }: {
-        packages.${system}.default = (import ./installed.nix {
+      outputs = { self, nixpkgs, peerunlock }:
+        let installed = identityFile: (import ./installed.nix {
+          inherit identityFile;
           nixpkgs = nixpkgs.outPath;
           module = peerunlock.nixosModules.default;
           daemon = peerunlock.packages.${system}.peerunlockd;
           system = "${system}";
           peers = builtins.fromJSON (builtins.readFile ./peers.json);
         }).system;
-      };
+        in {
+          packages.${system}.default = installed "/etc/peerunlock/identity";
+          packages.${system}.prior = installed "/etc/peerunlock/previous";
+        };
     }
   '';
   disk = { diskImage = "./installed.qcow2"; diskSize = 8192; useDefaultFilesystems = false; };
@@ -57,14 +64,14 @@ in pkgs.testers.runNixOSTest {
       fileSystems."/" = { device = "/dev/vdb"; fsType = "ext4"; autoFormat = true; };
       additionalPaths = [
         self.outPath nixpkgs.outPath enrollmentFlake
-        build.toplevel build.toplevel.inputDerivation units.inputDerivation
+        build.toplevel build.toplevel.inputDerivation prior prior.inputDerivation units.inputDerivation
         # The compressed image discards references to its input files.
         (pkgs.writeText "initrd-inputs" build.initialRamdisk.contentsJSON)
         pkgs.makeInitrdNGTool pkgs.cpio pkgs.gzip pkgs.stdenvNoCC
       ];
     };
     environment.systemPackages = [
-      pkgs.nixos-install packages.peerunlockd pkgs.parted
+      pkgs.nixos-install pkgs.nixos-enter packages.peerunlockd pkgs.parted
       pkgs.dosfstools pkgs.cryptsetup pkgs.e2fsprogs pkgs.util-linux pkgs.cpio
     ];
   };
@@ -95,6 +102,9 @@ in pkgs.testers.runNixOSTest {
       enrollment_flake = "${enrollmentFlake}"
       installed_config = "${./encrypted-system.nix}"
       install_helper = "${pkgs.python3}/bin/python ${./encrypted-guest.py}"
+      provision_test = "${pkgs.python3}/bin/python ${./installed-provisioning.py}"
+      archive_reader = "${../modules/check-initrd-contents.py}"
+      boot_installer = "${build.installBootLoader}"
       client_helper = "${python}/bin/python ${./unlock-fixture.py}"
       verifier_source = "${./encrypted-guest.py}"
       ${builtins.readFile ./encrypted-boot.py}

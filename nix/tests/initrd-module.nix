@@ -53,6 +53,8 @@ let
   daemon = "${cfg.package}/bin/peerunlockd";
   appended = valid // { runtimeIdentityFile = null; identityFile = "/etc/fixture/identity"; };
   withAppend = system appended {};
+  unrelated = { "/etc/fixture-directory" = "/var/lib/fixture"; };
+  withBoth = system appended { boot.initrd.secrets = unrelated; };
   unsafeLoader = { boot.loader.supportsInitrdSecrets = lib.mkForce false; };
   failed = c: lib.filter (a: !a.assertion) c.assertions;
   rejected = c: lib.any (a: lib.hasPrefix "boot.initrd.services.peerunlock:" a.message) (failed c);
@@ -73,8 +75,12 @@ assert !(enabled.systemd.services ? peerunlock);
 assert lib.assertMsg (failed enabled == []) (lib.concatMapStringsSep "\n" (a: a.message) (failed enabled));
 assert !rejected withAppend;
 assert !lib.any (lib.hasPrefix "/.initrd-secrets/") (lib.attrNames withAppend.boot.initrd.systemd.contents);
-assert withAppend.boot.initrd.secrets."/etc/peerunlock/identity" == "/etc/fixture/identity";
-assert builtins.elem "initrd-nixos-copy-secrets.service" withAppend.boot.initrd.systemd.services.peerunlock.requires;
+assert withAppend.boot.initrd.secrets == {};
+assert !(builtins.elem "initrd-nixos-copy-secrets.service" withAppend.boot.initrd.systemd.services.peerunlock.requires);
+assert !rejected withBoth && withBoth.boot.initrd.secrets == unrelated;
+assert builtins.elem "initrd-nixos-copy-secrets.service" withBoth.boot.initrd.systemd.services.peerunlock.requires;
+assert withBoth.boot.initrd.systemd.services.initrd-nixos-copy-secrets.serviceConfig.InaccessiblePaths
+  == [ "-/etc/peerunlock/identity" ];
 assert enabled.boot.initrd.secrets == {};
 assert (system appended unsafeLoader).boot.initrd.secrets == {};
 # Exercise option type checking with a public source file, never an identity.
@@ -96,6 +102,16 @@ assert lib.all rejected [
   (system (appended // { identityFile = "/nix/store/fixture"; }) {})
   (system (appended // { identityFile = "/etc/../nix/store/fixture"; }) {})
   (system (appended // { identityFile = "${pkgs.hello}/fixture"; }) {})
+  (system appended { boot.initrd.systemd.contents."/etc/peerunlock/identity/file".text = "public"; })
+  (system appended { boot.initrd.systemd.contents."/alias" = {
+    target = "/etc/peerunlock"; text = "public";
+  }; })
+  (system appended { boot.initrd.systemd.storePaths = [ {
+    target = "/.initrd-secrets/etc/peerunlock/identity"; source = pkgs.hello;
+  } ]; })
+  (system appended { boot.bootspec.extensions."org.nixos.extra-initrd.v1".paths = [ "other.img" ]; })
+  (system appended { boot.initrd.secrets."/run/other" = "/etc/fixture"; })
+  (system appended { boot.initrd.secrets."/etc/fixture/identity" = null; })
   (system valid { boot.initrd.secrets.${runtime} = "/etc/fixture/identity"; })
   (system valid { boot.initrd.luks.devices.duplicate.device = "UUID=${uuid}"; })
   (system valid { boot.initrd.luks.devices.cryptroot.device = lib.mkForce "/dev/vdb"; })
@@ -104,15 +120,16 @@ assert lib.all rejected [
   (system valid { boot.initrd.luks.devices.cryptroot.crypttabExtraOpts = [ "verify" ]; })
   (system valid { boot.initrd.systemd.network.enable = lib.mkForce false; })
 ];
+assert lib.all (dest: rejected (system appended { boot.initrd.secrets.${dest} = "/etc/fixture"; }))
+  [ "/" "/etc" "/etc/peerunlock" "/etc/peerunlock/identity" "etc//peerunlock/./identity/child"
+    "/elsewhere/../etc/peerunlock/identity" "/.initrd-secrets/etc/peerunlock" ];
 assert builtins.elem (builtins.toJSON "${pkgs.hello}/bin/peerunlockd") overrideArgs;
 assert builtins.elem (builtins.toJSON "${otherSystemd}/bin/.systemd-cryptsetup-wrapped") overrideArgs;
 assert builtins.elem (builtins.toJSON "127.0.0.1:4477") overrideArgs;
 assert bindValue "[::1]:4477" == "[::1]:4477";
 assert !(builtins.tryEval (bindValue "::1:4477")).success;
 assert cfg.package == pkgs.callPackage ../package.nix { name = "peerunlockd"; };
-assert withAppend.boot.initrd.systemd.services.initrd-nixos-copy-secrets.serviceConfig.ExecStartPost
-  == "/bin/rm -f -- /.initrd-secrets/etc/peerunlock/identity";
-assert !((initrd.services.initrd-nixos-copy-secrets.serviceConfig or {}) ? ExecStartPost);
+assert !(enabled.system.preSwitchChecks ? peerunlockIdentity);
 assert service.unitConfig.DefaultDependencies == false;
 assert builtins.elem "systemd-networkd.service" service.after && builtins.elem "systemd-resolved.service" service.after;
 assert service.wantedBy == [ "initrd.target" ] && service.requiredBy == [];
@@ -123,9 +140,12 @@ assert !builtins.any (u: lib.hasPrefix "systemd-cryptsetup@" u || u == "network-
 assert service.serviceConfig.Restart == "no" && service.serviceConfig.TimeoutStopSec == "4s";
 pkgs.runCommand "peerunlock-initrd-module" {
   nativeBuildInputs = [ pkgs.cpio pkgs.gzip pkgs.patchelf pkgs.python3 ];
+  APPEND_IDENTITY = ../modules/append-identity.py;
+  CHECK_INITRD_CONTENTS = ../modules/check-initrd-contents.py;
   passthru = { inherit enabledImage disabledImage; };
 } ''
   set -euo pipefail
+  python3 -B ${./provisioning.py}
   # Run the actual target package's generator on the module-produced crypttab.
   mkdir normal early late runtime
   export SYSTEMD_IN_INITRD=1 SYSTEMD_PROC_CMDLINE='rd.luks=1'

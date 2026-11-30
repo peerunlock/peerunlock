@@ -19,8 +19,7 @@ let
   daemon = "${cfg.package}/bin/peerunlockd";
   peers = lib.attrValues cfg.authorizedPeers;
 
-  # stage-1.nix interpolates the source into its installer shell script.
-  # Only accept literal, normalized names without shell/unit metacharacters.
+  # Evaluation and the store see only a literal, normalized filename.
   safePath = p: p != null && !builtins.hasContext p
     && builtins.match "(/[a-zA-Z0-9_.-]+)+" p != null
     && lib.all (c: c != "." && c != "..") (lib.splitString "/" p)
@@ -32,12 +31,33 @@ let
   identity = if runtimeValid then runtime else appendedPath;
   supportsAppend = config.boot.loader.supportsInitrdSecrets
     && config.boot.loader.systemd-boot.enable && config.system.boot.loader.id == "systemd-boot";
-  canAppend = append && runtime == null && supportsAppend && safePath cfg.identityFile;
+  canAppend = initrd.enable && append && runtime == null && supportsAppend && safePath cfg.identityFile;
   covers = path: dest:
     let parent = "/" + lib.concatStringsSep "/" (lib.filter (c: c != "") (lib.splitString "/" dest));
     in parent == "/" || path == parent || lib.hasPrefix "${parent}/" path;
-  appendSource = initrd.secrets.${appendedPath} or null;
+  # Account for relative names, repeated separators and dot components. A
+  # parent traversal has no unambiguous meaning in the presence of symlinks.
+  normalize = p: "/" + lib.concatStringsSep "/"
+    (lib.filter (c: c != "" && c != ".") (lib.splitString "/" (toString p)));
+  conflicts = dest:
+    let
+      name = normalize dest;
+      overlaps = path: covers path name || covers name path;
+    in builtins.elem ".." (lib.splitString "/" (toString dest))
+      || lib.any overlaps [ appendedPath ("/.initrd-secrets" + appendedPath) ];
+  # An administrator-selected directory which includes the seed would give
+  # the stock recursive copier a second, independent route to its bytes.
+  includesSource = dest: value:
+    let src = if value == null then dest else toString value;
+    in lib.hasPrefix "/" src && covers cfg.identityFile (normalize src);
+  otherSecrets = initrd.secrets != {};
+  baseImage = config.system.build.initialRamdisk;
   copyService = "initrd-nixos-copy-secrets.service";
+  stockAppender = "${config.system.build.initialRamdiskSecretAppender}/bin/append-initrd-secrets";
+  appender = pkgs.writeShellScript "peerunlock-append-initrd-identity" ''
+    exec ${pkgs.python3}/bin/python3 -I ${./append-identity.py} \
+      ${lib.escapeShellArg cfg.identityFile} ${lib.escapeShellArg (if otherSecrets then stockAppender else "")} "$@"
+  '';
 
   # Match the options that luksroot.nix will actually emit, including duplicates
   # introduced by combining crypttabExtraOpts with the typed SSD settings.
@@ -55,6 +75,36 @@ let
 
   check = assertion: message: { inherit assertion; message = "boot.initrd.services.peerunlock: ${message}"; };
 in {
+  # The stock Bootspec writer omits initrdSecrets when initrd.secrets is
+  # empty. Compose its result, including each child's independently built
+  # Bootspec, without introducing a dummy secret or replacing the stock copier.
+  options.boot.bootspec.writer = mkOption {
+    apply = writer: if !cfg.enable || !canAppend then writer else ''
+      ${writer}
+      spec="$out/${config.boot.bootspec.filename}"
+      ${pkgs.buildPackages.jq}/bin/jq -e --arg appender ${appender} \
+        --arg base "${baseImage}/${config.system.boot.loader.initrdFile}" \
+        --arg stock ${lib.escapeShellArg (if otherSecrets then stockAppender else "")} '
+        if (."org.nixos.bootspec.v1".initrd == $base)
+          and ((."org.nixos.bootspec.v1".initrdSecrets // "") == $stock)
+          and ((."org.nixos.extra-initrd.v1".paths // []) == [])
+        then ."org.nixos.bootspec.v1".initrdSecrets = $appender
+        else error("PeerUnlock: conflicting Bootspec initrd, appender or later archive") end
+      ' "$spec" > "$spec.peerunlock"
+      mv "$spec.peerunlock" "$spec"
+      # kernel.nix also exposes a toplevel appender link. Keep both entry
+      # points in agreement and refuse to displace a custom link or file.
+      link="$out/append-initrd-secrets"
+      ${lib.optionalString otherSecrets ''
+        if [[ $(readlink "$link") != ${lib.escapeShellArg stockAppender} ]]; then
+          echo "PeerUnlock: conflicting toplevel initrd appender" >&2
+          exit 1
+        fi
+        rm "$link"
+      ''}
+      ln -sT ${appender} "$link"
+    '';
+  };
   options.boot.initrd.services.peerunlock = {
     enable = lib.mkEnableOption "the PeerUnlock password agent for one initrd LUKS2 device";
     target = mkOption {
@@ -74,7 +124,9 @@ in {
       example = "/etc/peerunlock/identity";
       description = ''
         Quoted absolute filename on the installation host for a dedicated root-owned
-        0400 or 0600 server identity. Opts into the systemd-boot installer appending
+        singly linked 32-byte 0400 or 0600 server identity. All ancestors must
+        be root-owned real directories without group or other write access.
+        Opts into the systemd-boot installer appending
         plaintext to an ordinary initrd. Restrict access to the installed ESP
         and boot files, including mount-wide file and directory masks on VFAT.
         Use runtimeIdentityFile for signed images.
@@ -125,9 +177,15 @@ in {
       (check (append != (runtime != null)) "set exactly one of identityFile and runtimeIdentityFile.")
       (check (!append || (safePath cfg.identityFile && supportsAppend))
         "identityFile requires a quoted non-store filename and systemd-boot with append support. For UKIs or signed initrds use runtimeIdentityFile.")
-      (check (!canAppend || (builtins.isString appendSource
-        && safePath appendSource && appendSource == cfg.identityFile))
-        "keep the module-managed identity filename in boot.initrd.secrets.")
+      (check (!canAppend || !lib.any conflicts (lib.attrNames initrd.secrets))
+        "boot.initrd.secrets destinations must be unambiguous and disjoint from the PeerUnlock identity.")
+      (check (!canAppend || !lib.any lib.id (lib.mapAttrsToList includesSource initrd.secrets))
+        "keep the identity source outside directories and files independently copied by boot.initrd.secrets.")
+      (check (!canAppend || !lib.any (p: p.enable && p.target != null && conflicts p.target)
+        initrd.systemd.storePaths)
+        "initrd contents and storePaths targets must be disjoint from the PeerUnlock identity.")
+      (check (!canAppend || (config.boot.bootspec.extensions."org.nixos.extra-initrd.v1".paths or []) == [])
+        "identityFile cannot reserve its destination in a later bootloader-supplied initrd.")
       (check (runtime == null || (safePath runtime && lib.hasPrefix "/run/" runtime))
         "runtimeIdentityFile must name a literal, normalized initrd path below /run.")
       (check (runtime == null || !lib.any (covers runtime) (lib.attrNames initrd.secrets))
@@ -136,22 +194,33 @@ in {
         "the private identity must not come from boot.initrd.systemd.contents.")
     ];
 
-    # Never even define a fallback store input when assertions are bypassed by
-    # evaluating system.build.initialRamdisk directly.
-    boot.initrd.secrets = lib.mkIf canAppend { ${appendedPath} = cfg.identityFile; };
-    # The NixOS oneshot has finished copying this member to its final stage-1
-    # location. Keep that file for daemon restarts until switch-root.
-    boot.initrd.systemd.services.initrd-nixos-copy-secrets = lib.mkIf canAppend {
-      serviceConfig.ExecStartPost = "/bin/rm -f -- /.initrd-secrets${appendedPath}";
+    system.checks = lib.mkIf canAppend [
+      (pkgs.runCommand "check-peerunlock-initrd-contents" {} ''
+        ${pkgs.buildPackages.python3}/bin/python3 -I ${./check-initrd-contents.py} \
+          ${baseImage}/${config.system.boot.loader.initrdFile} \
+          ${lib.escapeShellArgs ([ (baseImage.compressorExecutableFunction pkgs.buildPackages) ] ++ initrd.prepend)}
+        touch "$out"
+      '')
+    ];
+    # Reject an invalid incoming source before ordinary switch/boot can prune
+    # entries or call older appenders. The actual appender always validates
+    # anew and writes only the bytes from its own validated read descriptor.
+    system.preSwitchChecks.peerunlockIdentity = lib.mkIf canAppend ''
+      case "$2" in boot|switch) ${appender} --check ;; esac
+    '';
+    boot.initrd.systemd.services.initrd-nixos-copy-secrets = lib.mkIf (canAppend && otherSecrets) {
+      # The stock stage-1 cp follows symlinks. Mask the actual seed in its
+      # mount namespace, including accesses through indirect aliases.
+      serviceConfig.InaccessiblePaths = [ "-${appendedPath}" ];
     };
     boot.initrd.systemd.storePaths = [ daemon requester ];
     boot.initrd.systemd.services.peerunlock = lib.mkIf (canAppend || runtimeValid) {
       description = "PeerUnlock initrd password agent";
       wantedBy = [ "initrd.target" ];
-      requires = [ sourceUnit ] ++ lib.optional append copyService;
+      requires = [ sourceUnit ] ++ lib.optional (append && otherSecrets) copyService;
       after = [ sourceUnit "systemd-networkd.service" ]
         ++ lib.optional initrd.services.resolved.enable "systemd-resolved.service"
-        ++ lib.optional append copyService;
+        ++ lib.optional (append && otherSecrets) copyService;
       before = [ "initrd-switch-root.target" "shutdown.target" ];
       conflicts = [ "initrd-switch-root.target" "shutdown.target" ];
       unitConfig = {

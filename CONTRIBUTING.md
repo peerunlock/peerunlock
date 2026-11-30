@@ -38,7 +38,7 @@ When updating the lab's Nixpkgs baseline, trace `nixos-install --system` through
 `nix-env`, `nixos-enter` and the target's `switch-to-configuration boot`. The
 chroot shell inherits PATH for `mount`, `umount` and `rmdir`. The systemd-boot
 builder uses target store paths for `findmnt`, `bootctl`, `nix-env` and the
-initrd secret appender. The appender supplies its own archive tools and compressor.
+initrd secret appender. The PeerUnlock appender uses the target's absolute Python interpreter and standard library. The lab environment check executes its help through the actual Bootspec path. The stock appender supplies its archive tools and compressor for unrelated secrets.
 
 Agents run these checks inside their available environment. Report the checks
 actually executed, their results, unavailable tools and outstanding validation.
@@ -127,7 +127,9 @@ partial run, name failed or skipped checks and mark missing observations unmeasu
 
 ### What the Linux checks cover
 
-The initrd-module check evaluates positive and negative configurations, runs the pinned cryptsetup generator on the generated crypttab and inspects a built initrd. It uses only public IDs and a runtime filename. The [integration review](review/04-initrd-integration.md) gives image and package measurement commands. The [installed-boot review](review/05-encrypted-boot.md) describes the separate EFI check, resource requirements, measurements and outstanding gates.
+Run `python3 -B nix/tests/provisioning.py` for the unprivileged single-file and archive regression tests. The Linux `initrd-module` check includes them. The `encrypted-boot` check exercises root-owned source validation, actual installation, publication failures and recovery across two retained generations. [SEC-001 qualification](review/08-sec-001-provisioning.md)
+
+The initrd-module check evaluates positive and negative configurations, runs the pinned cryptsetup generator on the generated crypttab and inspects a built initrd. The image fixtures use public IDs and filenames. The unprivileged helper tests generate disposable data during the check. The [integration review](review/04-initrd-integration.md) gives image and package measurement commands. The [installed-boot review](review/05-encrypted-boot.md) describes the separate EFI check, resource requirements, measurements and outstanding gates.
 
 The connectivity check supports x86_64-linux and aarch64-linux. It boots two
 QEMU guests on the test VLAN and runs the packaged executables as ordinary

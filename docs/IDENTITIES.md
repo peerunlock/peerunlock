@@ -44,6 +44,15 @@ changes. Use a private location outside the repository and Nix store. Secret
 buffers are cleared on drop on a best-effort basis; process memory and filesystem
 storage are not protected against a compromised host.
 
+For installation-time `identityFile`, the root installer checks every directory
+from `/` and reads through a descriptor pinned to the selected inode. Use a
+singly linked 32-byte regular file, root-owned, mode 0400 or 0600, with
+root-owned directory ancestry protected from group and other writes. Use the
+physical pathname with no symlink components. Keep trusted writers idle
+during installation. An accepted file still needs an independent public-ID
+check. Existing installations must account for older generation-specific
+appenders before rebuilding. [NixOS installation and migration](NIXOS.md#upgrading-from-the-historical-appender)
+
 Plaintext server identity files can be copied by physical attackers, allowing
 server impersonation. For initrd installation or externally provisioned credentials see the [NixOS guide](NIXOS.md). File loading does not establish hardware or boot integrity. Never put client
 private identities or disk secrets in an initrd, or plaintext private identities

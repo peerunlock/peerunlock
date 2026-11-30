@@ -40,6 +40,8 @@ with subtest("Offline enrollment and build before server key generation"):
                       f"echo {peers} > /tmp/enrollment/peers.json",
                       "nix --extra-experimental-features 'nix-command flakes' build --offline "
                       "--out-link /run/installed-system path:/tmp/enrollment",
+                      "nix --extra-experimental-features 'nix-command flakes' build --offline "
+                      "--out-link /run/prior-system path:/tmp/enrollment#prior",
                       timeout=install_limit)
     installer.succeed("test -s /run/installed-system/initrd && test ! -e /run/fixture-key",
                       "install -d -m 0700 /run/fixture-key", timeout=short)
@@ -52,16 +54,23 @@ with subtest("Offline enrollment and build before server key generation"):
     client.succeed(f"echo {addr} >/run/test-address", timeout=short)
 
 with subtest("Install onto the disposable encrypted disk with stock systemd-boot"):
+    installer.succeed(f"{provision_test} sources /run/installed-system", timeout=boot_limit)
     installer.succeed(f"{install_helper} prepare", timeout=boot_limit)
     installer.succeed("install -d -m 0700 /mnt/etc/peerunlock",
-                      "mv /run/fixture-key/identity /mnt/etc/peerunlock/identity",
+                      "mv /run/fixture-key/identity /mnt/etc/peerunlock/previous",
+                      f"{provision_test} setup",
                       timeout=short)
-    assert public(installer, "peerunlockd --identity-file /mnt/etc/peerunlock/identity id") == sid
-    installer.succeed("nixos-install --root /mnt --system $(readlink -f /run/installed-system) "
+    assert public(installer, "peerunlockd --identity-file /mnt/etc/peerunlock/previous id") == sid
+    installer.succeed("nixos-install --root /mnt --system $(readlink -f /run/prior-system) "
                       "--no-channel-copy --no-root-passwd </dev/null", timeout=install_limit)
-    installer.succeed(f"{install_helper} inspect /run/installed-system/initrd",
-                      "install -d -m 0700 /mnt/root",
+    installer.succeed(f"{install_helper} inspect /mnt /run/prior-system previous {archive_reader}", timeout=boot_limit)
+
+with subtest("Reject a new generation before exposure and retain the bootable prior generation"):
+    installer.succeed(f"{provision_test} reject $(readlink -f /run/installed-system) {boot_installer}",
+                      timeout=install_limit)
+    installer.succeed("install -d -m 0700 /mnt/root",
                       f"install -m 0644 {verifier_source} /mnt/root/qualification.py",
+                      f"install -m 0644 {archive_reader} /mnt/root/newc.py",
                       "umount -R /mnt", "cryptsetup close cryptswap", "cryptsetup close cryptroot",
                       "udevadm settle && test ! -e /dev/mapper/cryptroot && test ! -e /dev/mapper/cryptswap",
                       timeout=boot_limit)
@@ -171,6 +180,8 @@ for scenario in ("clean", "repeat", "renew"):
         start = time.monotonic()
         client.succeed("touch /run/boot-continue", timeout=short)
         reached = milestone()
+        if scenario == "repeat":
+            server.succeed("test /run/current-system -ef /nix/var/nix/profiles/system", timeout=short)
         client.wait_until_succeeds("test -s /run/boot-result", timeout=boot_limit)
         exit_code, seconds, message = client.succeed("cat /run/boot-result", timeout=short).strip().split(" ", 2)
         results.append(int(exit_code))
@@ -180,6 +191,8 @@ for scenario in ("clean", "repeat", "renew"):
         baseline.append(verify(attempts, 4 if scenario == "renew" else 1))
         print(server.succeed("journalctl -b -o short-monotonic --no-pager -u peerunlock.service "
                              "-u initrd-switch-root.service", timeout=short))
+        if scenario == "clean":
+            server.succeed("python3 /root/qualification.py recover /root/newc.py", timeout=boot_limit)
         next_boot("link-loss" if scenario == "renew" else "none")
 assert 0 in results[:2], "neither complete single-entry boot delivered a verified result"
 

@@ -105,7 +105,7 @@ aborts startup. Other supported Unix clients set the resource limits only.
 The initrd service also sets LimitCORE=0. Abrupt process death can
 still bypass application cleanup.
 
-A server seed appended outside the store remains extractable from a plaintext initrd. Older boot entries can expose a previous seed or authorize revoked clients. Signed boot workflows need an external stage-1 credential source compatible with their trust policy. [Initrd provisioning and revocation](NIXOS.md)
+Installation-time provisioning trusts the installation root, kernel, mounts and administrator. The appender validates one pinned regular file before writing identity bytes to boot media. The administrator must keep trusted writers from modifying the source concurrently and verify the public ID out of band. Retained historical appenders require migration before any bootloader update. A server seed appended outside the store remains extractable from a plaintext initrd. Older boot entries can expose a previous seed or authorize revoked clients. Signed boot workflows need an external stage-1 credential source compatible with their trust policy. [Initrd provisioning and revocation](NIXOS.md)
 
 ## Local systemd handoff
 

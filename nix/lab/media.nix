@@ -15,6 +15,7 @@ let
     installerNix = installer.config.nix.package.out;
     targetNix = installed.config.nix.package.out;
     targetFindmnt = "${installed.pkgs.util-linuxMinimal}/bin/findmnt";
+    targetPython = "${installed.pkgs.python3}/bin/python3";
     targetSystem = target;
     targetClosure = installer.pkgs.closureInfo { rootPaths = [ target ]; };
     bootInstaller = installed.config.system.build.installBootLoader;
