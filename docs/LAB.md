@@ -1,0 +1,140 @@
+# Encrypted-boot maintainer lab
+
+The optional `lab` app installs a disposable NixOS guest for manual PeerUnlock qualification. The host needs native x86_64 Linux, flakes, user access to KVM, an accurate clock, outbound internet, and a local filesystem supporting flock and Unix sockets. Use an interactive terminal, or SSH with a tty (`ssh -t`). The laptop running the client must be able to change networks independently of the host.
+
+Defaults are two vCPUs, 4096 MiB RAM and one sparse 24 GiB qcow2 disk. Allow additional host RAM and disk space for Nix builds, the installer ISO and closures. The disk can grow to its configured capacity. Peak build space and install time are unmeasured. Only one VM runs at a time per lab. QEMU, OVMF, Python, Nix and the serial client come from the app's selected Nixpkgs. No host network setup, libvirt, port forwarding, VPN or host NixOS rebuild is required.
+
+**Use a new disposable passphrase and lab-only identities.** Anyone who can read the unsigned ESP can extract the server identity and impersonate the guest. Anyone with access to the host account or serial socket controls the VM. User-mode NAT allows outbound access to the host and reachable LAN services. Keep sensitive data off this guest.
+
+## Create and enroll
+
+1. On the **client laptop**, build the CLI from the checkout under test. These Fish commands keep the lab identity and pins separate. Repeat on another laptop for an additional independently authorized identity.
+
+   ```fish
+   mkdir -p -m 700 "$HOME/.local/state/peerunlock-client-lab"
+   set -g client_lab "$HOME/.local/state/peerunlock-client-lab"
+   nix build .#peerunlock --out-link "$client_lab/package"
+   function pu
+       "$client_lab/package/bin/peerunlock" --identity-file "$client_lab/identity" --enrollment-dir "$client_lab/pins" $argv
+   end
+   pu init
+   pu id
+   ```
+
+   For an existing disposable key use `pu id`. Compare the printed **public** ID over a trusted channel with the value used on the host. Keep the private file on its originating laptop. Re-establish the variable and function when opening another Fish session.
+
+2. On the **KVM host**, from the Git flake checkout, build the lab and both production packages. The primary locked development gate is still `nix flake check`.
+
+   ```fish
+   nix flake check
+   nix build --no-link -L .#lab .#peerunlockd .#peerunlock
+   nix run .#lab -- --help
+   nix run .#lab -- create --authorized-peer VERIFIED_CLIENT_HEX
+   ```
+
+   Replace placeholders with public IDs. Repeat `--authorized-peer SECOND_HEX` on the same creation command for another client. Add `--cpus 4 --memory-mib 6144 --disk-gib 32` to change resources. To exercise the relay gate throughout the same home and cellular sequence, add **`--relay-only` at creation**. Alternatively, keep the ordinary lab and create a second lab with the restricted configuration.
+
+   ```fish
+   nix run .#lab -- --state "$HOME/.local/state/peerunlock/relay-lab" create --relay-only --authorized-peer VERIFIED_CLIENT_HEX
+   ```
+
+   Supply the same `--state ABSOLUTE_DIRECTORY` **before the subcommand** for every operation on that lab. The default is `$XDG_STATE_HOME/peerunlock/lab`, falling back to `~/.local/state/peerunlock/lab`. Use a new directory outside all Git checkouts. A pre-existing directory, even empty, blocks creation.
+
+3. Keep the creation session attached while the ISO builds and boots. At the installer's **New disposable LUKS passphrase** prompt, enter the passphrase and confirm at the second hidden prompt. Use 1–255 UTF-8 bytes. The installer feeds cryptsetup through stdin, then releases its in-memory copy. Remember the passphrase for manual use. The app saves no passphrase for later boots.
+
+   The offline ISO contains the prebuilt system and the packaged daemon. It has no NIC or host filesystem share. The guest installer checks the serial-numbered virtio disk, size, blank signatures, holders and mounts before partitioning. It creates a 512 MiB ESP, ext4 on LUKS2 root and a separate 1 GiB LUKS2 swap partition sharing the passphrase. It generates the identity directly on encrypted root in `/etc/peerunlock/identity`. Stock `nixos-install --system` installs systemd-boot and appends the identity to the boot copy of the initrd. The ESP uses root-only VFAT masks. Only the public ID crosses the installer's completion port after unmount and cryptsetup close. Creation prints the ID and pairing command.
+
+4. **Verify the pin and local recovery** on the trusted host before sending any remote passphrase. Cold-boot and attach promptly to see the stock root password prompt.
+
+   ```fish
+   nix run .#lab -- start
+   nix run .#lab -- console
+   ```
+
+   Enter the passphrase at the cryptroot prompt. If a late attach yields a blank console, press Enter with no passphrase to redisplay a login or password prompt. Wait for the actual password prompt before typing a secret. Root opens first. The generated swap unit starts after root and reads systemd's normal password cache. Stage 2 automatically logs root in on the local console. There is no SSH service. At the guest prompt run the following commands.
+
+   ```sh
+   peerunlockd --identity-file /etc/peerunlock/identity id
+   cat /encrypted-root-marker
+   systemctl poweroff
+   ```
+
+   Both IDs must match the installation output. Communicate the independently checked ID to the laptop. On the laptop run `pu pair lab VERIFIED_SERVER_HEX` and `pu list`. A separately installed relay lab has its own identity and needs its own verified alias, for example `relay-lab`. Keep the existing pin on repeated boots.
+
+## Operate the installed disk
+
+| Host command after `nix run .#lab --` | Behavior |
+| --- | --- |
+| `start` | Start a detached KVM process. OVMF loads the installed systemd-boot entry from disk. The installer and host store are absent. |
+| `console` | Attach to the private serial socket. Ctrl-] detaches. Reconnect over a new SSH terminal. Use one attachment at a time. Serial output has no saved transcript. |
+| `status` | Show the directory, lab UUID, incomplete/ready state, QEMU state and installed public ID when ready. |
+| `status --network` | On a running guest, also show the current QEMU user-mode NAT flow table without payloads. |
+| `stop` | Send an ACPI power-button request and wait up to 30 seconds. From a stage-2 console, `systemctl poweroff` also works. |
+| `stop --force` | Cut virtual power through QMP if the guest is still locked or unresponsive. Unsynced writes can be lost. |
+| `destroy --confirm LAB_UUID` | Remove the stopped lab. Read the UUID and directory from `status` before confirming. |
+
+The launcher uses a new session with no terminal for installed boots. On hosts configured to kill all user processes on the last logout, run it from an existing persistent user session. A new `start` always cold-boots the same installed disk, firmware and variables. It performs no guest build. A new installation or changed allowlist requires an explicit new lab.
+
+The private state directory holds `disk.qcow2`, `code.fd`, `vars.fd`, the guest module and relay rules, `lab.json`, and an install receipt renamed to `server-id` only after successful installer exit. The manifest records both Git revisions and immutable input store paths, public allowlist, volume UUIDs, resources, mode and file identities. From the directory printed by `status`, run `cat lab.json guest.nix relay.nft` to collect the exact revisions and configuration. A dirty Git revision identifies the parent commit. Retain its source snapshot or a patch outside the state directory to reproduce local edits after store GC. An input override on the initial `nix run` selects the baseline for both the installer and exported daemon package. For example use `nix run --no-write-lock-file --override-input nixpkgs github:NixOS/nixpkgs/FULL_SHA .#lab -- create --authorized-peer VERIFIED_CLIENT_HEX`.
+
+Operations lock the directory. QEMU inherits the locked disk descriptor and opens that file as a standalone qcow2 image with backing disabled. The serial and QMP sockets are local. Management checks the QMP peer UID and VM UUID. Creation failure leaves an incomplete lab for explicit disposal. A concurrent foreground install reports a busy operation. Destruction checks the directory, manifest, file identities, types, links, private modes and complete filename inventory before unlinking fixed names. Leave evidence files **outside** the lab directory. A moved, copied, damaged or mixed directory requires manual inspection. A stray socket after an emulator crash blocks start and destruction. Check its owner and confirm it has no listener with `ss -xlpn` before removing that specific stale socket. For disposal, run `nix run .#lab -- destroy --confirm LAB_UUID` on the host and `pu unpair lab` on the laptop. Destruction unlinks the VM files. Copies, snapshots and backups retain extractable identities.
+
+## Manual network qualification
+
+1. Keep the host on the home network. Start the installed guest. Record UTC time on the host immediately before `start` and on the laptop when authenticated pending first appears. Account for clock skew and polling delay. On the console observe the root cryptsetup prompt and leave it unanswered. Run these commands from the laptop on home Wi-Fi.
+
+   ```fish
+   date -u -Ins
+   pu status lab
+   date -u -Ins
+   time pu unlock lab
+   set unlock_exit $status
+   echo $unlock_exit
+   ```
+
+   Require authenticated **awaiting unlock** before submission. Enter the passphrase once at the hidden client prompt. Retain the diagnostic, actual exit, path reported by status, number of entries and elapsed time. The timed command includes human entry. For entry-to-result latency, time the interval from pressing Enter at the hidden prompt to the result separately. Do not record terminal input.
+
+2. Independently verify the boot from the stage-2 serial console using the commands below. Power off, confirm `lab status` reports stopped, then start the **same** disk. Leave the root prompt unanswered again. Disconnect the laptop from home Wi-Fi/Ethernet, disable VPNs and connect through cellular tethering. Verify the laptop route with `ip route get 1.1.1.1`. Keep console access via the host's normal administration channel or a local operator. Repeat the status, unlock and guest verification commands over cellular. Use only the enrolled alias, with ordinary production discovery and relays.
+
+3. For the relay run use the `--relay-only` installation and its verified alias. The locked Iroh 1.5.0 N0 preset publishes/resolves via HTTPS and DNS and selects n0's production relays. Native direct paths carry QUIC over UDP on IPv4 or IPv6. The native relay client tunnels packets over a TLS WebSocket/TCP connection. UDP QUIC address discovery at the relay can be blocked while relay data still uses TCP. [N0 preset](https://github.com/n0-computer/iroh/blob/v1.5.0/iroh/src/endpoint/presets.rs) · [Endpoint transports](https://github.com/n0-computer/iroh/blob/v1.5.0/iroh/src/endpoint.rs) · [Relay client](https://github.com/n0-computer/iroh/blob/v1.5.0/iroh-relay/src/client.rs) · [Relay and address discovery](https://docs.rs/iroh-relay/1.5.0/iroh_relay/)
+
+   The restricted initrd applies its nftables `inet` input and output chains before PeerUnlock can start. Filter failure prevents remote service startup and preserves console unlock. On non-loopback interfaces both families drop peer UDP. Only IPv4 DHCP to the configured SLIRP gateway/broadcast and DNS to its resolver, plus their replies, are exempt. TCP remains available. The guest uses DHCPv4, the NAT-provided route and DNS, loaded virtio Ethernet driver and host-backed UTC RTC. The restriction persists through root handoff and applies to every cold boot of that lab. The normal lab has no relay filter. Neither mode sets `directBind`, forwards ports or changes host networking.
+
+   Save `lab status --network` from the host while locked and while the laptop waits at the unlock prompt. If practical sample around submission too. Save the same boot's filter journal, installed rules and counters at the console. Check that the journal shows the rules **before** daemon startup, and verify the only UDP exceptions against the actual gateway/resolver. Require a real interactive submission, independent encrypted-root and swap verification, and no console entry on that boot. Record the client result separately. Status and submission open separate authenticated connections. NAT flow snapshots can miss short connections. A status path label, NAT alone or a drop counter alone cannot establish the submission path. The inference comes from the enforced dual-stack policy across the exchange and successful delivery using the locked transport. If the rules, ordering or delivery cannot be established, record relay submission as unverified.
+
+4. At the guest console after **each** boot, collect the following non-secret evidence. Compare both LUKS UUIDs with the manifest, the root mount's major/minor with the cryptroot mapper, and the marker with the enrolled server ID. Require active mapped swap, multi-user boot, and one retired local request on a single-entry remote boot (`peerunlockd.attempt` is 8 header bytes plus 56 per retirement). A local-only recovery boot has zero remote retirements.
+
+   ```sh
+   cat /proc/sys/kernel/random/boot_id
+   nixos-version
+   readlink -f /run/current-system
+   systemctl show -p Version
+   bootctl --no-pager status
+   lsblk -o NAME,TYPE,MAJ:MIN,FSTYPE,UUID,MOUNTPOINTS
+   findmnt -no SOURCE,MAJ:MIN,FSTYPE /
+   findmnt -no SOURCE,FSTYPE,OPTIONS /boot
+   cryptsetup status cryptroot
+   cryptsetup status cryptswap
+   cat /encrypted-root-marker /proc/swaps
+   systemctl is-active multi-user.target
+   stat -c %s /run/peerunlockd.attempt
+   systemctl is-active peerunlock.service
+   pgrep -ax peerunlockd
+   ss -Huanp
+   ss -Htanp
+   journalctl -b -o short-monotonic -u peerunlock -u systemd-cryptsetup@cryptroot -u systemd-cryptsetup@cryptswap
+   systemctl show -p ActiveEnterTimestampMonotonic multi-user.target
+   ```
+
+   The last PeerUnlock service check should be inactive/unknown, `pgrep` should find no daemon, and socket ownership should show no PeerUnlock listener or relay connection. Compare the root attach journal timestamp with the multi-user timestamp (microseconds since boot). Record the stage-1 daemon stop interval when present. For relay boots also collect the filter evidence.
+
+   ```sh
+   journalctl -b -o short-monotonic -u lab-relay-filter -u peerunlock
+   nft list table inet lab_relay
+   ```
+
+   For network failures, retain the locked guest's NAT flow table and UTC host clock, then unlock at the local console. Inspect `journalctl -b -o short-monotonic -u systemd-networkd -u systemd-resolved -u peerunlock` through switch-root for carrier, DHCP lease, gateway, DNS and endpoint errors. Compare the lease with QEMU's default gateway `10.0.2.2` and resolver `10.0.2.3`. Stage-2 `ip route`, `date -u` and `resolvectl status` help diagnose the uplink. Record missing stage-1 observations as unmeasured. Keep diagnostics to metadata and regular service journals. No remote initrd shell, key logging or packet payload capture is needed.
+
+5. Record each run in the [installed-boot review](../review/05-encrypted-boot.md) with the two source revisions, guest configuration, boot ID, client build, network pair, timestamps, interactions, path evidence and guest observations. **Exit 0** means the client observed the configured target unlocked, with cause unknown. **Exit 5** means the outcome is unknown to the client. Preserve the exact diagnostic even if the independent console proves boot succeeded. Never resend automatically. Inspect the guest before making a fresh decision. The release procedure calls for at least one verified-target exit 0.
+
+Repeat a cold boot with the same pin and exercise a console-only unlock. Confirm that local recovery reaches the same root, swap and normal system without any client submission. The isolated encrypted-boot flake check qualifies the automated fixture. The home, cellular and relay-backed submissions on actual installed boots remain human-owned Milestone 4.1 gates. [Existing acceptance procedure](NIXOS.md#separate-production-network-acceptance)

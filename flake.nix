@@ -31,11 +31,18 @@
             runtimeInputs = with pkgs; [ coreutils curl gitMinimal jq nix ];
             text = builtins.readFile ./nix/tools/qualify.sh;
           };
+        } // pkgs.lib.optionalAttrs (system == "x86_64-linux") {
+          lab = import ./nix/lab/package.nix { inherit pkgs self nixpkgs; };
         });
       apps = nixpkgs.lib.genAttrs linuxSystems (system: {
         qualify = {
           type = "app";
           program = "${self.packages.${system}.qualify}/bin/qualify";
+        };
+      } // nixpkgs.lib.optionalAttrs (system == "x86_64-linux") {
+        lab = {
+          type = "app";
+          program = "${self.packages.${system}.lab}/bin/lab";
         };
       });
       checks = forAll (system:
@@ -91,14 +98,33 @@
           });
         } // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
           peerunlockd = packages.peerunlockd;
-          qualify = pkgs.runCommand "peerunlock-qualification-tests" {
-            nativeBuildInputs = with pkgs; [ bash coreutils gitMinimal jq python3 ];
-            QUALIFY_SCRIPT = ./nix/tools/qualify.sh;
-          } ''
-            ${packages.qualify}/bin/qualify --help
-            python3 ${./nix/tests/qualify.py}
-            touch "$out"
-          '';
+          qualify =
+            # Evaluate the real enrolled media in both modes; building or
+            # booting an installer remains an explicit maintainer operation.
+            assert system != "x86_64-linux" || pkgs.lib.all (relayOnly:
+              builtins.isString (import ./nix/lab/media.nix {
+                inherit nixpkgs;
+                peerunlock = self;
+                settings = {
+                  inherit relayOnly;
+                  peers.client = pkgs.lib.concatStrings (pkgs.lib.replicate 64 "1");
+                  rootUuid = "655cf0ae-6e83-4bfc-9c03-99e6b5757342";
+                  swapUuid = "cf87a58b-2959-412f-8a27-593f7a1ecafc";
+                  diskGiB = 24;
+                };
+              }).drvPath
+            ) [ false true ];
+            pkgs.runCommand "peerunlock-qualification-tests" {
+              nativeBuildInputs = with pkgs; [ bash coreutils gitMinimal jq python3 ];
+              QUALIFY_SCRIPT = ./nix/tools/qualify.sh;
+              LAB_SOURCE = ./nix/lab;
+            } ''
+              ${packages.qualify}/bin/qualify --help
+              python3 ${./nix/tests/qualify.py}
+              ${pkgs.lib.optionalString (system == "x86_64-linux") "${packages.lab}/bin/lab --help"}
+              python3 ${./nix/tests/lab.py}
+              touch "$out"
+            '';
           initrd-module = import ./nix/tests/initrd-module.nix {
             inherit pkgs nixpkgs;
             module = self.nixosModules.default;

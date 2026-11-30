@@ -132,6 +132,10 @@ To revoke one client, remove its label and rebuild the boot entries. Other verif
 
 Use a disposable EFI VM or dedicated lab machine with independent console access, its own encrypted root and swap and newly enrolled test identities. Keep a working local boot generation. This procedure depends on public services and is a separate release gate.
 
+On a native x86_64 Linux KVM host, the [reusable maintainer lab](LAB.md) builds
+and installs this guest and provides the home, cellular, relay and local-console
+commands for collecting the acceptance record.
+
 1. Confirm local recovery on the lab machine. Configure stage-1 NIC drivers, networkd, DHCP or static routing and resolved. Omit `directBind` and every client `--direct-addr` option. Inspect the initrd configuration for the intended uplink, default route and DNS resolver. Verify the RTC or other early time source is suitable for TLS after a cold power-on.
 2. Put the client on a different internet connection, for example a cellular uplink. Use ordinary outbound internet access on both sides, with no VPN, dedicated gateway or PeerUnlock port-forwarding rule. Independently compare the server public ID on the protected source with the enrolled client pin.
 3. Cold-boot the locked machine through its installed bootloader. From the independent client run `peerunlock status <alias>`. Record the authenticated pending state and reported path. If discovery or relay setup fails, use console recovery and inspect the initrd networkd, resolved and PeerUnlock journals for interface readiness, DHCP, DNS and endpoint binding. Verify the configured discovery and relay names resolve and that outbound HTTPS/TLS to the selected relay works from the early-boot network. Record the observed clock and failure before changing the configuration. Stage-2 connectivity alone cannot qualify these prerequisites.

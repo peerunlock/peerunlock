@@ -27,6 +27,11 @@ For qualification script changes, run `bash -n nix/tools/qualify.sh`,
 `python3 nix/tests/qualify.py`. The Python tests mock Nix, channel responses
 and host capability probes in a disposable Git checkout.
 
+For lab changes, run `python3 -B nix/tests/lab.py`. These offline tests exercise
+the lifecycle with temporary files, mocked builds and a local QMP stand-in.
+The Linux `qualify` check includes them. On x86_64 Linux it also evaluates the
+ordinary and relay-restricted installer derivations and runs the packaged lab's help.
+
 Agents run these checks inside their available environment. Report the checks
 actually executed, their results, unavailable tools and outstanding validation.
 Do not claim network, initrd or encrypted-device coverage without exercising it
@@ -139,6 +144,10 @@ See the [implementation and qualification record](review/03-local-unlocking.md).
 For real-world qualification use the [two-machine procedure](README.md#ping-between-two-machines)
 and record the build, network conditions, successful exchange and observed path
 in the [milestone review](review/01-authenticated-connectivity.md).
+
+Use the [encrypted maintainer lab](docs/LAB.md) for the separate human-operated
+home, cellular and relay-backed encrypted-boot release procedure. Run it on the
+maintainer's KVM host and retain the client result and independent console evidence.
 
 Nix access is intentionally unavailable in the agent jail. Do not bypass that
 restriction; report the exact commands the maintainer still needs to run,

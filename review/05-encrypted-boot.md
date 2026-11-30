@@ -118,3 +118,10 @@ nix run .#qualify -- log encrypted-boot 78cc855faf4382e44b781c23bf9f456b924ef0e2
 The source pin is nixpkgs `78cc855faf4382e44b781c23bf9f456b924ef0e2`. Retain the guest versions, builder architecture and total execution time from the complete passing run. For each cold boot retain the measured startup-to-authenticated-pending time, PTY-entry-to-result duration and diagnostic, entry count, retirement count, root-ready-to-multi-user interval and stop-job duration when journal timestamps are available. Driver release or console entry to observed multi-user includes driver scheduling overhead. Root-ready and target activation use the same guest monotonic clock. Each local recovery must stay within ten seconds of the slowest healthy post-decryption baseline on that builder. Inspect the boot transaction and journal if this fixture guard trips. It is not a hardware-independent performance limit.
 
 **The remaining encrypted-boot release test uses production discovery on independent networks, including a verified relay-backed boot.** The passing flake check used an isolated direct address. Secure Boot, signed UKIs, Limine, TPM and attestation remain outside this qualification. [Manual acceptance procedure](../docs/NIXOS.md#separate-production-network-acceptance)
+
+The maintainer reported that the locked x86_64 Linux `nix flake check` passed
+after the lab test fixture was corrected for sandbox directory permissions.
+The gate evaluated both lab installer configurations and passed the offline
+lifecycle tests. Manual EFI boots of the reusable lab, home and cellular
+unlocks, and evidence of a relay-backed secret submission remain pending.
+[Maintainer lab procedure](../docs/LAB.md)
