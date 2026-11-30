@@ -60,7 +60,7 @@ be needed. No stored disk-unlocking credentials are required.
 - [x] Qualify both package builds and the two-VM connectivity test through
       the maintainer's Linux flake check.
 - [ ] Demonstrate direct connectivity across networks and force a relay path
-      in a controlled fixture. The maintainer observed LAN Ping/Pong and a
+      for Ping/Pong in a controlled fixture. The maintainer observed LAN Ping/Pong and a
       cellular relay path on Milestone 1.2. See the [qualification record](review/01-authenticated-connectivity.md).
 
 ### 2. Unlock protocol and local integration
@@ -91,12 +91,24 @@ be needed. No stored disk-unlocking credentials are required.
 
 ### 4. First experimental release
 
-- [ ] Demonstrate the complete workflow across two networks, including a
-      relay-backed connection.
-- [ ] Review the protocol and threat model against the implementation.
+- [x] **Milestone 4.1.** Qualify production discovery and relay-backed encrypted
+      boot across networks. The maintainer completed home and cellular remote
+      unlocks and independent console recovery on both installed lab guests.
+      [Production-network qualification](review/06-production-network.md)
+- [ ] Complete the project-wide adversarial security review, including the
+      protocol and threat model against the implementation. Functional
+      implementation is frozen pending this review.
+- [ ] Resolve release-blocking findings and verify their fixes.
+- [ ] Qualify the published NixOS 26.11 release and requalify the locked
+      development baseline at release time. [Baseline procedure](CONTRIBUTING.md#qualify-a-nixpkgs-baseline)
 - [ ] Document setup, pairing, key rotation, revocation, failure modes and
       local recovery.
 - [ ] Publish reproducible build instructions and the experimental limitations.
+- [ ] Complete the final release readiness assessment and prepare experimental v0.1.0.
+
+The maintainer also plans to deploy and qualify PeerUnlock on the intended
+physical server for deployment confidence. This is separate from the formal
+release gates above.
 
 ## Platform scope
 

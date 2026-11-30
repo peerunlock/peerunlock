@@ -1,6 +1,6 @@
 # Milestone 3.2 encrypted boot qualification
 
-The original Milestone 3.2 `nix flake check` passed on x86_64 Linux. Base revision `982aea15861e00910400d862783af6095731befe`. The installed EFI check covered seven boots on the same disposable disk. Four used remote submission. Three used the local console with an invalid initrd identity, an invalid backend history or a disconnected network. Each recovery took one console entry and zero remote entries, reached `multi-user.target` with verified root and active swap, and passed the post-decryption timing assertion. The runtime VM also passed observation timeout, cryptsetup service failure and connection loss after handoff. The agent ran the unprivileged development checks. Production discovery and relay-backed encrypted boot across independent networks remain a release gate.
+The original Milestone 3.2 `nix flake check` passed on x86_64 Linux. Base revision `982aea15861e00910400d862783af6095731befe`. The installed EFI check covered seven boots on the same disposable disk. Four used remote submission. Three used the local console with an invalid initrd identity, an invalid backend history or a disconnected network. Each recovery took one console entry and zero remote entries, reached `multi-user.target` with verified root and active swap, and passed the post-decryption timing assertion. The runtime VM also passed observation timeout, cryptsetup service failure and connection loss after handoff. The agent ran the unprivileged development checks. At the close of Milestone 3.2, production discovery and relay-backed encrypted boot across independent networks still required manual qualification. [Subsequent Milestone 4.1 results](06-production-network.md)
 
 **The maintainer reported that `nix flake check` also passed with the eight-boot fixture.** In the added recovery case, the daemon reported the missing stage-1 identity and remote status failed. One console entry brought the guest to `multi-user.target` with verified root and active swap. The persistent identity still matched the original pin. The installed boots use the installation-time append path. The external runtime credential path has module configuration and initrd image coverage only.
 
@@ -117,11 +117,11 @@ nix run .#qualify -- log encrypted-boot 78cc855faf4382e44b781c23bf9f456b924ef0e2
 
 The source pin is nixpkgs `78cc855faf4382e44b781c23bf9f456b924ef0e2`. Retain the guest versions, builder architecture and total execution time from the complete passing run. For each cold boot retain the measured startup-to-authenticated-pending time, PTY-entry-to-result duration and diagnostic, entry count, retirement count, root-ready-to-multi-user interval and stop-job duration when journal timestamps are available. Driver release or console entry to observed multi-user includes driver scheduling overhead. Root-ready and target activation use the same guest monotonic clock. Each local recovery must stay within ten seconds of the slowest healthy post-decryption baseline on that builder. Inspect the boot transaction and journal if this fixture guard trips. It is not a hardware-independent performance limit.
 
-**The remaining encrypted-boot release test uses production discovery on independent networks, including a verified relay-backed boot.** The passing flake check used an isolated direct address. Secure Boot, signed UKIs, Limine, TPM and attestation remain outside this qualification. [Manual acceptance procedure](../docs/NIXOS.md#separate-production-network-acceptance)
+**Milestone 3.2 left production discovery on independent networks and a verified relay-backed boot to the subsequent manual lab.** The passing flake check used an isolated direct address. Secure Boot, signed UKIs, Limine, TPM and attestation remain outside this qualification. [Manual acceptance procedure](../docs/NIXOS.md#separate-production-network-acceptance)
 
 The maintainer reported that the locked x86_64 Linux `nix flake check` passed
 after the lab test fixture was corrected for sandbox directory permissions.
 The gate evaluated both lab installer configurations and passed the offline
-lifecycle tests. Manual EFI boots of the reusable lab, home and cellular
-unlocks, and evidence of a relay-backed secret submission remain pending.
-[Maintainer lab procedure](../docs/LAB.md)
+lifecycle tests. The maintainer subsequently completed the manual EFI boots, home and
+cellular unlocks and relay-backed submission qualification in
+[Milestone 4.1](06-production-network.md).

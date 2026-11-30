@@ -1,6 +1,6 @@
 # NixOS systemd initrd integration
 
-PeerUnlock adds one optional password agent to an existing LUKS2 configuration. The tested x86_64 Linux guest used NixOS `27.05pre-git (Axolotl)`, systemd 262.2 and stock systemd-boot 262.2 from nixpkgs `78cc855faf4382e44b781c23bf9f456b924ef0e2`. This revision always uses systemd in stage 1 and has removed `boot.initrd.systemd.enable`. Qualification applies to that revision and bootloader. The maintainer uses the same suite for the 26.11 pre-release branch and published stable channel. [Baseline results](../review/05-encrypted-boot.md#nixpkgs-baselines)
+PeerUnlock adds one optional password agent to an existing LUKS2 configuration. The isolated x86_64 Linux EFI fixture used NixOS `27.05pre-git (Axolotl)`, systemd 262.2 and stock systemd-boot 262.2 from nixpkgs `78cc855faf4382e44b781c23bf9f456b924ef0e2`. This revision always uses systemd in stage 1 and has removed `boot.initrd.systemd.enable`. Qualification applies to that revision and bootloader. The published NixOS 26.11 release still requires separate qualification. [Baseline results](../review/05-encrypted-boot.md#nixpkgs-baselines)
 
 The maintainer qualified runtime secondary volumes, the module/image check and installed EFI boots. The two single-entry remote boots and the boot after incorrect-passphrase renewal returned exit 0. On the link-loss boot the driver disconnected the NIC when the local request was retired. The client exited 5 with an unknown outcome. The guest independently verified root mounted and swap active. The maintainer reported that local recovery reached `multi-user.target` with one console entry when the initrd identity was absent or malformed, when the backend failed, and when the network was disconnected. [Installed-boot qualification record](../review/05-encrypted-boot.md)
 
@@ -130,7 +130,7 @@ To revoke one client, remove its label and rebuild the boot entries. Other verif
 
 ## Separate production-network acceptance
 
-Use a disposable EFI VM or dedicated lab machine with independent console access, its own encrypted root and swap and newly enrolled test identities. Keep a working local boot generation. This procedure depends on public services and is a separate release gate.
+Use a disposable EFI VM or dedicated lab machine with independent console access, its own encrypted root and swap and newly enrolled test identities. Keep a working local boot generation. The maintainer completed this gate with two installed stock systemd-boot guests using installation-time identity append. Production discovery, relay-backed submission and console recovery worked across the lab runs. The observations do not qualify Limine, UKIs, signed boot configurations, TPM provisioning or other credential paths. [Manual production-network record](../review/06-production-network.md)
 
 On a native x86_64 Linux KVM host, the [reusable maintainer lab](LAB.md) builds
 and installs this guest and provides the home, cellular, relay and local-console

@@ -30,6 +30,8 @@ and its limitations are described in the threat model. Externally managed
 identity credentials are part of the MVP; TPM-specific provisioning and remote
 attestation are not protocol requirements for the MVP.
 
+Relay-backed operation is expected in production. The manual lab qualified production discovery and encrypted boot with external peer UDP blocked. The status path describes the sampled connection. During `unlock` the client closes its status connection before prompting and authenticates a fresh connection for submission. The two paths can differ. Direct production NAT traversal remains unverified. [Production-network qualification](../review/06-production-network.md)
+
 ## Implemented frames
 
 One authenticated connection carries one request and its matching response on
