@@ -106,8 +106,17 @@ def gate(action, seconds=180):
 
 def interact(action, identity="client"):
     child = prompt("installed" if action in ("boot", "held-stale") else None, identity)
-    if action == "renew":
-        answer(prompt(), "incorrect", b"A new password request is pending.", 7)
+    if action in ("renew", "measure-renew"):
+        attempt = prompt()
+        if action == "measure-renew":
+            enter(attempt, "incorrect")
+            address = Path("/run/test-address").read_text().strip()
+            overlap = run("peerunlock", "--identity-file", "/run/spare.key", "--enrollment-dir", "/run/test-pins",
+                          "status", "installed", "--direct-addr", address)
+            print(f"Concurrent status: {overlap.decode().strip()}, unlock CLI still running: {attempt.isalive()}")
+            finish(attempt, b"A new password request is pending.", 7)
+        else:
+            answer(attempt, "incorrect", b"A new password request is pending.", 7)
         answer(child, "vault", b"Stale unlock request.", 4)
     elif action == "cancel":
         child.sendcontrol("c")

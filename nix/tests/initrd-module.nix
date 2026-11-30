@@ -66,6 +66,11 @@ let
   otherSystemd = pkgs.systemd.overrideAttrs { pname = "peerunlock-fixture-systemd"; };
   override = system (valid // { package = pkgs.hello; directBind = "127.0.0.1:4477"; }) {
     boot.initrd.systemd.package = otherSystemd;
+    boot.initrd.systemd.services.peerunlock = {
+      unitConfig.StartLimitBurst = 3;
+      serviceConfig.Restart = lib.mkForce "on-abnormal";
+      serviceConfig.MemoryMax = "infinity";
+    };
   };
   overrideArgs = lib.splitString " " override.boot.initrd.systemd.services.peerunlock.serviceConfig.ExecStart;
   bindValue = directBind: (system (valid // { inherit directBind; }) {}).boot.initrd.services.peerunlock.directBind;
@@ -126,6 +131,9 @@ assert lib.all (dest: rejected (system appended { boot.initrd.secrets.${dest} = 
 assert builtins.elem (builtins.toJSON "${pkgs.hello}/bin/peerunlockd") overrideArgs;
 assert builtins.elem (builtins.toJSON "${otherSystemd}/bin/.systemd-cryptsetup-wrapped") overrideArgs;
 assert builtins.elem (builtins.toJSON "127.0.0.1:4477") overrideArgs;
+assert override.boot.initrd.systemd.services.peerunlock.serviceConfig.Restart == "on-abnormal";
+assert override.boot.initrd.systemd.services.peerunlock.serviceConfig.MemoryMax == "infinity";
+assert override.boot.initrd.systemd.services.peerunlock.unitConfig.StartLimitBurst == 3;
 assert bindValue "[::1]:4477" == "[::1]:4477";
 assert !(builtins.tryEval (bindValue "::1:4477")).success;
 assert cfg.package == pkgs.callPackage ../package.nix { name = "peerunlockd"; };

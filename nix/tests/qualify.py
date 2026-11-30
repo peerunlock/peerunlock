@@ -35,6 +35,14 @@ assert Path.cwd() == Path(os.environ["CHECKOUT"]), Path.cwd()
 queue = Path(os.environ["REPLIES"])
 replies = json.loads(queue.read_text())
 expected, stdout, status = replies.pop(0)
+if expected[-1:] == ["MEASUREMENT_OUTPUT"]:
+    scratch = Path(os.environ["XDG_RUNTIME_DIR"])
+    evidence = Path(args[-1])
+    assert scratch == Path(os.environ["TMPDIR"]) and scratch != evidence
+    assert scratch.is_dir() and evidence.is_dir()
+    assert (scratch.stat().st_mode & 0o077) == (evidence.stat().st_mode & 0o077) == 0
+    (evidence / "mock-scratch").write_text(str(scratch))
+    expected[-1] = str(evidence)
 assert args == expected, (args, expected)
 queue.write_text(json.dumps(replies))
 print(stdout, end="")
@@ -143,6 +151,22 @@ class QualifyTest(unittest.TestCase):
             ], status=status)
             self.assertIn("guest log", output)
             self.assertNotIn("Passed:", output)
+
+    def test_measure_uses_fresh_driver_and_private_scratch(self):
+        self.env["TMPDIR"] = str(self.root.parent)
+        results = []
+        for status in (0, 9):
+            output = self.invoke(["measure", "locked-unstable"], [
+                (NIX_CONFIG, json.dumps(CONFIG), 0), (KVM, "character special file", 0),
+                (["nix", "run", *OVERRIDE, "--builders", "", "-L", ".#initrd-measurements", "--",
+                  "-o", "MEASUREMENT_OUTPUT"], "", status),
+            ], status=status)
+            folder = Path(next(s.split(": ", 1)[1] for s in output.splitlines()
+                               if s.startswith("Measurement evidence: ")))
+            self.assertIn(self.head, (folder / "checkout").read_text())
+            self.assertFalse(Path((folder / "mock-scratch").read_text()).exists())
+            results.append(folder)
+        self.assertNotEqual(*results)
 
     def test_bad_resolutions(self):
         for url in (URL.replace("26.11.123", "26.11beta123"), URL.replace("releases.", "channels."),

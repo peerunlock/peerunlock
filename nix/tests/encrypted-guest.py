@@ -177,6 +177,9 @@ def verify(sid, attempts, fault):
         assert run("cryptsetup", "luksUUID", raw).decode().strip() == uuid
         header = json.loads(run("cryptsetup", "luksDump", "--dump-json-metadata", raw))
         assert len(header["keyslots"]) == 1 and not header["tokens"]
+        kdf = next(iter(header["keyslots"].values()))["kdf"]
+        assert kdf["type"] == "argon2id"
+        print(name, "Argon2id keyslot parameters", {k: kdf[k] for k in ("memory", "time", "cpus")})
         mapping = Path("/dev/mapper", name)
         dm = Path("/sys/class/block", mapping.resolve(strict=True).name)
         assert (dm / "dm/uuid").read_text().strip() == f"CRYPT-LUKS2-{uuid.replace('-', '')}-{name}"
@@ -238,14 +241,55 @@ def verify(sid, attempts, fault):
     assert subprocess.run(["pgrep", "-x", "peerunlockd"]).returncode == 1
 
 
+def failed_start():
+    data = run("journalctl", "-b", "-o", "json", "--output-fields=MESSAGE_ID,UNIT_RESULT,EXIT_CODE,EXIT_STATUS",
+               "UNIT=peerunlock.service")
+    rows = [json.loads(line) for line in data.splitlines()]
+    assert any(r.get("EXIT_CODE") == "exited" and r.get("EXIT_STATUS") == "1" for r in rows)
+    assert sum(r.get("MESSAGE_ID") == "7d4958e842da4a758f6c1cdc7b36dcc5" for r in rows) == 1
+    assert all(r.get("MESSAGE_ID") != "5eb03494b6584870a536b337290809b3" for r in rows)
+
+
+def pressure_result(folder=Path("/run/fixture-pressure")):
+    recovered = (folder / "recovered").read_text().strip()
+    restarted, count, held = recovered.split()
+    assert count == "1" and 0 < int(held) <= 33554432
+    attempts = []
+    for number in ("1", "2"):
+        fields = {name: (folder / number / name).read_text().strip() for name in
+                  ("start", "termination", "before", "after", "events", "peak", "result")}
+        start, group, limit, swap, oom_group = fields["start"].split()
+        assert group.endswith("/fixture-pressure.service") and (limit, swap, oom_group) == ("33554432", "0", "1")
+        before, after = (dict(line.split() for line in fields[key].splitlines()) for key in ("before", "after"))
+        for event in ("max", "oom", "oom_kill", "oom_group_kill"):
+            assert int(after[event]) > int(before[event]), f"missing local {event} increment"
+        stopped, code, status = fields["termination"].split()
+        assert (fields["result"], code, status) == ("oom-kill", "killed", "KILL")
+        assert float(start) <= float(stopped)
+        attempts.append(fields)
+    first_stop = float(attempts[0]["termination"].split()[0])
+    second_start = float(attempts[1]["start"].split()[0])
+    root_open = float((folder.parent / "fixture-root-open").read_text())
+    delay = round(float(restarted) - first_stop, 2)  # /proc/uptime has centisecond resolution.
+    assert delay >= 5 and float(restarted) <= second_start <= root_open
+    print(json.dumps(dict(attempts=attempts, recovered=recovered, stop_hook_to_restart_s=delay,
+                          root_completed_uptime_s=root_open)))
+
+
 def select_fault(name):
-    recovery = ("invalid-identity", "absent-identity", "invalid-history", "offline")
-    assert name in (*recovery, "link-loss", "none")
+    recovery = ("invalid-identity", "absent-identity", "invalid-history", "offline", "console", "console-repeat", "console-control",
+                "restart-limit", "restart-stop", "restart-switch")
+    assert name in (*recovery, "link-loss", "restart-observe", "restart-shutdown", "none")
     path = entry(Path("/boot"))
     lines = path.read_text().splitlines()
     index, = [i for i, line in enumerate(lines) if line.startswith("options ")]
-    args = [a for a in lines[index].split() if not a.startswith("rd.systemd.wants=fixture-")]
-    if name not in ("none", "offline"):
+    args = [a for a in lines[index].split() if not a.startswith("rd.systemd.wants=fixture-")
+            and a != "rd.systemd.mask=fixture-resources.service"]
+    if name.startswith("restart-"):
+        args.append(f"rd.systemd.wants=fixture-restart@{name.removeprefix('restart-')}.service")
+    elif name == "console-control":
+        args.append("rd.systemd.mask=fixture-resources.service")
+    elif name not in ("none", "offline", "console", "console-repeat"):
         args.append(f"rd.systemd.wants=fixture-{name}.service")
     if name in recovery:
         args.append("rd.systemd.wants=fixture-console-ready.service")
@@ -256,4 +300,5 @@ def select_fault(name):
 if __name__ == "__main__":
     # Tracebacks need no data buffers, only identify the failing assertion.
     {"prepare": prepare, "inspect": inspect, "verify": verify, "recover": recover,
-     "select-fault": select_fault}[sys.argv[1]](*sys.argv[2:])
+     "select-fault": select_fault, "failed-start": failed_start,
+     "pressure-result": pressure_result}[sys.argv[1]](*sys.argv[2:])

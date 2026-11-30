@@ -52,6 +52,17 @@ boot policies are complementary protections.
 PeerUnlock must not represent successful peer authentication as proof of
 hardware authenticity, boot integrity or physical location.
 
+## Resource availability
+
+Iroh 1.5.0 retains address translations influenced by reachable peers. Preserving
+memory for the local password agent and cryptsetup under a service-local ceiling
+remains a release gate. CPU, bandwidth and shared kernel pressure can still deny
+remote access. Separately, an accepted oversized HTTPS discovery response from
+a provider, its redirect destination or a provider fault can consume client
+memory. The maintainer accepts this client availability risk for experimental
+v0.1.0 to retain discovery redundancy. Reassess on dependency or lookup-role
+changes. [Containment and discovery dispositions](../review/10-sec-002-containment.md)
+
 ## Non-goals
 
 Protection against compromised running hosts, sophisticated physical attacks, denial of service, stolen client credentials or malicious firmware is not guaranteed. No custom cryptography or general-purpose remote management.

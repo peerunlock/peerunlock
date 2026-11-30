@@ -8,7 +8,8 @@ let
   nft = "${pkgs.nftables}/bin/nft";
   rules = "${./relay.nft}";
 in {
-  imports = [ (modulesPath + "/profiles/qemu-guest.nix") ];
+  imports = [ (modulesPath + "/profiles/qemu-guest.nix") ]
+    ++ lib.optional (settings.measureResources or false) ../tests/resource-observer.nix;
   system.stateVersion = "26.05";
   networking.hostName = "peerunlock-lab";
   documentation.enable = false;
@@ -70,5 +71,8 @@ in {
   services.getty.autologinUser = "root";
   services.openssh.enable = false;
   environment.systemPackages = [ daemon pkgs.cryptsetup pkgs.iproute2 ]
-    ++ lib.optional settings.relayOnly pkgs.nftables;
+    ++ lib.optional settings.relayOnly pkgs.nftables
+    ++ lib.optional (settings.measureResources or false) (pkgs.writeShellScriptBin "lab-resource-summary" ''
+      exec ${pkgs.python3}/bin/python3 -I ${../tests/resource-summary.py} /run/peerunlock-resources.tsv --live
+    '');
 }

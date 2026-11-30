@@ -26,6 +26,11 @@
           peerunlock = mkPackage "peerunlock";
         } // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
           peerunlockd = mkPackage "peerunlockd";
+          initrd-measurements = (import ./nix/tests/encrypted-boot.nix {
+            inherit pkgs nixpkgs self;
+            packages = self.packages.${system};
+            measure = true;
+          }).driver;
           qualify = pkgs.writeShellApplication {
             name = "qualify";
             runtimeInputs = with pkgs; [ coreutils curl gitMinimal jq nix ];
@@ -105,6 +110,7 @@
                 peerunlock = self;
                 settings = {
                   inherit relayOnly;
+                  measureResources = relayOnly;
                   peers.client = pkgs.lib.concatStrings (pkgs.lib.replicate 64 "1");
                   rootUuid = "655cf0ae-6e83-4bfc-9c03-99e6b5757342";
                   swapUuid = "cf87a58b-2959-412f-8a27-593f7a1ecafc";
@@ -118,9 +124,15 @@
               nativeBuildInputs = with pkgs; [ bash coreutils gitMinimal jq python3 ];
               QUALIFY_SCRIPT = ./nix/tools/qualify.sh;
               LAB_SOURCE = ./nix/lab;
+              OBSERVER = ./nix/tests/resource-observer.sh;
+              PUBLISHER_QUEUE = ./nix/tests/publisher-queue.sh;
+              FIXTURE_SS = "${pkgs.iproute2}/bin/ss";
+              SUMMARY = ./nix/tests/resource-summary.py;
+              ENCRYPTED_GUEST = ./nix/tests/encrypted-guest.py;
             } ''
               ${packages.qualify}/bin/qualify --help
               python3 ${./nix/tests/qualify.py}
+              python3 ${./nix/tests/resource-evidence.py}
               ${pkgs.lib.optionalString (system == "x86_64-linux") ''
                 test -e ${(media false).installerEnvironment}
                 ${packages.lab}/bin/lab --help

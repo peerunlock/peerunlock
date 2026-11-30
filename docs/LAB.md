@@ -144,3 +144,37 @@ Operations lock the directory. QEMU inherits the locked disk descriptor and open
 5. Record each run in the [production-network review](../review/06-production-network.md) with the two source revisions, guest configuration, boot ID, client build, network pair, timestamps, interactions, path evidence and guest observations. **Exit 0** means the client observed the configured target unlocked, with cause unknown. **Exit 5** means the outcome is unknown to the client. Preserve the exact diagnostic even if the independent console proves boot succeeded. Never resend automatically. Inspect the guest before making a fresh decision. The release procedure calls for at least one verified-target exit 0.
 
 Repeat a cold boot with the same pin and exercise a console-only unlock. Confirm that local recovery reaches the same root, swap and normal system without any client submission. The isolated encrypted-boot flake check qualifies the automated fixture. The maintainer completed home and cellular boots on both installations and qualified relay-backed submission on the relay-only installation. [Milestone 4.1 results](../review/06-production-network.md)
+
+## Initrd resource measurements
+
+For Stage A, create two **fresh measurement labs** with the verified public ID from the setup procedure. Use a separate absolute state directory for each one. Only these lab images include the sibling cgroup sampler. The ordinary production service configuration applies in both. From the KVM host, in Bash:
+
+```sh
+ordinary="$HOME/.local/state/peerunlock/measure-ordinary"
+relay="$HOME/.local/state/peerunlock/measure-relay"
+nix run .#lab -- --state "$ordinary" create --measure-resources --authorized-peer "$client_id"
+nix run .#lab -- --state "$relay" create --measure-resources --relay-only --authorized-peer "$client_id"
+nix run .#lab -- --state "$relay" start
+nix run .#lab -- --state "$relay" status --network
+```
+
+Use the established pin and console verification procedure for **each new identity** before remote submission. During a relay-only boot collect the initial NAT flow metadata and an authenticated relay-backed status. With root still locked and no submission outstanding, interrupt only this guest's virtual NIC once. The command lowers the named QEMU link for five seconds and restores it. Allow normal discovery and relay reconnection. Take another flow snapshot and repeat status before a single interactive unlock. Record times at the guest/host and client. Compare the serving relay flow before and after and record the filter journal, link events, effective rules and counters. If a fresh relay connection cannot be distinguished from a resumed path, leave reconnection unverified. An unrestricted status path describes only that exchange.
+
+```sh
+nix run .#lab -- --state "$relay" interrupt-link
+nix run .#lab -- --state "$relay" status --network
+```
+
+Run the home and cellular status/submission matrix and independent console boots from the manual procedure, including cold repeats for variability. Use the unrestricted lab without the filter for its rows. After **each** boot verify root, swap, retirement, multi-user state and daemon termination using the commands above. At the stage-2 guest console run:
+
+```sh
+lab-resource-summary
+nixos-version
+uname -r
+for part in 2 3; do
+  cryptsetup luksDump "/dev/disk/by-id/virtio-peerunlock-lab-part$part" |
+    awk '/^[[:space:]]*(PBKDF|Time cost|Memory|Threads|Iterations):/ {print}'
+done
+```
+
+Keep the summary and, where needed, the numeric samples in `/run/peerunlock-resources.tsv` before powering off. Use a private evidence location outside the lab state directory. The summary includes manager resource peaks when retained. Correlate guest uptime with root/swap unit jobs, authenticated status times and the link interruption. Keep sampled peaks and missing intervals visible. Record the lab RAM, CPUs, image revisions, actual KDF parameters and memory available during console unlock separately from the 2 GiB direct reference. [Stage A report and decision gate](../review/10-sec-002-containment.md)

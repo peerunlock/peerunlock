@@ -41,6 +41,7 @@ def arguments(argv):
     create = commands.add_parser("create", help="install a new guest in the foreground")
     create.add_argument("--authorized-peer", required=True, action="append", metavar="HEX_ID")
     create.add_argument("--relay-only", action="store_true", help="block direct peer UDP in this guest's initrd")
+    create.add_argument("--measure-resources", action="store_true", help="sample initrd cgroups into /run on this lab")
     for flag, default, low, high in [("cpus", 2, 1, 64), ("memory-mib", 4096, 4096, 65536),
                                      ("disk-gib", 24, 16, 128)]:
         create.add_argument("--" + flag, type=int, default=default, help=f"{low}–{high}, default {default}")
@@ -49,6 +50,7 @@ def arguments(argv):
         commands.add_parser(name, help=help_text)
     commands.add_parser("status", help="show installation and QEMU state").add_argument(
         "--network", action="store_true", help="show QEMU's current NAT flow metadata")
+    commands.add_parser("interrupt-link", help="briefly disconnect one measurement guest's virtual NIC")
     commands.add_parser("stop", help="request ACPI shutdown").add_argument(
         "--force", action="store_true", help="cut guest power via the private QEMU monitor")
     commands.add_parser("destroy", help="remove the stopped lab").add_argument(
@@ -172,7 +174,9 @@ def qemu(info, fd, iso=None):
                        "-device", "virtio-serial-pci",
                        "-chardev", "file,id=result,path=install-id",
                        "-device", "virtserialport,chardev=result,name=org.peerunlock.install-id"]
-    return args + ["-boot", "order=c", "-nic", "user,model=virtio-net-pci",
+    nic = (["-netdev", "user,id=labnet", "-device", "virtio-net-pci,id=lab-nic,netdev=labnet"]
+           if cfg.get("measureResources") else ["-nic", "user,model=virtio-net-pci"])
+    return args + ["-boot", "order=c", *nic,
                    "-serial", "unix:serial.sock,server=on,wait=off"]
 
 
@@ -184,7 +188,8 @@ def require_kvm():
 def create(args, resources):
     settings = {"peers": {f"client-{i}": peer for i, peer in enumerate(args.authorized_peer, 1)},
                 "rootUuid": str(uuid.uuid4()), "swapUuid": str(uuid.uuid4()), "relayOnly": args.relay_only,
-                "cpus": args.cpus, "memoryMiB": args.memory_mib, "diskGiB": args.disk_gib}
+                "cpus": args.cpus, "memoryMiB": args.memory_mib, "diskGiB": args.disk_gib,
+                "measureResources": args.measure_resources}
     files = (*FILES, QEMU_LOG)
     for file in files:
         file.touch(mode=0o600, exist_ok=False)
@@ -347,6 +352,15 @@ def operate(args, info, disk):
     if idle:
         raise LabError("guest is stopped")
     with monitor(info) as mon:
+        if args.command == "interrupt-link":
+            if not info["settings"].get("measureResources"):
+                raise LabError("interrupt-link requires a measurement lab")
+            mon.execute("set_link", name="lab-nic", up=False)
+            try:
+                time.sleep(5)
+            finally:
+                mon.execute("set_link", name="lab-nic", up=True)
+            return
         if args.command == "console":
             # Start while the directory is locked, wait outside the lock.
             return subprocess.Popen(["socat", "STDIO,rawer,escape=0x1d", "UNIX-CONNECT:serial.sock"])

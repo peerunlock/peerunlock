@@ -8,6 +8,7 @@ Usage (from the PeerUnlock checkout):
   qualify run BASELINE|REV [--confirm-release]
   qualify check NAME BASELINE|REV [--confirm-release]
   qualify log NAME REV
+  qualify measure BASELINE|REV [--confirm-release]
   qualify --help
 
 Baselines: locked-unstable, release-26.11, stable-26.11, current-unstable.
@@ -18,6 +19,8 @@ Checks: peerunlock, peerunlockd, qualify, formatting, clippy, workspace-tests,
         initrd-module, connectivity, unlock, unlock-cache, encrypted-boot.
 run builds both packages and runs the complete native Linux flake check.
 log prints an existing build log for the selected check and exact revision.
+measure runs fresh installed boots and prints a private evidence directory.
+Use a disk-backed TMPDIR with space for the disposable VM disks.
 HELP
 }
 
@@ -40,7 +43,7 @@ case "$mode" in
     [[ $# == 1 ]] || bad_args "unexpected arguments after $mode"
     usage
     exit 0 ;;
-  run) shift ;;
+  run|measure) shift ;;
   check|log)
     shift
     check=${1:-}
@@ -49,7 +52,7 @@ case "$mode" in
       *) bad_args "expected a named check, got '$check'" ;;
     esac
     shift ;;
-  *) bad_args "expected run, check or log, got '$mode'" ;;
+  *) bad_args "expected run, check, log or measure, got '$mode'" ;;
 esac
 
 selection=${1:-}
@@ -140,14 +143,25 @@ configured_system=$(jq -er '.system.value' <<< "$config")
 eval_system=$(jq -r '."eval-system".value // ""' <<< "$config")
 [[ -z $eval_system || $eval_system == "$system" ]] || fail "Nix eval-system $eval_system must match native $system"
 case "$mode/$check" in
-  run/|check/connectivity|check/unlock|check/unlock-cache|check/encrypted-boot)
+  run/|measure/|check/connectivity|check/unlock|check/unlock-cache|check/encrypted-boot)
     [[ $(stat -Lc %F /dev/kvm) == 'character special file' ]] ||
       fail "provide /dev/kvm and grant the Nix build user access"
     jq -e '."system-features".value | (index("kvm") != null and index("nixos-test") != null)' \
       <<< "$config" >/dev/null || fail "enable the kvm and nixos-test Nix system features" ;;
 esac
 build=(nix build "${input[@]}" --builders '' --no-link -L)
-if [[ $mode == check ]]; then
+if [[ $mode == measure ]]; then
+  # The driver normally reuses fixed vm-state-* names in XDG_RUNTIME_DIR.
+  # Each run owns its scratch disks and a separate metadata-only output.
+  scratch=$(mktemp -d "${TMPDIR:-/tmp}/pu-vm.XXXXXXXX")
+  trap 'rm -rf -- "$scratch"' EXIT
+  evidence=$(mktemp -d "${TMPDIR:-/tmp}/peerunlock-evidence.XXXXXXXX")
+  printf 'Measurement evidence: %s\n' "$evidence"
+  printf 'PeerUnlock %s\nNixpkgs %s\nBuilder %s\n' "$head" "$rev" "$system" > "$evidence/checkout"
+  if [[ -n $state ]]; then echo dirty; else echo clean; fi >> "$evidence/checkout"
+  XDG_RUNTIME_DIR="$scratch" TMPDIR="$scratch" step 'fresh initrd measurements' \
+    nix run "${input[@]}" --builders '' -L .#initrd-measurements -- -o "$evidence"
+elif [[ $mode == check ]]; then
   step "check $check" "${build[@]}" ".#checks.$system.$check"
 else
   step 'package peerunlock' "${build[@]}" .#peerunlock

@@ -314,6 +314,7 @@ fn retirement_survives_disconnect_timeout_and_restart() {
     let mut t = f.tracker();
     assert_eq!(t.refresh(f.scan(), &f.proc).unwrap(), Status::NotAwaiting);
     assert_eq!(f.accept(&mut t, id, SAMPLE), Err(UnlockResult::Busy));
+    empty(&peer);
     fs::remove_file(f.ask.join("ask.1")).unwrap();
     let second = f.make(2);
     let new_id = f.pending(&mut t);

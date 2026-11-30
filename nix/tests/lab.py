@@ -36,6 +36,7 @@ HEADER = b"QFI\xfb\0\0\0\3" + bytes(72)
 FAKE_VM = """
 import atexit, json, os, socket, sys
 with socket.socket(socket.AF_UNIX) as sock:
+    link_up = True
     sock.bind("control.sock")
     atexit.register(os.unlink, "control.sock")
     sock.listen()
@@ -46,11 +47,16 @@ with socket.socket(socket.AF_UNIX) as sock:
             for line in stream:
                 request = json.loads(line)
                 cmd = request["execute"]
+                if cmd == "set_link":
+                    assert request["arguments"] == {"name": "lab-nic", "up": not link_up}
+                    link_up = not link_up
+                if cmd in ("quit", "system_powerdown"):
+                    assert link_up
                 if cmd == "quit":
                     sys.exit(0)
                 if cmd == "human-monitor-command":
                     assert request["arguments"] == {"command-line": "info usernet"}
-                values = {"qmp_capabilities": {}, "query-uuid": {"UUID": sys.argv[1]},
+                values = {"qmp_capabilities": {}, "query-uuid": {"UUID": sys.argv[1]}, "set_link": {},
                           "query-status": {"status": "running"}, "system_powerdown": {},
                           "human-monitor-command": "SLIRP connections"}
                 stream.write(json.dumps({"return": values[cmd]}).encode() + b"\\n")
@@ -167,12 +173,13 @@ class LabTests(unittest.TestCase):
         self.assertFalse(self.state.exists())
 
     def test_creation_selection_and_efi_command(self):
-        self.assertIn("peerunlock pair lab " + SERVER, self.invoke(*self.create_args, "--relay-only"))
+        self.assertIn("peerunlock pair lab " + SERVER, self.invoke(*self.create_args, "--relay-only", "--measure-resources"))
         info = json.loads((self.state / lab.META).read_text())
         self.assertEqual(info["inputs"], self.resources)
         self.assertEqual(info["settings"], self.built)
         self.assertEqual(list(self.built["peers"].values()), [PUBLIC, "ef" * 32])
         self.assertTrue(self.built["relayOnly"])
+        self.assertTrue(self.built["measureResources"])
         log = self.state / lab.QEMU_LOG
         self.assertEqual(log.read_text(), "installer emulator diagnostic\n")
         self.assertEqual(stat.S_IMODE(log.stat().st_mode), 0o600)
@@ -183,7 +190,10 @@ class LabTests(unittest.TestCase):
         boot = lab.qemu(info, 9)
         for arg in ("-cdrom", "-kernel", "-initrd", "-virtfs", "-fsdev", "-pidfile"):
             self.assertNotIn(arg, boot)
-        self.assertEqual(boot[boot.index("-nic") + 1], "user,model=virtio-net-pci")
+        self.assertIn("virtio-net-pci,id=lab-nic,netdev=labnet", boot)
+        info["settings"]["measureResources"] = False
+        ordinary = lab.qemu(info, 9)
+        self.assertEqual(ordinary[ordinary.index("-nic") + 1], "user,model=virtio-net-pci")
         self.assertIn("if=pflash,unit=1,format=raw,file=vars.fd", boot)
         self.assertIn("driver=file,node-name=image,read-only=off,filename=/dev/fdset/1", boot)
         self.assertIn(info["uuid"], boot)
@@ -321,7 +331,7 @@ class LabTests(unittest.TestCase):
         self.invoke("destroy", "--confirm", info["uuid"])
 
     def test_detached_process_ownership_and_shutdown(self):
-        self.invoke(*self.create_args)
+        self.invoke(*self.create_args, "--measure-resources")
         uid = self.invoke("status").split()[0]
         popen = subprocess.Popen
 
@@ -337,6 +347,10 @@ class LabTests(unittest.TestCase):
                 self.invoke("start")
                 self.assertIn("ready  running", self.invoke("status"))
                 self.assertIn("SLIRP connections", self.invoke("status", "--network"))
+                with patch.object(lab.time, "sleep"):
+                    self.invoke("interrupt-link")
+                with patch.object(lab.time, "sleep", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+                    self.invoke("interrupt-link")
                 with self.assertRaisesRegex(lab.LabError, "already in use"):
                     self.invoke("start")
                 with self.assertRaises(lab.LabError):

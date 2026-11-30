@@ -1,10 +1,10 @@
-{ pkgs, packages, nixpkgs, self }:
+{ pkgs, packages, nixpkgs, self, measure ? false }:
 
 let
   inherit (pkgs) lib;
   system = pkgs.stdenv.hostPlatform.system;
   args = {
-    inherit system;
+    inherit system measure;
     module = self.nixosModules.default;
     nixpkgs = nixpkgs.outPath;
     daemon = packages.peerunlockd;
@@ -16,9 +16,13 @@ let
     peers.placeholder = lib.concatStrings (lib.replicate 64 "0");
   })).config;
   template = templateFor "/etc/peerunlock/identity";
-  prior = (templateFor "/etc/peerunlock/previous").system.build.toplevel;
-  units = template.boot.initrd.systemd.contents."/etc/systemd/system".source;
   build = template.system.build;
+  warm = cfg: [
+    cfg.system.build.toplevel cfg.system.build.toplevel.inputDerivation
+    cfg.boot.initrd.systemd.contents."/etc/systemd/system".source.inputDerivation
+    # The compressed image discards references to its input files.
+    (pkgs.writeText "initrd-inputs" cfg.system.build.initialRamdisk.contentsJSON)
+  ];
   # The enrollment flake contains only its configuration and two public IDs.
   # Both inputs point at already available sources, including nixpkgs for the
   # PeerUnlock flake itself. No registry or external substituter is needed.
@@ -28,8 +32,9 @@ let
       inputs.peerunlock.url = "path:${self.outPath}";
       inputs.peerunlock.inputs.nixpkgs.follows = "nixpkgs";
       outputs = { self, nixpkgs, peerunlock }:
-        let installed = identityFile: (import ./installed.nix {
+        let installed = identityFile: (import (peerunlock.outPath + "/nix/tests/encrypted-system.nix") {
           inherit identityFile;
+          measure = ${lib.boolToString measure};
           nixpkgs = nixpkgs.outPath;
           module = peerunlock.nixosModules.default;
           daemon = peerunlock.packages.${system}.peerunlockd;
@@ -45,7 +50,8 @@ let
   disk = { diskImage = "./installed.qcow2"; diskSize = 8192; useDefaultFilesystems = false; };
   python = pkgs.python3.withPackages (p: [ p.pexpect ]);
 in pkgs.testers.runNixOSTest {
-  name = "peerunlock-encrypted-boot";
+  name = if measure then "peerunlock-initrd-measurements" else "peerunlock-encrypted-boot";
+  qemu.forceAccel = true;
   defaults.virtualisation.restrictNetwork = true;
   nodes.client = {
     virtualisation.memorySize = 768;
@@ -64,11 +70,8 @@ in pkgs.testers.runNixOSTest {
       fileSystems."/" = { device = "/dev/vdb"; fsType = "ext4"; autoFormat = true; };
       additionalPaths = [
         self.outPath nixpkgs.outPath enrollmentFlake
-        build.toplevel build.toplevel.inputDerivation prior prior.inputDerivation units.inputDerivation
-        # The compressed image discards references to its input files.
-        (pkgs.writeText "initrd-inputs" build.initialRamdisk.contentsJSON)
         pkgs.makeInitrdNGTool pkgs.cpio pkgs.gzip pkgs.stdenvNoCC
-      ];
+      ] ++ warm template ++ lib.optionals (!measure) (warm (templateFor "/etc/peerunlock/previous"));
     };
     environment.systemPackages = [
       pkgs.nixos-install pkgs.nixos-enter packages.peerunlockd pkgs.parted
@@ -84,6 +87,11 @@ in pkgs.testers.runNixOSTest {
       "-chardev file,id=events,path=peerunlock-events"
       "-device virtio-serial-pci,id=fixturebus"
       "-device virtserialport,bus=fixturebus.0,chardev=events,name=org.peerunlock.events"
+    ] ++ lib.optionals (!measure) [
+      "-chardev socket,id=gate,path=fixture-gate,server=on,wait=off"
+      "-device virtserialport,bus=fixturebus.0,chardev=gate,name=org.peerunlock.gate"
+      "-chardev file,id=starts,path=fixture-starts"
+      "-device virtserialport,bus=fixturebus.0,chardev=starts,name=org.peerunlock.starts"
     ];
     useBootLoader = true;
     useEFIBoot = true;
@@ -100,7 +108,12 @@ in pkgs.testers.runNixOSTest {
     assert nodes.server.networking.primaryIPAddress == "192.168.1.3";
     ''
       enrollment_flake = "${enrollmentFlake}"
-      installed_config = "${./encrypted-system.nix}"
+      measure = ${if measure then "True" else "False"}
+      revision = "${self.rev or (self.dirtyRev or "unknown")}"
+      peerunlock_source = "${self.outPath}"
+      nixpkgs_revision = "${nixpkgs.rev or "unknown"}"
+      cargo_lock_sha256 = "${builtins.hashFile "sha256" ../../Cargo.lock}"
+      resource_summary = "${./resource-summary.py}"
       install_helper = "${pkgs.python3}/bin/python ${./encrypted-guest.py}"
       provision_test = "${pkgs.python3}/bin/python ${./installed-provisioning.py}"
       archive_reader = "${../modules/check-initrd-contents.py}"
@@ -108,5 +121,8 @@ in pkgs.testers.runNixOSTest {
       client_helper = "${python}/bin/python ${./unlock-fixture.py}"
       verifier_source = "${./encrypted-guest.py}"
       ${builtins.readFile ./encrypted-boot.py}
+      ${lib.optionalString (!measure) (builtins.readFile ./restart-boot.py)}
+      power_off(client)
+      print(f"Installed machine test elapsed {time.monotonic() - started:.3f}s")
     '';
 }

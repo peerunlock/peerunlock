@@ -165,3 +165,7 @@ including relevant package builds or VM tests. Update `Cargo.lock` when changing
 dependencies and change `flake.lock` only intentionally.
 
 Leave commits, pushes and releases to the maintainer unless explicitly authorized.
+
+### Collect initrd resource evidence
+
+On a native Linux KVM host run `nix run .#qualify -- measure locked-unstable` with a short, disk-backed `TMPDIR` and KVM access for the invoking user. The app builds the measurement driver, executes fresh installed boots and prints a unique evidence directory. The deterministic cgroup OOM, abnormal restart, start-rate limiting, console recovery and pending-restart cutoff checks share the installation in `nix run .#qualify -- check encrypted-boot locked-unstable`. They run in the root `nix flake check`. Run `python3 -B nix/tests/resource-evidence.py` for the offline cgroup-reader and enforcement-evidence checks. [Exact commands, evidence fields and budget gate](review/10-sec-002-containment.md)

@@ -1,6 +1,6 @@
 # Evaluated both to prebuild offline inputs and inside the installer with the
 # public IDs generated in the independent client. No private files are inputs.
-{ module, nixpkgs, system, peers, daemon, identityFile ? "/etc/peerunlock/identity" }:
+{ module, nixpkgs, system, peers, daemon, identityFile ? "/etc/peerunlock/identity", measure ? false }:
 import (nixpkgs + "/nixos") {
   inherit system;
   configuration = { config, lib, pkgs, modulesPath, utils, ... }:
@@ -23,7 +23,9 @@ import (nixpkgs + "/nixos") {
         module
         (modulesPath + "/profiles/qemu-guest.nix")
         (modulesPath + "/testing/test-instrumentation.nix")
-      ];
+      ] ++ lib.optional measure ./resource-observer.nix
+        # The prior generation exercises the shipped service on the first cold boot.
+        ++ lib.optional (!measure && identityFile == "/etc/peerunlock/identity") ./containment-fixture.nix;
       system.stateVersion = "26.05";
       documentation.enable = false;
       testing.initrdBackdoor = false;
