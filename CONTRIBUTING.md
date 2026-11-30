@@ -29,8 +29,16 @@ and host capability probes in a disposable Git checkout.
 
 For lab changes, run `python3 -B nix/tests/lab.py`. These offline tests exercise
 the lifecycle with temporary files, mocked builds and a local QMP stand-in.
-The Linux `qualify` check includes them. On x86_64 Linux it also evaluates the
-ordinary and relay-restricted installer derivations and runs the packaged lab's help.
+The Linux `qualify` check includes them. On x86_64 Linux it also evaluates both
+installer modes, runs the packaged lab's help, and checks the ordinary installer's
+evaluated service PATH and installed system closure. Each lab ISO build runs that
+same tool check against its own enrollment before the ISO can boot.
+
+When updating the lab's Nixpkgs baseline, trace `nixos-install --system` through
+`nix-env`, `nixos-enter` and the target's `switch-to-configuration boot`. The
+chroot shell inherits PATH for `mount`, `umount` and `rmdir`. The systemd-boot
+builder uses target store paths for `findmnt`, `bootctl`, `nix-env` and the
+initrd secret appender. The appender supplies its own archive tools and compressor.
 
 Agents run these checks inside their available environment. Report the checks
 actually executed, their results, unavailable tools and outstanding validation.

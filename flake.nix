@@ -99,10 +99,8 @@
         } // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
           peerunlockd = packages.peerunlockd;
           qualify =
-            # Evaluate the real enrolled media in both modes; building or
-            # booting an installer remains an explicit maintainer operation.
-            assert system != "x86_64-linux" || pkgs.lib.all (relayOnly:
-              builtins.isString (import ./nix/lab/media.nix {
+            let
+              media = relayOnly: import ./nix/lab/media.nix {
                 inherit nixpkgs;
                 peerunlock = self;
                 settings = {
@@ -112,8 +110,10 @@
                   swapUuid = "cf87a58b-2959-412f-8a27-593f7a1ecafc";
                   diskGiB = 24;
                 };
-              }).drvPath
-            ) [ false true ];
+              };
+            in
+            assert system != "x86_64-linux" || pkgs.lib.all
+              (relayOnly: builtins.isString (media relayOnly).drvPath) [ false true ];
             pkgs.runCommand "peerunlock-qualification-tests" {
               nativeBuildInputs = with pkgs; [ bash coreutils gitMinimal jq python3 ];
               QUALIFY_SCRIPT = ./nix/tools/qualify.sh;
@@ -121,7 +121,10 @@
             } ''
               ${packages.qualify}/bin/qualify --help
               python3 ${./nix/tests/qualify.py}
-              ${pkgs.lib.optionalString (system == "x86_64-linux") "${packages.lab}/bin/lab --help"}
+              ${pkgs.lib.optionalString (system == "x86_64-linux") ''
+                test -e ${(media false).installerEnvironment}
+                ${packages.lab}/bin/lab --help
+              ''}
               python3 ${./nix/tests/lab.py}
               touch "$out"
             '';

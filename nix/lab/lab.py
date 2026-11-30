@@ -22,6 +22,7 @@ META = Path("lab.json")
 DISK = Path("disk.qcow2")
 RECEIPT = Path("install-id")
 READY = Path("server-id")
+QEMU_LOG = Path("qemu.stderr.log")
 FILES = (DISK, RECEIPT, Path("code.fd"), Path("vars.fd"), Path("guest.nix"), Path("relay.nft"))
 SOCKETS = ("control.sock", "serial.sock")
 ID = re.compile(r"[0-9a-f]{64}")
@@ -120,7 +121,8 @@ def inventory():
             or info["directoryId"] != fingerprint(Path(".")) or str(uuid.UUID(info["uuid"])) != info["uuid"]):
         raise LabError("lab marker does not match this directory")
     files = info["files"]
-    if set(files) != {p.name for p in FILES}:
+    base_files = {p.name for p in FILES}
+    if set(files) not in (base_files, base_files | {QEMU_LOG.name}):
         raise LabError("unexpected file manifest")
     expected = set(files) | {META.name}
     if READY.exists():
@@ -166,7 +168,8 @@ def qemu(info, fd, iso=None):
             "-device", "virtio-blk-pci,drive=disk,serial=peerunlock-lab"]
     if iso:
         return args + ["-nic", "none", "-boot", "order=d", "-cdrom", str(iso),
-                       "-serial", "stdio", "-device", "virtio-serial-pci",
+                       "-chardev", "stdio,id=installer,signal=off", "-serial", "chardev:installer",
+                       "-device", "virtio-serial-pci",
                        "-chardev", "file,id=result,path=install-id",
                        "-device", "virtserialport,chardev=result,name=org.peerunlock.install-id"]
     return args + ["-boot", "order=c", "-nic", "user,model=virtio-net-pci",
@@ -182,10 +185,11 @@ def create(args, resources):
     settings = {"peers": {f"client-{i}": peer for i, peer in enumerate(args.authorized_peer, 1)},
                 "rootUuid": str(uuid.uuid4()), "swapUuid": str(uuid.uuid4()), "relayOnly": args.relay_only,
                 "cpus": args.cpus, "memoryMiB": args.memory_mib, "diskGiB": args.disk_gib}
-    for file in FILES:
+    files = (*FILES, QEMU_LOG)
+    for file in files:
         file.touch(mode=0o600, exist_ok=False)
     info = {"format": FORMAT, "uuid": str(uuid.uuid4()), "directory": str(Path.cwd()),
-            "directoryId": fingerprint(Path(".")), "files": {p.name: fingerprint(p) for p in FILES},
+            "directoryId": fingerprint(Path(".")), "files": {p.name: fingerprint(p) for p in files},
             "settings": settings, "inputs": resources}
     META.write_text(json.dumps(info, indent=2) + "\n")
     for src, dest in [("firmware", "code.fd"), ("variables", "vars.fd"),
@@ -205,13 +209,20 @@ def create(args, resources):
         iso, = (media / "iso").glob("*.iso")
         subprocess.run(["qemu-img", "create", "-f", "qcow2", DISK, f"{args.disk_gib}G"], check=True)
         inventory()
-        with DISK.open("r+b") as disk:
+        with DISK.open("r+b") as disk, QEMU_LOG.open("wb") as log:
             if not disk_lock(disk):
                 raise LabError("disk is in use")
             fd = disk.fileno()
-            subprocess.run(qemu(info, fd, iso.resolve(strict=True)), pass_fds=(fd,), check=True)
+            print("Booting the lab installer. Wait for the hidden passphrase prompt. "
+                  "Press Enter on an empty line to redisplay it.", flush=True)
+            try:
+                subprocess.run(qemu(info, fd, iso.resolve(strict=True)), pass_fds=(fd,), stderr=log, check=True)
+            except subprocess.CalledProcessError:
+                print(f"Installer QEMU diagnostics are in {QEMU_LOG.resolve()}", file=sys.stderr)
+                raise
         if RECEIPT.stat().st_size != 65 or not re.fullmatch(rb"[0-9a-f]{64}\n", RECEIPT.read_bytes()):
-            raise LabError("incomplete installation; guest did not return a public ID")
+            raise LabError("incomplete installation; guest did not return a public ID. "
+                           f"Guest errors appear on the console. QEMU stderr is in {QEMU_LOG.resolve()}")
         RECEIPT.rename(READY)
     public_id = READY.read_text().strip()
     print(f"Installed server {public_id}\nAfter independent verification: peerunlock pair lab {public_id}")
@@ -266,19 +277,32 @@ def start(info, disk):
             or any(header[8:20]) or int.from_bytes(header[72:80], "big") & 4):
         raise LabError("expected the standalone qcow2 v3 lab image")
     fd = disk.fileno()
-    process = subprocess.Popen(qemu(info, fd), pass_fds=(fd,), start_new_session=True,
-                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if QEMU_LOG.name not in info["files"]:
+        # Existing v1 labs acquire the same inventoried private log on their next boot.
+        with tempfile.TemporaryDirectory(dir=".") as staging:
+            updated = Path(staging) / META
+            QEMU_LOG.touch(mode=0o600, exist_ok=False)
+            try:
+                info["files"][QEMU_LOG.name] = fingerprint(QEMU_LOG)
+                updated.write_text(json.dumps(info, indent=2) + "\n")
+                updated.replace(META)
+            except BaseException:
+                QEMU_LOG.unlink()
+                raise
+    with QEMU_LOG.open("wb") as log:
+        process = subprocess.Popen(qemu(info, fd), pass_fds=(fd,), start_new_session=True,
+                                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=log)
     try:
         for _ in range(100):
             if process.poll() is not None:
-                raise LabError(f"QEMU failed at startup (exit {process.returncode}); check KVM access and resources")
+                raise LabError(f"QEMU failed at startup (exit {process.returncode}); see {QEMU_LOG.resolve()}")
             try:
                 with monitor(info):
                     print("Running. Attach with lab console.")
                     return
             except (FileNotFoundError, ConnectionRefusedError):
                 time.sleep(0.1)
-        raise LabError("QEMU monitor startup timed out")
+        raise LabError(f"QEMU monitor startup timed out; see {QEMU_LOG.resolve()}")
     except BaseException:
         if process.poll() is None:
             process.kill()
@@ -307,6 +331,8 @@ def operate(args, info, disk):
         if args.confirm != info["uuid"] or not idle:
             raise LabError("destroy requires the UUID of this stopped lab")
         # inventory validated every object before deletion. Never descend or glob recursively.
+        if QEMU_LOG.name in info["files"]:
+            QEMU_LOG.unlink()
         for path in [*(p for p in FILES if p != RECEIPT), READY if ready else RECEIPT, META]:
             path.unlink()
         args.state.rmdir()
@@ -338,8 +364,8 @@ def main(argv, resources):
     if platform.system() != "Linux" or platform.machine() != "x86_64":
         raise LabError("use a native x86_64 Linux KVM host")
     creating = args.command == "create"
-    if creating and not sys.stdin.isatty():
-        raise LabError("creation requires an interactive terminal (use ssh -t)")
+    if creating and not (sys.stdin.isatty() and sys.stdout.isatty()):
+        raise LabError("creation requires terminal input and output (use ssh -t)")
     if creating and not (re.fullmatch(r"[0-9a-f]{40}(-dirty)?", resources["peerunlockRevision"] or "")
                          and re.fullmatch(r"[0-9a-f]{40}", resources["nixpkgsRevision"] or "")):
         raise LabError("build lab from a Git flake with identifiable PeerUnlock and Nixpkgs revisions")

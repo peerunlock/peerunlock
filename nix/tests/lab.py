@@ -1,19 +1,23 @@
-"""Offline lifecycle tests. Only the QMP stand-in is a live child process."""
+"""Offline lab lifecycle and serial installer tests."""
 
+import fcntl
 import importlib.util
 import io
 import json
 import os
+import select
 import socket
 import stat
 import subprocess
 import sys
 import tempfile
+import termios
+import time
+import tty
 import unittest
-import warnings
 from contextlib import chdir, redirect_stderr, redirect_stdout
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 SOURCE = Path(os.environ.get("LAB_SOURCE", Path(__file__).resolve().parents[1] / "lab"))
 spec = importlib.util.spec_from_file_location("lab_tool", SOURCE / "lab.py")
@@ -120,7 +124,11 @@ class LabTests(unittest.TestCase):
         elif args[0] == "qemu-system-x86_64":
             self.assertIn("-cdrom", args)
             self.assertEqual(args[args.index("-nic") + 1], "none")
-            self.assertEqual(args[args.index("-serial") + 1], "stdio")
+            self.assertEqual(args[args.index("-serial") + 1], "chardev:installer")
+            self.assertIn("stdio,id=installer,signal=off", args)
+            self.assertNotIn("stdin", kwargs)
+            self.assertNotIn("stdout", kwargs)
+            kwargs["stderr"].write(b"installer emulator diagnostic\n")
             self.assertIn(f"fd={kwargs['pass_fds'][0]},set=1,opaque=lab-disk-lock", args)
             lab.RECEIPT.write_text(self.fake_id + "\n")
         else:
@@ -128,7 +136,7 @@ class LabTests(unittest.TestCase):
 
     def invoke(self, *args):
         out = io.StringIO()
-        with redirect_stdout(out), redirect_stderr(out):
+        with redirect_stdout(out), redirect_stderr(out), patch.object(out, "isatty", return_value=True):
             lab.main(["--state", str(self.state), *args], self.resources)
         return out.getvalue()
 
@@ -138,6 +146,9 @@ class LabTests(unittest.TestCase):
                      ["destroy"]):
             with self.subTest(args=args), self.assertRaises(SystemExit):
                 self.invoke(*args)
+        self.assertFalse(self.state.exists())
+        with redirect_stdout(io.StringIO()), self.assertRaisesRegex(lab.LabError, "terminal input and output"):
+            lab.main(["--state", str(self.state), *self.create_args], self.resources)
         self.assertFalse(self.state.exists())
         (self.base / "link").symlink_to(self.base)
         for path in [Path("/"), Path("relative"), self.base / "../other", Path("/nix/store/test"),
@@ -162,6 +173,9 @@ class LabTests(unittest.TestCase):
         self.assertEqual(info["settings"], self.built)
         self.assertEqual(list(self.built["peers"].values()), [PUBLIC, "ef" * 32])
         self.assertTrue(self.built["relayOnly"])
+        log = self.state / lab.QEMU_LOG
+        self.assertEqual(log.read_text(), "installer emulator diagnostic\n")
+        self.assertEqual(stat.S_IMODE(log.stat().st_mode), 0o600)
         self.assertNotEqual(self.built["rootUuid"], self.built["swapUuid"])
         self.assertIn("ready  stopped", self.invoke("status"))
         with self.assertRaises(FileExistsError):
@@ -190,6 +204,22 @@ class LabTests(unittest.TestCase):
         with self.assertRaisesRegex(lab.LabError, "public ID"):
             self.invoke(*self.create_args)
         self.assertIn("incomplete  stopped", self.invoke("status"))
+
+    def test_log_must_remain_private_and_inventoried(self):
+        self.invoke(*self.create_args)
+        uid = self.invoke("status").split()[0]
+        log = self.state / lab.QEMU_LOG
+        log.chmod(0o644)
+        with self.assertRaisesRegex(lab.LabError, "unsafe state file"):
+            self.invoke("start")
+        log.rename(self.base / "saved-log")
+        log.symlink_to(self.base / "saved-log")
+        with self.assertRaisesRegex(lab.LabError, "unsafe state file"):
+            self.invoke("destroy", "--confirm", uid)
+        log.unlink()
+        log.touch(mode=0o600)
+        with self.assertRaisesRegex(lab.LabError, "replaced"):
+            self.invoke("start")
 
     def test_destroy_refuses_ambiguous_files(self):
         self.invoke(*self.create_args)
@@ -243,7 +273,7 @@ class LabTests(unittest.TestCase):
         unrelated = self.base / "unrelated"
         unrelated.touch()
         with (patch.object(installer, "DISK", unrelated), patch.object(installer, "run") as run,
-              patch.object(installer.getpass, "getpass") as prompt,
+              patch.object(installer, "confirmed_passphrase") as prompt,
               self.assertRaisesRegex(RuntimeError, "blank, unused")):
             installer.prepare(settings)
         prompt.assert_not_called()
@@ -251,8 +281,7 @@ class LabTests(unittest.TestCase):
 
         secret = "disposable-stdin-fixture"
         with (patch.object(installer, "verify_disk"), patch.object(installer, "run") as run,
-              patch.object(installer.getpass, "getpass", side_effect=[secret, secret]),
-              warnings.catch_warnings()):
+              patch.object(installer, "confirmed_passphrase", return_value=secret.encode())):
             installer.prepare(settings)
         secret_calls = [call for call in run.call_args_list if call.kwargs]
         self.assertEqual([call.args[:2] for call in secret_calls],
@@ -263,11 +292,33 @@ class LabTests(unittest.TestCase):
             self.assertIn("-", call.args)
         for call in run.call_args_list:
             self.assertNotIn(secret, str(call.args))
-        with (patch.object(installer, "verify_disk"), patch.object(installer, "run") as run,
-              patch.object(installer.getpass, "getpass", side_effect=[secret, "mismatch"]),
-              warnings.catch_warnings(), self.assertRaisesRegex(ValueError, "differ")):
-            installer.prepare(settings)
-        run.assert_not_called()
+
+    def test_start_diagnostic_on_legacy_lab(self):
+        self.invoke(*self.create_args)
+        log = self.state / lab.QEMU_LOG
+        log.unlink()
+        meta = self.state / lab.META
+        info = json.loads(meta.read_text())
+        del info["files"][lab.QEMU_LOG.name]
+        meta.write_text(json.dumps(info))
+        self.assertIn("ready  stopped", self.invoke("status"))
+        popen = subprocess.Popen
+
+        def failed_start(args, **kwargs):
+            self.assertEqual(args[args.index("-serial") + 1], "unix:serial.sock,server=on,wait=off")
+            self.assertEqual(kwargs["stdin"], subprocess.DEVNULL)
+            self.assertEqual(kwargs["stdout"], subprocess.DEVNULL)
+            return popen([sys.executable, "-c",
+                          "import sys; print('startup diagnostic', file=sys.stderr); sys.exit(1)"], **kwargs)
+
+        with patch.object(lab.subprocess, "Popen", side_effect=failed_start):
+            with self.assertRaisesRegex(lab.LabError, "exit 1") as failure:
+                self.invoke("start")
+        self.assertIn(str(log), str(failure.exception))
+        self.assertEqual(log.read_text(), "startup diagnostic\n")
+        self.assertEqual(stat.S_IMODE(log.stat().st_mode), 0o600)
+        self.assertEqual(json.loads(meta.read_text())["files"][lab.QEMU_LOG.name], lab.fingerprint(log))
+        self.invoke("destroy", "--confirm", info["uuid"])
 
     def test_detached_process_ownership_and_shutdown(self):
         self.invoke(*self.create_args)
@@ -299,5 +350,117 @@ class LabTests(unittest.TestCase):
         self.assertFalse(self.state.exists())
 
 
+NEW = b"New disposable LUKS passphrase: "
+CONFIRM = b"Confirm disposable LUKS passphrase: "
+
+
+def installer_child(mode):
+    installer.SERIAL = Path(os.ttyname(0))
+    if mode != "no-controlling-tty":
+        fcntl.ioctl(0, termios.TIOCSCTTY, 0)
+    if mode == "no-termios":
+        termios.tcsetattr = Mock(side_effect=termios.error("fixture failure"))
+    if mode == "echo-stays-on":
+        termios.tcsetattr = Mock()
+
+    def first_command(command, *args, **kwargs):
+        print("disk command:", command, flush=True)
+        sys.exit(0 if command == "parted" else 2)
+
+    with patch.object(installer, "verify_disk"), patch.object(installer, "run", first_command):
+        installer.prepare({"diskGiB": 24})
+
+
+class InstallerPtyTests(unittest.TestCase):
+    def launch(self, mode="interactive"):
+        self.master, self.slave = os.openpty()
+        self.addCleanup(os.close, self.master)
+        self.addCleanup(os.close, self.slave)
+        tty.setraw(self.slave)
+        attrs = termios.tcgetattr(self.slave)
+        attrs[3] |= termios.ECHO | termios.ECHONL
+        termios.tcsetattr(self.slave, termios.TCSANOW, attrs)
+        self.original = termios.tcgetattr(self.slave)
+        os.write(self.master, b"boot typeahead\r\n")
+        self.child = subprocess.Popen(
+            [sys.executable, "-B", __file__, "--installer-child", mode],
+            stdin=self.slave, stdout=self.slave if mode != "redirected-output" else subprocess.DEVNULL,
+            stderr=self.slave, start_new_session=True)
+        self.addCleanup(self.child.wait, 5)
+        self.addCleanup(self.child.kill)
+        self.transcript = b""
+        self.position = 0
+
+    def expect(self, marker):
+        deadline = time.monotonic() + 5
+        while marker not in self.transcript[self.position:]:
+            if not select.select([self.master], [], [], max(0, deadline - time.monotonic()))[0]:
+                self.fail(f"timed out waiting for {marker!r}; saw {self.transcript!r}")
+            self.transcript += os.read(self.master, 8192)
+        self.position = self.transcript.index(marker, self.position) + len(marker)
+
+    def prompt(self, marker):
+        self.expect(marker)
+        self.assertFalse(termios.tcgetattr(self.slave)[3] & (termios.ECHO | termios.ECHONL))
+        self.assertNotIn(b"disk command:", self.transcript)
+
+    def test_boot_noise_retries_and_confirmation(self):
+        self.launch()
+        self.expect(b"PeerUnlock lab installer")
+        self.expect(b"Interactive passphrase input required")
+        self.prompt(NEW)
+        # A boot status update overwrites the prompt before the operator responds.
+        os.write(self.slave, b"\r\x1b[K[ OK ] Started SSH Daemon\n")
+        for invalid in (b"", b"fixture\x00secret", b"fixture\xffsecret", "é".encode() * 128):
+            os.write(self.master, invalid + b"\r")
+            self.expect(b"Enter 1 to 255 UTF-8 bytes without NUL")
+            self.prompt(NEW)
+        os.write(self.master, b"first-fixture\r")
+        self.prompt(CONFIRM)
+        os.write(self.master, b"different-fixture\r")
+        self.expect(b"Passphrases differ")
+        self.prompt(NEW)
+        valid = "é".encode() * 126 + b"end"
+        os.write(self.master, valid + b"\r")
+        self.prompt(CONFIRM)
+        os.write(self.master, b"\r")
+        self.expect(b"Try again")
+        self.prompt(CONFIRM)
+        os.write(self.master, valid + b"\r")
+        self.expect(b"disk command: parted")
+        self.assertEqual(self.child.wait(5), 0)
+        self.assertEqual(termios.tcgetattr(self.slave), self.original)
+        for hidden in (b"fixture", b"secret", b"different", "é".encode(), b"end"):
+            self.assertNotIn(hidden, self.transcript)
+
+    def test_cancel_or_eof_at_either_prompt(self):
+        for confirm in (False, True):
+            for cancel in (b"\x04", b"partial-fixture\x04", b"partial-fixture\x03"):
+                with self.subTest(confirm=confirm, cancel=cancel):
+                    self.launch()
+                    self.prompt(NEW)
+                    if confirm:
+                        os.write(self.master, b"first-fixture\r")
+                        self.prompt(CONFIRM)
+                    os.write(self.master, cancel)
+                    self.expect(b"Installation cancelled before partitioning.")
+                    self.assertNotEqual(self.child.wait(5), 0)
+                    self.assertEqual(termios.tcgetattr(self.slave), self.original)
+                    self.assertNotIn(b"fixture", self.transcript)
+                    self.assertNotIn(b"disk command:", self.transcript)
+
+    def test_unusable_terminal_aborts_before_prompt(self):
+        for mode in ("no-controlling-tty", "redirected-output", "no-termios", "echo-stays-on"):
+            with self.subTest(mode=mode):
+                self.launch(mode)
+                self.expect(b"Installation aborted:")
+                self.assertNotEqual(self.child.wait(5), 0)
+                self.assertNotIn(NEW, self.transcript)
+                self.assertNotIn(b"disk command:", self.transcript)
+
+
 if __name__ == "__main__":
-    unittest.main()
+    if sys.argv[1:2] == ["--installer-child"]:
+        installer_child(sys.argv[2])
+    else:
+        unittest.main()

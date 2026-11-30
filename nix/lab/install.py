@@ -1,17 +1,17 @@
 """Runs as the foreground serial service on the disposable, offline installer ISO."""
 
-import getpass
 import json
 import os
 import re
 import subprocess
 import sys
+import termios
 import time
-import warnings
 from pathlib import Path
 
 DISK = Path("/dev/disk/by-id/virtio-peerunlock-lab")
 RECEIPT = Path("/dev/virtio-ports/org.peerunlock.install-id")
+SERIAL = Path("/dev/ttyS0")
 
 
 def output(*args):
@@ -43,15 +43,66 @@ def verify_disk(settings):
         raise RuntimeError("expected one blank, unused lab virtio disk of the configured size")
 
 
+def read_entry(fd, prompt):
+    while True:
+        # Discard boot-time keystrokes and typeahead before displaying each prompt.
+        termios.tcflush(fd, termios.TCIFLUSH)
+        print(prompt, end="", flush=True)
+        line = os.read(fd, 4096)  # One full Linux canonical-mode line, including Enter.
+        print(flush=True)
+        if not line.endswith(b"\n"):  # EOF, including Ctrl-D after partial input.
+            raise EOFError
+        secret = line[:-1]
+        if 1 <= len(secret) <= 255 and b"\0" not in secret:
+            try:
+                secret.decode("utf-8")
+            except UnicodeDecodeError:
+                pass
+            else:
+                return secret
+        del secret, line
+        print("Invalid passphrase. Enter 1 to 255 UTF-8 bytes without NUL. Try again.", flush=True)
+
+
+def confirmed_passphrase():
+    fd = sys.stdin.fileno()
+    serial = SERIAL.stat()
+    if (not os.path.samestat(os.fstat(fd), serial)
+            or not os.path.samestat(os.fstat(sys.stdout.fileno()), serial)
+            or os.tcgetpgrp(fd) != os.getpgrp()):
+        sys.exit("Installation aborted: expected the foreground serial console for input and output.")
+    saved = termios.tcgetattr(fd)
+    hidden = termios.tcgetattr(fd)
+    hidden[0] = (hidden[0] & ~(termios.IGNCR | termios.INLCR | termios.ISTRIP)) | termios.ICRNL
+    hidden[1] |= termios.OPOST | termios.ONLCR
+    hidden[3] = (hidden[3] & ~(termios.ECHO | termios.ECHONL)) | termios.ICANON | termios.ISIG
+    hidden[6][termios.VINTR] = b"\x03"
+    hidden[6][termios.VEOF] = b"\x04"
+    try:
+        termios.tcsetattr(fd, termios.TCSAFLUSH, hidden)
+        if termios.tcgetattr(fd)[3] & (termios.ECHO | termios.ECHONL):
+            sys.exit("Installation aborted: could not disable serial console echo.")
+        print("\nPeerUnlock lab installer\nInteractive passphrase input required. Input is hidden.\n"
+              "If boot messages cover a prompt, press Enter on an empty line to see it again.\n"
+              "Press Ctrl-C or Ctrl-D to cancel.", flush=True)
+        while True:
+            secret = read_entry(fd, "New disposable LUKS passphrase: ")
+            if read_entry(fd, "Confirm disposable LUKS passphrase: ") == secret:
+                return secret
+            del secret
+            print("Passphrases differ. Enter a new passphrase and confirm it.", flush=True)
+    except (EOFError, KeyboardInterrupt):
+        sys.exit("Installation cancelled before partitioning.")
+    finally:
+        termios.tcsetattr(fd, termios.TCSAFLUSH, saved)
+
+
 def prepare(settings):
     verify_disk(settings)
-    # Refuse getpass's echoing fallback if the serial tty cannot disable echo.
-    warnings.simplefilter("error", getpass.GetPassWarning)
-    secret = getpass.getpass("New disposable LUKS passphrase: ").encode()
-    if not 1 <= len(secret) <= 255 or b"\0" in secret:
-        raise ValueError("enter 1 to 255 UTF-8 bytes without NUL")
-    if getpass.getpass("Confirm disposable LUKS passphrase: ").encode() != secret:
-        raise ValueError("passphrases differ")
+    try:
+        secret = confirmed_passphrase()
+    except (OSError, termios.error):
+        sys.exit("Installation aborted: could not use the serial console for hidden input.")
 
     swap_start = f"{settings['diskGiB'] * 1024 - 1024}MiB"
     run("parted", "-s", DISK, "--", "mklabel", "gpt", "mkpart", "ESP", "fat32",
