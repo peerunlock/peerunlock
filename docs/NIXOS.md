@@ -4,7 +4,7 @@ PeerUnlock adds one optional password agent to an existing LUKS2 configuration. 
 
 The maintainer qualified runtime secondary volumes, the module/image check and installed EFI boots. The two single-entry remote boots and the boot after incorrect-passphrase renewal returned exit 0. On the link-loss boot the driver disconnected the NIC when the local request was retired. The client exited 5 with an unknown outcome. The guest independently verified root mounted and swap active. The maintainer reported that local recovery reached `multi-user.target` with one console entry when the initrd identity was absent or malformed, when the backend failed, and when the network was disconnected. [Installed-boot qualification record](../review/05-encrypted-boot.md)
 
-Those boot results predate the SEC-001 provisioning change. The corrected appender awaits maintainer qualification on the locked baseline. [Remediation and outstanding checks](../review/08-sec-001-provisioning.md)
+Those boot results predate the SEC-001 provisioning change. The maintainer qualified the corrected `identityFile` appender on the locked baseline with a fresh lab installation, an independent local console unlock and a production-network unlock. [SEC-001 closure record](../review/08-sec-001-provisioning.md)
 
 ## Configure one target
 

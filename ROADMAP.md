@@ -95,10 +95,13 @@ be needed. No stored disk-unlocking credentials are required.
       boot across networks. The maintainer completed home and cellular remote
       unlocks and independent console recovery on both installed lab guests.
       [Production-network qualification](review/06-production-network.md)
-- [ ] Complete the project-wide adversarial security review, including the
-      protocol and threat model against the implementation. Functional
-      implementation is frozen pending this review.
-- [ ] Resolve release-blocking findings and verify their fixes.
+- [x] **Milestone 4.2.** Complete the project-wide adversarial security review,
+      including the protocol and threat model against the implementation.
+      [Historical findings](review/07-security-review.md)
+- [x] **SEC-001 closed.** The maintainer qualified the corrected installation-time
+      identity provisioning path with stock systemd-boot at `f8bc409`.
+      [SEC-001 qualification](review/08-sec-001-provisioning.md)
+- [ ] Resolve and verify SEC-002, the remaining release-blocking finding.
 - [ ] Qualify the published NixOS 26.11 release and requalify the locked
       development baseline at release time. [Baseline procedure](CONTRIBUTING.md#qualify-a-nixpkgs-baseline)
 - [ ] Document setup, pairing, key rotation, revocation, failure modes and

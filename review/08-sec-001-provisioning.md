@@ -1,6 +1,22 @@
 # Milestone 4.2.2 — SEC-001 installation-time identity provisioning
 
-**Remediation implemented and locally tested. Keep SEC-001 open and release-blocking pending independent review and maintainer qualification.** The changed installation path has no installed-boot qualification result yet.
+**SEC-001 is closed for the corrected installation-time `identityFile` path with stock NixOS systemd-boot.** The maintainer accepted the implementation at `f8bc409cc50f02cca2ce25b3ea7f4b944cc381ca` after independent static source review.
+
+## Maintainer qualification
+
+At that exact commit, the maintainer confirmed that `nix flake check` passed from the repository root with the committed `flake.lock`. The maintainer completed a fresh manual lab installation using the corrected appender. Local console unlocking succeeded on an independent recovery boot. On a separate boot, the maintainer unlocked the guest through PeerUnlock over the production network.
+
+| Post-boot evidence from the remotely unlocked guest | Observation |
+| --- | --- |
+| Root filesystem | `/` mounted read-write from `/dev/mapper/cryptroot` as ext4. |
+| Swap | 1007 MiB of active device-mapper swap. |
+| Boot target | `multi-user.target` active. |
+| Retirement history | `/run/peerunlockd.attempt` was 64 bytes, consistent with the header and one retired request. |
+| Daemon | `pgrep -ax peerunlockd` produced no output. |
+
+The manual record omits numerical client exit codes and the size of `/run/peerunlockd.attempt` on the local recovery boot. External runtime identity provisioning has module and image coverage only. Alternative bootloaders and published NixOS 26.11 require separate qualification.
+
+Evidence for migration from a generation with the vulnerable appender comes from source review alone. Follow the migration procedure before updating the bootloader on systems that retain such generations. The installed initrd still contains the dedicated server identity in plaintext. Anyone who can read that boot artifact can extract the identity and impersonate the server. [Migration procedure](../docs/NIXOS.md#upgrading-from-the-historical-appender)
 
 ## Baseline and confirmed exposure
 
@@ -45,12 +61,12 @@ The new appender cannot replace scripts in existing immutable generations. Histo
 | --- | --- |
 | Unprivileged Linux helper | **Passed locally.** 14 synthetic tests cover private modes, wrong owner/modes/lengths, bounded oversized and interrupted/short reads, missing and special files, no data open of a character device, writable/link ancestry and hard links. Deterministic hooks replace directories and filenames at open/read boundaries and mutate/truncate/grow an open file. Archive tests check member count, bytes, metadata, all four alignments, stock pipeline failure, public prepends and actual raw/gzip base conflicts. [Tests](../nix/tests/provisioning.py) |
 | Pinned per-image writer | **Exercised locally on ordinary scratch files.** Imported the exact upstream Python writer with its integer configuration-limit placeholder filled in. Invoked its real subprocess failure branch with the production helper and untrusted scratch ancestry. Critical failure preserved the prior bytes and exited 1. Noncritical failure preserved an existing image and installed only the pristine base for a missing one. This exercised no EFI filesystem or bootloader installation. |
-| Linux `initrd-module` | **Awaiting maintainer rerun.** The first reported build stopped when the fixture tried to set mode 04400 and the builder denied `chmod`. The revised suite supplies set-ID bits as synthetic metadata. All 14 cases also passed locally with a Python audit hook denying set-ID mode changes. This check includes module evaluation, destination and archive collisions, unrelated secrets, the identity-only case, runtime units and public images. [Module check](../nix/tests/initrd-module.nix) |
-| Linux `encrypted-boot` | **Prepared, awaiting KVM.** Two enrolled toplevels use different identity paths. The root-only matrix drives the actual Bootspec appender with real char/block nodes, wrong UID on file and ancestor, and invalid modes and lengths. It reads back modes 04400 and 02400 before testing rejection on real files in the VM. A real first `nixos-install` installs the known-good generation. The fixture inspects the pristine prefix and every archive boundary, requires exactly the one identity file, compares its data/metadata with an independent GNU cpio extraction, checks the copy service's masked view, and verifies an unrelated 97-byte nested directory secret through stage 1. [Root cases](../nix/tests/installed-provisioning.py) · [Image and guest checks](../nix/tests/encrypted-guest.py) |
+| Linux `initrd-module` | **Covered by the locked flake check.** The first reported build stopped when the fixture tried to set mode 04400 and the builder denied `chmod`. The revised suite supplies set-ID bits as synthetic metadata. All 14 cases also passed locally with a Python audit hook denying set-ID mode changes. This check includes module evaluation, destination and archive collisions, unrelated secrets, the identity-only case, runtime units and public images. [Module check](../nix/tests/initrd-module.nix) |
+| Linux `encrypted-boot` | **Covered by the locked flake check.** Two enrolled toplevels use different identity paths. The root-only matrix drives the actual Bootspec appender with real char/block nodes, wrong UID on file and ancestor, and invalid modes and lengths. It reads back modes 04400 and 02400 before testing rejection on real files in the VM. A real first `nixos-install` installs the known-good generation. The fixture inspects the pristine prefix and every archive boundary, requires exactly the one identity file, compares its data/metadata with an independent GNU cpio extraction, checks the copy service's masked view, and verifies an unrelated 97-byte nested directory secret through stage 1. [Root cases](../nix/tests/installed-provisioning.py) · [Image and guest checks](../nix/tests/encrypted-guest.py) |
 | Rejection and subsequent boots | The fixture rejects a second `nixos-install`, then directly invokes the pinned target bootloader to exercise appender rejection independently of the early guard. A calibrated inotify watch detects opening/reading the directory's unique sentinel during either operation. A whole-ESP inventory scans for the marker and temporaries and compares managed entries and images by digest, including compressed data. After restoring the source, the prior entry must actually boot before a normal stage-2 reinstall succeeds, with the older missing-source warning and original image preserved. The next remote boot must run the incoming generation. All previous remote authentication, renewal, retirement, interruption, root/swap, switch-root, daemon-stop and four console-recovery scenarios remain. Malformed/absent *runtime* credentials are produced only by test units after unpacking a valid installation. Both test generations use the correction. Historical migration evidence is source analysis. [Driver](../nix/tests/encrypted-boot.py) · [Installed configuration](../nix/tests/encrypted-system.nix) · [Fixture packaging](../nix/tests/encrypted-boot.nix) |
-| x86_64 lab | **Prepared, awaiting Nix.** Both modes use the exported module and generate their seed on encrypted root before the offline installation. The existing environment gate now verifies the target Python closure and executes the actual Bootspec wrapper's help without opening a source. Lab and qualification behavioral tests passed locally. [Environment check](../nix/tests/lab-environment.py) · [ISO integration](../nix/lab/media.nix) |
+| x86_64 lab | Both modes use the exported module and generate their seed on encrypted root before the offline installation. The x86_64 Linux flake check verifies the target Python closure and executes the actual Bootspec wrapper's help without opening a source. Lab and qualification behavioral tests passed locally. [Environment check](../nix/tests/lab-environment.py) · [ISO integration](../nix/lab/media.nix) |
 
-These commands passed on unprivileged x86_64 Linux.
+These commands passed on unprivileged x86_64 Linux during remediation.
 
 ```sh
 cargo fmt --all -- --check
@@ -67,7 +83,7 @@ git diff --check
 
 Cargo audit refreshed the RustSec database and reported zero vulnerabilities and one allowed informational warning for unmaintained `chrono` (RUSTSEC-2026-0543). The qualification and lab scripts passed 8 and 13 tests respectively. Python sources were also syntax-checked. The actual Bootspec jq filter passed five synthetic documents covering empty and stock-secret cases, preserved embedded child data, a conflicting appender, a changed base and a later archive. No Rust, lockfile, network or unlock-backend change is part of this candidate. Historical qualifications remain evidence for their recorded revisions. [Identity guidance](../docs/IDENTITIES.md) · [Threat model](../docs/THREAT-MODEL.md) · [Lab guide](../docs/LAB.md)
 
-**Maintainer gate.** Run `nix flake check` from this repository root on native x86_64 Linux with KVM for full automated qualification, including the lab installer environment and all three packages. The additional commands below can isolate a failing check or package build.
+To reproduce the locked gate, run `nix flake check` from the repository root on native x86_64 Linux with KVM. The additional commands select individual checks or packages. [Development and qualification](../CONTRIBUTING.md#maintainer-qualification)
 
 ```sh
 nix flake check
@@ -77,5 +93,3 @@ nix run .#qualify -- check encrypted-boot locked-unstable
 nix run .#qualify -- check qualify locked-unstable
 nix build --no-write-lock-file --no-link -L .#lab
 ```
-
-Record the candidate revision/patch, locked Nixpkgs SHA, builder, derivations and installed-guest results before closing SEC-001. A passing locked gate on the corrected fixture, including the root-owned source cases, installed EFI boots and lab closure check, remains outstanding. The external runtime credential mode retains its previous module/image-only qualification scope. [Development and qualification](../CONTRIBUTING.md#maintainer-qualification)

@@ -1,6 +1,6 @@
 # Milestone 4.1 production-network qualification
 
-The maintainer manually qualified production Iroh discovery and relay-backed encrypted boot at PeerUnlock revision `8137bf280dba312e6ac18158f5d7361f910482aa`. Four remote boots and two independent local console recovery boots succeeded. This closes the functional production-network lab gate. The implementation is frozen pending comprehensive security review.
+The maintainer manually qualified production Iroh discovery and relay-backed encrypted boot at PeerUnlock revision `8137bf280dba312e6ac18158f5d7361f910482aa`. Four remote boots and two independent local console recovery boots succeeded. This closed the functional production-network lab gate. At that milestone, functional implementation was frozen for the comprehensive security review.
 
 ## Installed systems and build baseline
 
@@ -78,4 +78,4 @@ The four interactive unlock commands took approximately 5.7–6.4 seconds includ
 
 Qualification covers stock systemd-boot with the installation-time append path. External runtime identity delivery has module and image coverage only. Limine, UKIs, signed boot configurations and TPM-backed provisioning are outside this result. Physical access to the unencrypted initrd can expose the server key and enable impersonation. The pinned identity alone cannot attest to the machine or its boot state. [NixOS provisioning boundaries](../docs/NIXOS.md#provision-and-enroll)
 
-Before experimental v0.1.0, the project still needs a comprehensive adversarial security review, resolution and verification of release-blocking findings, qualification of published NixOS 26.11 and the release-time locked development baseline, and the final readiness assessment and release preparation. Physical deployment and qualification on the maintainer's intended server remain a separate confidence-building exercise. [Release roadmap](../ROADMAP.md#4-first-experimental-release)
+At the close of Milestone 4.1, the remaining v0.1.0 gates included the adversarial security review, remediation and verification of release-blocking findings, qualification of published NixOS 26.11 and the release-time locked development baseline, and the final readiness assessment and release preparation. The roadmap tracks their current status. Physical deployment and qualification on the maintainer's intended server remain a separate confidence-building exercise. [Release roadmap](../ROADMAP.md#4-first-experimental-release)
