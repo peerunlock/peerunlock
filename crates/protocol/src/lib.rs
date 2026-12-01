@@ -24,7 +24,9 @@ pub enum UnlockResult {
     Unlocked = 0,
     Incorrect = 1,
     Stale = 2,
+    /// No eligible remote unlock request exists for the target.
     NoPending = 3,
+    /// The backend is temporarily busy and rejected this submission.
     Busy = 4,
     Unavailable = 5,
     Unknown = 6,

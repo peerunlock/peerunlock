@@ -87,15 +87,22 @@ is public to authorized peers and confers no authority. One accepted attempt
 consumes the ID, even on a confirmed incorrect passphrase. The server requires
 the entire bounded frame and FIN before passing bytes to its local backend.
 
-The CLI uses rustix termios on stdin. A file or pipe fails terminal setup.
-Noncanonical input avoids canonical line truncation. Echo and input
-transformations are disabled before the prompt appears. A direct descriptor
+The CLI requires readable stdin on its foreground controlling terminal.
+It reopens the terminal for output and verifies the device node and foreground
+process group on the open descriptors. Interactive stderr must resolve to the
+same foreground terminal. This requires a reopenable terminal name and, on Linux,
+procfs for the descriptor lookup. A file or pipe can capture diagnostics. The CLI uses
+rustix termios on stdin and verifies hidden input before writing the peer ID
+from the authenticated status connection and the prompt to the verified terminal.
+Noncanonical input avoids canonical line truncation. A direct descriptor
 read fills a 64-byte zeroizing scratch buffer. The input loop builds a
 preallocated 255-byte zeroizing vector, preserves bytes, rejects overflow and
 discards the rest of an overlong entry through Enter. The terminal API does
 not allocate a line or a password string. The guard restores saved settings
 and flushes queued input on normal exit or cancellation. Its destructor also
-runs when an input future is dropped. A restoration error aborts submission.
+runs when SIGINT, SIGTERM or SIGHUP cancels the input future. A setup, output
+or restoration error aborts submission. Restoration requires a live terminal
+and a process that can run cleanup. SIGKILL or terminal failure can prevent it.
 
 The encoder copies the passphrase once into a preallocated 282-byte zeroizing
 frame and fills the unused slot with zeros. The client drops the input vector

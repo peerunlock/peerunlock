@@ -173,6 +173,7 @@ pub async fn status(conn: &Connection, limit: Duration) -> Result<Status, QueryE
 }
 
 pub struct Observation {
+    pub server: EndpointId,
     pub status: Status,
     pub path: Option<&'static str>,
 }
@@ -180,6 +181,7 @@ pub struct Observation {
 pub async fn query(ep: &Endpoint, addr: EndpointAddr) -> Result<Observation, QueryError> {
     let conn = connect(ep, addr, CONNECT).await?;
     let result = status(&conn, REQUEST).await.map(|status| Observation {
+        server: conn.remote_id(),
         status,
         path: current_path(&conn),
     });

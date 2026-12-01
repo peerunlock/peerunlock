@@ -99,12 +99,23 @@ peerunlock unlock "$server_id" --direct-addr 192.0.2.1:4477
 The client resolves one target, queries its authenticated status and closes
 that connection. An unconfigured daemon reports `status unavailable`, and the client exits before prompting. A locally configured systemd backend reports an eligible pending request.
 
-An awaiting response identifies a pending request. The CLI displays the
-verified server ID and prompts on an interactive terminal with echo disabled.
+Run `unlock` in the foreground on a local terminal or an SSH session with an
+allocated PTY. After an awaiting response, the CLI verifies hidden input,
+then displays the authenticated server ID and passphrase prompt on the terminal
+supplying stdin. Redirecting stderr to a file or pipe captures diagnostics.
+The prompt and its closing newline stay on the input terminal. Results still
+use stdout or stderr according to the exit status.
+
+If stderr is interactive it must use the same terminal. A background process
+group, missing controlling terminal, unreadable stdin or failure to open and
+verify the terminal for output stops the command before prompting.
 Enter 1–255 bytes. Spaces, tabs and non-UTF-8 bytes are preserved. Enter
 (CR or LF) completes entry. Backspace or DEL removes one byte. Ctrl-C and
 Ctrl-D cancel. An overlong entry is rejected in full. Pipes, redirected
 files, arguments and environment variables cannot supply the passphrase.
+On completion or cancellation the CLI restores the saved settings and flushes
+pending input. A hangup during entry aborts submission. Loss of the terminal
+or an uncatchable kill can prevent restoration.
 
 The client dials the same verified ID again. Changes to enrollment during
 entry cannot redirect it. The daemon independently checks authorization and
@@ -116,10 +127,10 @@ attempt. If an outcome is unknown, check locally before deciding what to do.
 | Unlock exit | Meaning |
 | --- | --- |
 | 0 | Target verified open. The message distinguishes attributed success from observed unlock with unknown cause. Boot completion is separate. |
-| 1 | Before submission, status, authorization, input, setup or connection failed, or there was no pending request. |
+| 1 | Before submission, status, authorization, input, setup or connection failed, or there was no eligible remote unlock request. |
 | 2 | Invalid command syntax. |
 | 3 | Server confirmed an incorrect passphrase. |
-| 4 | Server explicitly rejected the request as stale, absent, busy, locally unavailable/failed or containing a NUL byte unsupported by systemd. |
+| 4 | The server rejected the submission. Its message distinguishes a stale ID, no eligible remote request, temporary backend contention, local failure and a NUL byte unsupported by systemd. |
 | 5 | Outcome unknown, either reported by the server or because a valid result was lost after writing may have started. |
 | 7 | A new password request is pending. Start a fresh interaction if appropriate. |
 
@@ -179,7 +190,7 @@ An authenticated `status unavailable` counts as a valid response.
 | Unreachable server | Report failure to reach the server; do not prompt for a secret. |
 | Unauthorized client | Reject the request without accepting a secret. |
 | Wrong server identity | Abort; never silently accept the new identity. |
-| No pending unlock request | Do not prompt for a passphrase. |
+| No eligible remote unlock request | Exit before prompting if seen at status, or report rejection if eligibility changed during entry. A retired publication can still be visible locally. |
 | Direct connection unavailable | Use encrypted relay fallback when available. |
 | Local or concurrent remote unlock | Recheck the target/request; do not claim this attempt unlocked it without evidence. |
 | Disconnect after submission | Report unlock result unknown; do not automatically resend the passphrase. |

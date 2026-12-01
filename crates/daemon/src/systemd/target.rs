@@ -190,6 +190,49 @@ pub(super) fn verify_dm(sys: &Path, name: &str, uuid: &str, source: &str) -> io:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn acceptance_distinguishes_held_and_poisoned_backend_lock() {
+        use crate::{
+            backend::Submission,
+            systemd::{Systemd, Tracker},
+        };
+        use peerunlock_protocol::UnlockResult;
+        use std::sync::{Arc, Mutex};
+        let dir = tempfile::tempdir().unwrap();
+        let record = dir.path().join("record");
+        let state = Tracker::open(&record, rustix::process::geteuid().as_raw()).unwrap();
+        // Neither lock error should reach target validation or start a handoff.
+        let target = Target {
+            source: PathBuf::new(),
+            name: String::new(),
+            executable: tempfile::tempfile().unwrap(),
+            id: String::new(),
+            uuid: String::new(),
+            source_node: tempfile::tempfile().unwrap(),
+        };
+        let backend = Arc::new(Mutex::new(Systemd { target, state }));
+        let history = fs::read(&record).unwrap();
+        let held = backend.lock().unwrap();
+        assert!(matches!(
+            Systemd::accept(&backend, [0; 16], b"fixture"),
+            Submission::Immediate(UnlockResult::Busy)
+        ));
+        drop(held);
+        assert!(
+            std::panic::catch_unwind(|| {
+                let _held = backend.lock().unwrap();
+                panic!("fixture lock poisoning");
+            })
+            .is_err()
+        );
+        assert!(matches!(
+            Systemd::accept(&backend, [0; 16], b"fixture"),
+            Submission::Immediate(UnlockResult::Unavailable)
+        ));
+        assert_eq!(fs::read(record).unwrap(), history);
+    }
+
     #[test]
     fn rejects_wrong_volume_or_unsupported_header() {
         let uuid = "01234567-89ab-cdef-0123-456789abcdef";

@@ -102,6 +102,9 @@ impl Fixture {
     fn tracker(&self) -> Tracker {
         Tracker::open(&self.temp.path().join("record"), self.owner).unwrap()
     }
+    fn history(&self) -> Vec<u8> {
+        fs::read(self.temp.path().join("record")).unwrap()
+    }
     fn pending(&self, t: &mut Tracker) -> [u8; 16] {
         let Status::Awaiting(id) = t.refresh(self.scan(), &self.proc).unwrap() else {
             panic!("expected pending request")
@@ -286,6 +289,8 @@ fn retirement_survives_disconnect_timeout_and_restart() {
     assert_ne!(id, initial);
     assert_eq!(id, f.pending(&mut t));
     assert_eq!(f.accept(&mut t, initial, SAMPLE), Err(UnlockResult::Stale));
+    empty(&peer);
+    assert_eq!(f.history(), HEADER);
     for pass in [&b"a\0b"[..], b"a\0"] {
         assert_eq!(
             f.accept(&mut t, id, pass),
@@ -298,11 +303,12 @@ fn retirement_survives_disconnect_timeout_and_restart() {
     let mut buf = [0; 256];
     let n = peer.recv(&mut buf).unwrap();
     assert!(buf[..n] == [b"+", SAMPLE, b"\0"].concat());
-    // No network waiter owns the active slot. Absence, local failure and
-    // observation timeout are all insufficient evidence for another handoff.
+    let retired = f.history();
+    assert_eq!(retired.len(), HEADER.len() + ENTRY_SIZE);
+    // Observation can continue while the consumed publication remains visible.
     for snapshot in [f.scan(), Ok(Snapshot::Absent), Err(invalid())] {
         assert!(t.observation(id, snapshot, &f.proc).is_none());
-        assert_eq!(f.accept(&mut t, id, SAMPLE), Err(UnlockResult::Busy));
+        assert_eq!(f.accept(&mut t, id, SAMPLE), Err(UnlockResult::NoPending));
         empty(&peer);
     }
     // Same evidence whether our datagram or the console agent won.
@@ -310,17 +316,78 @@ fn retirement_survives_disconnect_timeout_and_restart() {
         t.observation(id, Ok(Snapshot::Mapped), &f.proc),
         Some(UnlockResult::ObservedUnlocked)
     );
+    assert_eq!(
+        t.accept(
+            id,
+            SAMPLE,
+            Instant::now(),
+            Ok(Snapshot::Mapped),
+            &f.proc,
+            || panic!("unexpected handoff")
+        ),
+        Err(UnlockResult::NoPending)
+    );
+    empty(&peer);
+    assert_eq!(f.history(), retired);
     drop(t);
     let mut t = f.tracker();
     assert_eq!(t.refresh(f.scan(), &f.proc).unwrap(), Status::NotAwaiting);
-    assert_eq!(f.accept(&mut t, id, SAMPLE), Err(UnlockResult::Busy));
+    assert_eq!(f.accept(&mut t, id, SAMPLE), Err(UnlockResult::NoPending));
     empty(&peer);
     fs::remove_file(f.ask.join("ask.1")).unwrap();
     let second = f.make(2);
     let new_id = f.pending(&mut t);
     assert_ne!(new_id, id);
     assert_eq!(f.accept(&mut t, id, SAMPLE), Err(UnlockResult::Stale));
+    assert_eq!(f.pending(&mut t), new_id);
+    empty(&peer);
     empty(&second);
+    assert_eq!(f.history(), retired);
+}
+
+#[test]
+fn withdrawn_requests_with_unrelated_retirement_history() {
+    let f = Fixture::new();
+    let mut t = f.tracker();
+    assert_eq!(
+        f.accept(&mut t, [0; 16], SAMPLE),
+        Err(UnlockResult::NoPending)
+    );
+    assert_eq!(f.history(), HEADER);
+    let first = f.make(1);
+    let id = f.pending(&mut t);
+    // The publication disappears during the final check, after the append.
+    assert_eq!(
+        t.accept(
+            id,
+            SAMPLE,
+            Instant::now() + LOCAL_SUBMISSION,
+            f.scan(),
+            &f.proc,
+            || {
+                fs::rename(f.ask.join("ask.1"), f.temp.path().join("withdrawn"))?;
+                f.scan()
+            }
+        ),
+        Err(UnlockResult::Unavailable)
+    );
+    let retired = f.history();
+    assert_eq!(retired.len(), HEADER.len() + ENTRY_SIZE);
+    assert_eq!(f.accept(&mut t, id, SAMPLE), Err(UnlockResult::NoPending));
+    let second = f.make(2);
+    let next = f.pending(&mut t);
+    fs::remove_file(f.ask.join("ask.2")).unwrap();
+    fs::remove_dir_all(f.proc.join("47")).unwrap();
+    // The only history is for the first publication. The second was withdrawn unused.
+    assert_eq!(f.accept(&mut t, next, SAMPLE), Err(UnlockResult::NoPending));
+    drop(t);
+    assert_eq!(
+        f.accept(&mut f.tracker(), next, SAMPLE),
+        Err(UnlockResult::NoPending)
+    );
+    empty(&first);
+    empty(&second);
+    assert_eq!(f.history(), retired);
 }
 
 #[test]
@@ -342,7 +409,7 @@ fn replacement_before_send_does_not_redirect() {
             f.scan()
         },
     );
-    assert!(status.is_err());
+    assert_eq!(status, Err(UnlockResult::Unavailable));
     empty(&original);
     let replacement = replacement.unwrap();
     empty(&replacement);
@@ -381,6 +448,8 @@ fn expiry_withdrawal_and_loss_of_continuity_invalidate_id() {
     let orig = fs::read_to_string(&path).unwrap();
     fs::write(&path, orig.replace("NotAfter=0", "NotAfter=1")).unwrap();
     assert_eq!(f.accept(&mut t, id, SAMPLE), Err(UnlockResult::NoPending));
+    fs::write(&path, orig.replace("PID=47", "PID=+47")).unwrap();
+    assert_eq!(f.accept(&mut t, id, SAMPLE), Err(UnlockResult::Unavailable));
     fs::write(&path, orig).unwrap();
     let next = f.pending(&mut t);
     assert_ne!(id, next);
@@ -389,6 +458,7 @@ fn expiry_withdrawal_and_loss_of_continuity_invalidate_id() {
     fs::remove_file(path).unwrap();
     assert_eq!(f.accept(&mut t, next, SAMPLE), Err(UnlockResult::NoPending));
     empty(&peer);
+    assert_eq!(f.history(), HEADER);
 }
 
 #[test]
@@ -400,7 +470,7 @@ fn new_publisher_must_wait_for_old_process_to_finish() {
     f.accept(&mut t, id, SAMPLE).unwrap();
     let _ = first.recv(&mut [0; 256]).unwrap();
     fs::remove_file(f.ask.join("ask.1")).unwrap();
-    let _second = f.make(2);
+    let second = f.make(2);
     let old = f.proc.join("47");
     fs::rename(&old, f.proc.join("48")).unwrap();
     fs::create_dir(&old).unwrap();
@@ -414,7 +484,11 @@ fn new_publisher_must_wait_for_old_process_to_finish() {
     )
     .unwrap();
     assert_eq!(t.refresh(f.scan(), &f.proc).unwrap(), Status::NotAwaiting);
-    assert_eq!(f.accept(&mut t, id, SAMPLE), Err(UnlockResult::Busy));
+    let retired = f.history();
+    assert_eq!(f.accept(&mut t, id, SAMPLE), Err(UnlockResult::NoPending));
+    assert_eq!(f.history(), retired);
+    empty(&first);
+    empty(&second);
     fs::remove_dir_all(&old).unwrap();
     assert_eq!(
         t.observation(id, f.scan(), &f.proc),
@@ -503,15 +577,19 @@ fn earlier_consumed_request_cannot_return_after_another_handoff() {
     f.accept(&mut t, id, SAMPLE).unwrap();
     first.recv(&mut [0; 256]).unwrap();
     fs::rename(f.ask.join("ask.1"), f.temp.path().join("hidden")).unwrap();
-    let _second = f.make(2);
+    let second = f.make(2);
     let id = f.pending(&mut t);
     f.accept(&mut t, id, SAMPLE).unwrap();
+    second.recv(&mut [0; 256]).unwrap();
+    let retired = f.history();
     fs::remove_file(f.ask.join("ask.2")).unwrap();
     fs::rename(f.temp.path().join("hidden"), f.ask.join("ask.1")).unwrap();
     for _ in 0..2 {
         assert_eq!(t.refresh(f.scan(), &f.proc).unwrap(), Status::NotAwaiting);
-        assert_eq!(f.accept(&mut t, id, SAMPLE), Err(UnlockResult::Busy));
+        assert_eq!(f.accept(&mut t, id, SAMPLE), Err(UnlockResult::NoPending));
+        assert_eq!(f.history(), retired);
         empty(&first);
+        empty(&second);
         drop(t);
         t = f.tracker();
     }

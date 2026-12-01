@@ -166,11 +166,10 @@ in pkgs.testers.runNixOSTest {
                 server.succeed(f"test /proc/{pid}/exe -ef ${requester}", f"kill -STOP {pid}", timeout=command_limit)
                 try:
                     assert server.succeed(receive_queue, timeout=command_limit).strip() == "0", "expected one empty requester queue"
-                    if case != "service-failed":
-                        client.succeed("rm -f /run/held-busy-{ready,continue,verified}",
-                                       'systemd-run --setenv=PATH="$PATH" '
-                                       f"--unit=held-{case} {fixture} interact held-busy", timeout=command_limit)
-                        client.wait_for_file("/run/held-busy-ready", timeout=timedelta(seconds=30))
+                    client.succeed("rm -f /run/held-no-pending-{ready,continue,verified}",
+                                   'systemd-run --setenv=PATH="$PATH" '
+                                   f"--unit=held-{case} {fixture} interact held-no-pending", timeout=command_limit)
+                    client.wait_for_file("/run/held-no-pending-ready", timeout=timedelta(seconds=30))
                     client.succeed('systemd-run --setenv=PATH="$PATH" '
                                    f"--unit={case} {fixture} interact {case}", timeout=command_limit)
                     server.wait_until_succeeds(f'test "$({receive_queue})" -gt 0', timeout=timedelta(seconds=30))
@@ -193,11 +192,14 @@ in pkgs.testers.runNixOSTest {
                     authorize(cid)
                     assert client.succeed("peerunlock --identity-file /run/client.key " + status, timeout=command_limit).split() == [
                         sid, "not", "awaiting", "unlock", "direct"]
-                    if case != "service-failed":
+                    if case == "service-failed":
+                        server.succeed(f"test ! -e {ask}", timeout=command_limit)
+                    else:
                         assert request("${vault}") == ask
-                        client.succeed("touch /run/held-busy-continue", timeout=command_limit)
-                        client.wait_for_file("/run/held-busy-verified", timeout=timedelta(seconds=30))
-                        assert int(server.succeed(extent, timeout=command_limit)) == before + 56
+                    client.succeed("touch /run/held-no-pending-continue", timeout=command_limit)
+                    client.wait_for_file("/run/held-no-pending-verified", timeout=timedelta(seconds=30))
+                    assert int(server.succeed(extent, timeout=command_limit)) == before + 56
+                    if case != "service-failed":
                         # Late completion after a timed-out or disconnected
                         # client and a daemon restart, with no second answer.
                         server.succeed(f"kill -CONT {pid}", timeout=command_limit)

@@ -118,8 +118,10 @@ and trust checks. Incompatible wire changes require a new ALPN.
 ## Status and local request lifetime
 
 A response is a snapshot for the single configured local unlock target. An
-available source reports either one pending request with an ID, or no pending
-request. An unconfigured or failed source reports unavailable and omits the ID.
+available source reports either one request eligible for remote submission with
+an ID, or no eligible request. An unconfigured or failed source reports
+unavailable and omits the ID. A status query also reports unavailable when
+it cannot acquire the systemd backend lock for its snapshot.
 None of these snapshots establishes that a device unlocked or boot completed.
 
 The server assigns an opaque ID when a request becomes current. All authorized
@@ -136,7 +138,9 @@ server. An ID grants no authority.
 1. Resolve one alias or explicit endpoint ID. Retain this address and the client
    identity for the operation. Authenticate and request status on connection one.
 2. Validate the response and FIN, then close connection one. Only an awaiting
-   status leads to a hidden terminal prompt. Human entry has no network deadline.
+   status leads to a prompt. The CLI displays the authenticated peer ID and
+   passphrase prompt on the verified input terminal after disabling and checking
+   echo. Human entry has no network deadline.
 3. Dial the retained ID on connection two. Complete a fresh authenticated
    handshake and obtain separately authorized stream credit. Write the complete
    282-byte padded frame in one application write, then send FIN. There is
@@ -162,9 +166,9 @@ Neither an additional attempt identifier nor a replay database is needed.
 | --- | --- | --- |
 | 0 | Confirmed unlock attributable to this attempt | Complete and remove request. Boot completion is separate. |
 | 1 | Backend confirmed incorrect passphrase | Retire the ID. A still-pending request gets a fresh ID for a fresh interactive attempt. |
-| 2 | Stale or invalid ID | Leave the current request intact. |
-| 3 | No pending request | No local attempt. |
-| 4 | Another attempt is active | Reject immediately. |
+| 2 | The ID differs from the current eligible request | Leave the current request intact. |
+| 3 | No eligible remote unlock request | Reject without local delivery. This includes an already mapped target and a still-visible retired publication. |
+| 4 | Local backend temporarily busy | Reject immediately. A status check or outcome observation can hold the same lock as acceptance. |
 | 5 | Backend unavailable or a known local operation failure | No success or incorrect-passphrase inference. The simulator invalidates continuity on local failure. |
 | 6 | Backend cannot verify this attempt's outcome | Invalidate uncertain state. Preserve a separately observed replacement or withdrawal. |
 | 7 | Configured target observed unlocked, cause unverified | Point-in-time mapping observation. CLI exit 0 with unknown cause (previously exit 6). Complete frame `00 00 00 03 82 05 07`. |

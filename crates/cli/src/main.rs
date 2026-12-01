@@ -316,11 +316,10 @@ async fn run_unlock(ep: &Endpoint, addr: iroh::EndpointAddr) -> Result<ExitCode,
         let observation = network::query(ep, addr.clone()).await.map_err(error_text)?;
         let id = match observation.status {
             Status::Unavailable => return Err("status unavailable"),
-            Status::NotAwaiting => return Err("no pending unlock request"),
+            Status::NotAwaiting => return Err("no eligible remote unlock request"),
             Status::Awaiting(id) => id,
         };
-        eprintln!("Authenticated server {} is awaiting unlock.", addr.id);
-        let secret = terminal::prompt().await?;
+        let secret = terminal::prompt(observation.server).await?;
         let submission = network::SubmissionConnection::open(ep, addr)
             .await
             .map_err(error_text)?;
@@ -339,8 +338,8 @@ async fn run_unlock(ep: &Endpoint, addr: iroh::EndpointAddr) -> Result<ExitCode,
         Ok(UnlockResult::Unlocked) => (0, "Disk unlocked."),
         Ok(UnlockResult::Incorrect) => (3, "Incorrect passphrase."),
         Ok(UnlockResult::Stale) => (4, "Stale unlock request."),
-        Ok(UnlockResult::NoPending) => (4, "No pending unlock request."),
-        Ok(UnlockResult::Busy) => (4, "Another attempt is in progress."),
+        Ok(UnlockResult::NoPending) => (4, "No eligible remote unlock request."),
+        Ok(UnlockResult::Busy) => (4, "Local backend temporarily busy."),
         Ok(UnlockResult::Unavailable) => (4, "Local backend unavailable or operation failed."),
         Ok(UnlockResult::ObservedUnlocked) => (
             0,

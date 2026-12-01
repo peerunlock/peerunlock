@@ -126,11 +126,11 @@ def interact(action, identity="client"):
         if action == "revoked":
             answer(child, "vault", b"passphrase not submitted: unauthorized", 1)
         else:
-            answer(child, "vault", b"No pending unlock request.", 4)
+            answer(child, "vault", b"No eligible remote unlock request.", 4)
         Path(f"/run/{action}-verified").touch()
-    elif action in ("held-stale", "held-busy"):
+    elif action in ("held-stale", "held-no-pending"):
         gate(action)
-        message = b"Stale unlock request." if action == "held-stale" else b"Another attempt is in progress."
+        message = b"Stale unlock request." if action == "held-stale" else b"No eligible remote unlock request."
         answer(child, "vault", message, 4)
         Path(f"/run/{action}-verified").touch()
     elif action == "boot":

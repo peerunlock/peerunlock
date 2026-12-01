@@ -114,6 +114,9 @@ be needed. No stored disk-unlocking credentials are required.
 - [x] **SEC-003 risk accepted for experimental v0.1.0.** Retain DNS and HTTPS/Pkarr
       discovery. The separate client availability risk is non-blocking and upstream
       correction is deferred. [Discovery disposition](review/10-sec-002-containment.md#upstream-and-sec-003)
+- [ ] Complete maintainer review of the SEC-004 unlock rejection and SEC-005
+      terminal binding corrections. The maintainer reported that the root
+      `nix flake check` passed. [Remediation and qualification](review/11-sec-004-005-remediation.md)
 - [ ] Qualify the published NixOS 26.11 release and requalify the locked
       development baseline at release time. [Baseline procedure](CONTRIBUTING.md#qualify-a-nixpkgs-baseline)
 - [ ] Document setup, pairing, key rotation, revocation, failure modes and
@@ -122,8 +125,7 @@ be needed. No stored disk-unlocking credentials are required.
 - [ ] Complete the final security and regression assessment, review release
       readiness and prepare experimental v0.1.0.
 
-Planned engineering work includes SEC-004 (truthful busy/result semantics),
-SEC-005 (safe terminal interaction), the simplification and minimalism review,
+Planned engineering work includes the simplification and minimalism review,
 investigation of static Linux linking, and improvements to build and qualification
 efficiency. LAN discovery and supplemental address hints are planned follow-ups.
 

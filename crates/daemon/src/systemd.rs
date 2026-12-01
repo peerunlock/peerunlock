@@ -18,7 +18,7 @@ use std::{
         unix::fs::{MetadataExt, OpenOptionsExt},
     },
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, TryLockError},
     time::{Duration, Instant},
 };
 use target::Target;
@@ -196,7 +196,6 @@ impl Tracker {
         proc_root: &Path,
         recheck: impl FnOnce() -> io::Result<Snapshot>,
     ) -> Result<(), UnlockResult> {
-        let mapped = matches!(snapshot, Ok(Snapshot::Mapped));
         let result = match self.refresh(snapshot, proc_root) {
             Ok(Status::Awaiting(current)) if current != id => UnlockResult::Stale,
             Ok(Status::Awaiting(_)) if passphrase.contains(&0) => {
@@ -208,7 +207,6 @@ impl Tracker {
                 }
                 UnlockResult::Unavailable
             }
-            Ok(Status::NotAwaiting) if !mapped && !self.consumed.is_empty() => UnlockResult::Busy,
             Ok(Status::NotAwaiting) => UnlockResult::NoPending,
             _ => UnlockResult::Unavailable,
         };
@@ -316,8 +314,12 @@ impl Systemd {
     }
 
     pub fn accept(source: &Arc<Mutex<Self>>, id: [u8; 16], passphrase: &[u8]) -> Submission {
-        let Ok(mut locked) = source.try_lock() else {
-            return Submission::Immediate(UnlockResult::Busy);
+        let mut locked = match source.try_lock() {
+            Ok(locked) => locked,
+            Err(TryLockError::WouldBlock) => return Submission::Immediate(UnlockResult::Busy),
+            Err(TryLockError::Poisoned(_)) => {
+                return Submission::Immediate(UnlockResult::Unavailable);
+            }
         };
         let Self { target, state } = &mut *locked;
         let deadline = Instant::now() + LOCAL_SUBMISSION;

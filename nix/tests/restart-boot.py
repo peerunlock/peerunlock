@@ -60,7 +60,7 @@ for case in (("pressure",) if reserve else ("observe", "pressure", "limit", "sto
             release()
             expect("ready")
             if case == "observe":
-                client.succeed("rm -f /run/{held-stale,held-busy,boot}-{continue,ready,result,verified}", timeout=short)
+                client.succeed("rm -f /run/{held-stale,held-no-pending,boot}-{continue,ready,result,verified}", timeout=short)
                 job("before-abnormal", "held-stale")
                 release()
                 expect("reconnected")
@@ -68,7 +68,7 @@ for case in (("pressure",) if reserve else ("observe", "pressure", "limit", "sto
                 assert "unauthorized" in client.fail(status("other"), timeout=short)
                 client.succeed("touch /run/held-stale-continue", timeout=short)
                 client.wait_for_file("/run/held-stale-verified", timeout=short)
-                job("before-retirement", "held-busy", "spare")
+                job("before-retirement", "held-no-pending", "spare")
                 job("one-delivery", "boot")
                 release()
                 expect("frozen")
@@ -79,8 +79,8 @@ for case in (("pressure",) if reserve else ("observe", "pressure", "limit", "sto
                 release()
                 expect("retired")
                 wait_status("not awaiting unlock")
-                client.succeed("touch /run/held-busy-continue", timeout=short)
-                client.wait_for_file("/run/held-busy-verified", timeout=short)
+                client.succeed("touch /run/held-no-pending-continue", timeout=short)
+                client.wait_for_file("/run/held-no-pending-verified", timeout=short)
                 client.wait_until_succeeds("test -s /run/boot-result", timeout=boot_limit)
                 result = client.succeed("cat /run/boot-result", timeout=short)
                 assert result.startswith("5 ") and "interrupted before a valid result" in result
