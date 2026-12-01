@@ -54,10 +54,15 @@ hardware authenticity, boot integrity or physical location.
 
 ## Resource availability
 
-Iroh 1.5.0 retains address translations influenced by reachable peers. Preserving
-memory for the local password agent and cryptsetup under a service-local ceiling
-remains a release gate. CPU, bandwidth and shared kernel pressure can still deny
-remote access. Separately, an accepted oversized HTTPS discovery response from
+Iroh 1.5.0 retains address translations influenced by reachable peers. The NixOS
+initrd module requests a 64 MiB service memory ceiling, zero service swap,
+cgroup OOM group killing and rate-limited abnormal-failure restart. The
+maintainer reports that the Stage B automated gate passed. Its two installed
+profiles exercise effective kernel limits and independent console recovery
+with 64 MiB charged across the daemon and fixture cgroups.
+Repeated service failures can deny remote unlocking, including after start-rate
+limiting. CPU, bandwidth, shared kernel resources and infrastructure outages
+can also deny service. Separately, an accepted oversized HTTPS discovery response from
 a provider, its redirect destination or a provider fault can consume client
 memory. The maintainer accepts this client availability risk for experimental
 v0.1.0 to retain discovery redundancy. Reassess on dependency or lookup-role

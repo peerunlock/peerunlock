@@ -68,6 +68,7 @@ import (nixpkgs + "/nixos") {
           directBind = "0.0.0.0:4477";
         };
         systemd.services = {
+          peerunlock.postStop = lib.mkIf (!measure) (builtins.readFile ./service-stop-evidence.sh);
           initrd-nixos-copy-secrets.serviceConfig.ExecStartPost = "/bin/test ! -s /etc/peerunlock/identity";
           # Fixed observations on the actual generated unit. Neither hook can
           # unlock anything or run commands received over the network.
@@ -189,7 +190,12 @@ import (nixpkgs + "/nixos") {
           };
           fixture-invalid-identity = fault "/bin/truncate -s 0 /etc/peerunlock/identity";
           fixture-absent-identity = fault "/bin/rm -- /etc/peerunlock/identity";
-          fixture-invalid-history = fault "/bin/touch /run/peerunlockd.attempt";
+          fixture-invalid-history = (fault "/bin/touch /run/peerunlockd.attempt") // {
+            postStart = ''
+              printf 'PUHIST1\nx' > /run/peerunlockd.attempt
+              stat -c %i /run/peerunlockd.attempt > /run/fixture-corrupt-inode
+            '';
+          };
         };
       };
       # This is the installed stage-2 test service. Its own greeting and

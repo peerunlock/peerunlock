@@ -1,5 +1,6 @@
-{ pkgs, packages, nixpkgs, self, measure ? false }:
+{ pkgs, packages, nixpkgs, self, measure ? false, reserve ? false }:
 
+assert !(measure && reserve);
 let
   inherit (pkgs) lib;
   system = pkgs.stdenv.hostPlatform.system;
@@ -50,7 +51,8 @@ let
   disk = { diskImage = "./installed.qcow2"; diskSize = 8192; useDefaultFilesystems = false; };
   python = pkgs.python3.withPackages (p: [ p.pexpect ]);
 in pkgs.testers.runNixOSTest {
-  name = if measure then "peerunlock-initrd-measurements" else "peerunlock-encrypted-boot";
+  name = if measure then "peerunlock-initrd-measurements"
+    else if reserve then "peerunlock-initrd-recovery-reserve" else "peerunlock-encrypted-boot";
   qemu.forceAccel = true;
   defaults.virtualisation.restrictNetwork = true;
   nodes.client = {
@@ -71,7 +73,7 @@ in pkgs.testers.runNixOSTest {
       additionalPaths = [
         self.outPath nixpkgs.outPath enrollmentFlake
         pkgs.makeInitrdNGTool pkgs.cpio pkgs.gzip pkgs.stdenvNoCC
-      ] ++ warm template ++ lib.optionals (!measure) (warm (templateFor "/etc/peerunlock/previous"));
+      ] ++ warm template ++ lib.optionals (!measure && !reserve) (warm (templateFor "/etc/peerunlock/previous"));
     };
     environment.systemPackages = [
       pkgs.nixos-install pkgs.nixos-enter packages.peerunlockd pkgs.parted
@@ -99,7 +101,7 @@ in pkgs.testers.runNixOSTest {
     installBootLoader = false;
     efi.keepVariables = false;
     mountHostNixStore = false;
-    memorySize = 2048;
+    memorySize = if reserve then 4096 else 2048;
     cores = 2;
     fileSystems."/" = { device = "/dev/mapper/cryptroot"; fsType = "ext4"; };
   };
@@ -109,6 +111,7 @@ in pkgs.testers.runNixOSTest {
     ''
       enrollment_flake = "${enrollmentFlake}"
       measure = ${if measure then "True" else "False"}
+      reserve = ${if reserve then "True" else "False"}
       revision = "${self.rev or (self.dirtyRev or "unknown")}"
       peerunlock_source = "${self.outPath}"
       nixpkgs_revision = "${nixpkgs.rev or "unknown"}"

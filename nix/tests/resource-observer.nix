@@ -1,5 +1,6 @@
 # Opt-in only, shared between the installed measurement and manual network lab.
 { ... }: {
+  boot.initrd.systemd.services.peerunlock.postStop = builtins.readFile ./service-stop-evidence.sh;
   boot.initrd.systemd.services.fixture-resources = {
     wantedBy = [ "initrd.target" ];
     before = [ "peerunlock.service" "initrd-switch-root.target" "shutdown.target" ];

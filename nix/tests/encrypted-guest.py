@@ -24,7 +24,8 @@ volumes = {
 }
 
 
-def prepare():
+def prepare(profile="direct"):
+    assert profile in ("direct", "reserve")
     # Refuse anything except the harness's blank, unmounted 8 GiB virtio disk.
     assert disk.resolve(strict=True) == Path("/dev/vda")
     assert run("blockdev", "--getsize64", disk).strip() == str(8192 << 20).encode()
@@ -41,11 +42,12 @@ def prepare():
     # environment, disk file, store or console log.
     sid = Path("/run/test-server-id").read_bytes().strip()
     secret = hashlib.sha256(b"peerunlock-vm-only/vault" + sid).hexdigest().encode()
+    kdf = (["--pbkdf-memory", "1048576", "--pbkdf-parallel", "2", "--pbkdf-force-iterations", "4"]
+           if profile == "reserve" else ["--pbkdf-memory", "32768", "--iter-time", "200"])
     for name, (part, uuid) in volumes.items():
         raw = f"{disk}-part{part}"
         run("cryptsetup", "luksFormat", "--batch-mode", "--type", "luks2",
-            "--uuid", uuid, "--pbkdf", "argon2id", "--pbkdf-memory", "32768",
-            "--iter-time", "200", "--key-file", "-", raw, data=secret)
+            "--uuid", uuid, "--pbkdf", "argon2id", *kdf, "--key-file", "-", raw, data=secret)
         run("cryptsetup", "open", "--key-file", "-", raw, name, data=secret)
     run("mkfs.ext4", "-q", "/dev/mapper/cryptroot")
     run("mkswap", "/dev/mapper/cryptswap")
@@ -157,7 +159,7 @@ def recover(reader):
     inspect("/", profile, "identity", reader)
 
 
-def verify(sid, attempts, fault):
+def verify(sid, attempts, fault, profile="direct"):
     assert Path("/run/fixture-started-locked").is_file()
     assert Path("/encrypted-root-marker").read_text() == sid
     private_file(source)
@@ -179,6 +181,10 @@ def verify(sid, attempts, fault):
         assert len(header["keyslots"]) == 1 and not header["tokens"]
         kdf = next(iter(header["keyslots"].values()))["kdf"]
         assert kdf["type"] == "argon2id"
+        if profile == "reserve":
+            assert (kdf["memory"], kdf["time"], kdf["cpus"]) == (1048576, 4, 2)
+        elif fault == "restart-pressure":
+            assert (kdf["memory"], kdf["cpus"]) == (32768, 2)
         print(name, "Argon2id keyslot parameters", {k: kdf[k] for k in ("memory", "time", "cpus")})
         mapping = Path("/dev/mapper", name)
         dm = Path("/sys/class/block", mapping.resolve(strict=True).name)
@@ -187,6 +193,7 @@ def verify(sid, attempts, fault):
         assert slave.name == raw.name and (dm / "dm/suspended").read_text().strip() == "0"
         print(f"{name} on {raw} with LUKS2 UUID {uuid}")
     root = os.stat("/dev/mapper/cryptroot").st_rdev
+    assert b"rw" in run("findmnt", "-no", "OPTIONS", "-M", "/").strip().split(b",")
     assert os.stat("/").st_dev == root
     assert os.stat("/nix/store").st_dev == root
     swap, = Path("/proc/swaps").read_text().splitlines()[1:]
@@ -207,7 +214,8 @@ def verify(sid, attempts, fault):
     if fault in ("invalid-identity", "absent-identity"):
         assert not record.exists()
     elif fault == "invalid-history":
-        assert record.read_bytes() == b""
+        assert record.read_bytes() == b"PUHIST1\nx"
+        assert record.stat().st_ino == int(Path("/run/fixture-corrupt-inode").read_text())
     else:
         history = record.read_bytes()
         assert history.startswith(b"PUHIST1\n") and len(history) == 8 + 56 * int(attempts)
@@ -250,37 +258,58 @@ def failed_start():
     assert all(r.get("MESSAGE_ID") != "5eb03494b6584870a536b337290809b3" for r in rows)
 
 
-def pressure_result(folder=Path("/run/fixture-pressure")):
-    recovered = (folder / "recovered").read_text().strip()
-    restarted, count, held = recovered.split()
-    assert count == "1" and 0 < int(held) <= 33554432
-    attempts = []
-    for number in ("1", "2"):
-        fields = {name: (folder / number / name).read_text().strip() for name in
-                  ("start", "termination", "before", "after", "events", "peak", "result")}
-        start, group, limit, swap, oom_group = fields["start"].split()
-        assert group.endswith("/fixture-pressure.service") and (limit, swap, oom_group) == ("33554432", "0", "1")
-        before, after = (dict(line.split() for line in fields[key].splitlines()) for key in ("before", "after"))
-        for event in ("max", "oom", "oom_kill", "oom_group_kill"):
-            assert int(after[event]) > int(before[event]), f"missing local {event} increment"
-        stopped, code, status = fields["termination"].split()
-        assert (fields["result"], code, status) == ("oom-kill", "killed", "KILL")
-        assert float(start) <= float(stopped)
-        attempts.append(fields)
-    first_stop = float(attempts[0]["termination"].split()[0])
-    second_start = float(attempts[1]["start"].split()[0])
-    root_open = float((folder.parent / "fixture-root-open").read_text())
-    delay = round(float(restarted) - first_stop, 2)  # /proc/uptime has centisecond resolution.
-    assert delay >= 5 and float(restarted) <= second_start <= root_open
-    print(json.dumps(dict(attempts=attempts, recovered=recovered, stop_hook_to_restart_s=delay,
-                          root_completed_uptime_s=root_open)))
+def pressure_result(profile, folder=Path("/run/fixture-pressure")):
+    victim, pid, group = (folder / "victim").read_text().split()
+    allocator, membership = (folder / "allocator").read_text().split()
+    assert int(allocator) != int(pid) and group.startswith("/sys/fs/cgroup/") and group.endswith("/peerunlock.service")
+    assert membership == "0::" + group.removeprefix("/sys/fs/cgroup")
+    stops = folder.parent / "fixture-peer-stops"
+    stop = stops / victim
+    result = (stop / "result").read_text().strip()
+    assert result == "oom-kill killed KILL", result
+
+    def counters(path):
+        return {k: int(v) for k, v in (line.split() for line in path.read_text().splitlines())}
+
+    before, after = counters(folder / "before"), counters(stop / "events")
+    for event in ("max", "oom", "oom_kill", "oom_group_kill"):
+        assert after[event] > before[event], f"missing local {event} increment"
+    peak = int((stop / "peak").read_text())
+    assert peak > 0
+
+    samples = {}
+    for name in ("charged", "swap-open"):
+        stamp, peer, fixture = (folder / name).read_text().splitlines()
+        uptime, invocation = stamp.split()
+        assert invocation != victim
+        sample = dict(uptime=float(uptime), invocation=invocation)
+        for row, unit, mib in [(peer, "peerunlock.service", 56), (fixture, "fixture-restart@pressure.service", 8)]:
+            label, shmem, current, swap = row.split()
+            assert label == unit and min(int(shmem), int(current)) >= (mib << 20) and swap == "0", row
+            sample[unit] = dict(shmem=int(shmem), current=int(current), swap=int(swap))
+        samples[name] = sample
+    new = samples["charged"]["invocation"]
+    assert new == samples["swap-open"]["invocation"] and {p.name for p in stops.iterdir()} == {new, victim}
+    assert (stops / new / "result").read_text().split()[0] == "success"
+    restart_before, restart_after = counters(folder / "restart-before"), counters(stops / new / "events")
+    for event in ("max", "oom", "oom_kill", "oom_group_kill"):
+        assert restart_before[event] == restart_after[event], (event, restart_before, restart_after)
+    root_at = float((folder.parent / "fixture-root-open").read_text())
+    assert samples["charged"]["uptime"] <= root_at <= samples["swap-open"]["uptime"]
+    kdf_bytes = {"direct": 32 << 20, "reserve": 1 << 30}[profile]
+    kdf_peaks = {name: int((folder / f"{name}-peak").read_text()) for name in volumes}
+    assert all(size >= kdf_bytes for size in kdf_peaks.values()), kdf_peaks
+    print(json.dumps(dict(victim=victim, main_pid=int(pid), allocator_pid=int(allocator), cgroup=group,
+                          allocator_membership=membership,
+                          result=result, before=before, after=after, peak=peak, samples=samples, root_at=root_at,
+                          restart_before=restart_before, restart_after=restart_after, kdf_peaks=kdf_peaks)))
 
 
-def select_fault(name):
+def select_fault(name, boot="/boot"):
     recovery = ("invalid-identity", "absent-identity", "invalid-history", "offline", "console", "console-repeat", "console-control",
-                "restart-limit", "restart-stop", "restart-switch")
+                "restart-limit", "restart-stop", "restart-switch", "restart-pressure")
     assert name in (*recovery, "link-loss", "restart-observe", "restart-shutdown", "none")
-    path = entry(Path("/boot"))
+    path = entry(Path(boot))
     lines = path.read_text().splitlines()
     index, = [i for i, line in enumerate(lines) if line.startswith("options ")]
     args = [a for a in lines[index].split() if not a.startswith("rd.systemd.wants=fixture-")

@@ -78,12 +78,32 @@ cleverness or premature optimization.
 
 ## Validation
 
-Follow [CONTRIBUTING.md](CONTRIBUTING.md) for development checks and reporting.
-Agents run relevant Cargo checks and `git diff --check` in their available
-environment. The primary, authoritative gate for ordinary development is
-`nix flake check`. The human maintainer runs it directly from the repository
-root outside the agent sandbox, using the Nixpkgs revision in `flake.lock`.
-For Nix changes, report this command and the relevant package build commands.
+Root `nix flake check` is the single authoritative automated qualification
+gate. Include all mandatory deterministic functional, integration and security
+regressions in that gate on their applicable platforms. Keep each check
+independently executable for development and failure diagnosis. Integrate new
+mandatory checks into the existing `qualify` app for each applicable NixOS
+baseline. An additional mandatory qualification command outside the root gate
+requires explicit maintainer approval.
+
+Prefer extending the existing qualification infrastructure. Reuse derivations,
+compiled artifacts, VM installations and test fixtures wherever security isolation
+and test correctness permit. Avoid redundant compilation, equivalent derivations
+and unnecessary VM runs. Account for build time, resource consumption, test
+maintainability and developer experience. Preserve coverage when reducing
+execution time.
+
+Keep manual hardware, public-network and cellular qualification separate where
+automation is impractical. Keep optional benchmarks, resource characterization
+and exploratory measurements separately invokable.
+
+The human maintainer executes authoritative Nix builds and privileged VM
+qualification outside the agent jail, running the root gate with the Nixpkgs
+revision in `flake.lock`. Agents run relevant Cargo checks and `git diff --check`
+in their available environment. Report a check as passing only after it has run
+successfully. For Nix changes, report the root command and relevant package
+build commands for diagnosis. Follow the [contributor workflow](CONTRIBUTING.md)
+for development checks and reporting.
 
 The optional `qualify` app supplements the locked gate for alternative
 baselines, exact-revision runs, individual checks and log retrieval. Keep its

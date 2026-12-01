@@ -73,6 +73,6 @@ in {
   environment.systemPackages = [ daemon pkgs.cryptsetup pkgs.iproute2 ]
     ++ lib.optional settings.relayOnly pkgs.nftables
     ++ lib.optional (settings.measureResources or false) (pkgs.writeShellScriptBin "lab-resource-summary" ''
-      exec ${pkgs.python3}/bin/python3 -I ${../tests/resource-summary.py} /run/peerunlock-resources.tsv --live
+      exec ${pkgs.python3}/bin/python3 -I ${../tests/resource-summary.py} /run/peerunlock-resources.tsv --live "$@"
     '');
 }

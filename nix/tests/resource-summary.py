@@ -10,6 +10,8 @@ GUEST = ("total_kib", "available_kib", "swap_total_kib", "swap_free_kib", "root_
 PEER = "peerunlock.service"
 ROOT = "systemd-cryptsetup@cryptroot.service"
 SWAP = "systemd-cryptsetup@cryptswap.service"
+CAP = 64 << 20
+LIMIT_EVENTS = ("max", "oom", "oom_kill", "oom_group_kill")
 
 
 def numbers(keys, fields):
@@ -34,6 +36,7 @@ def summarize(raw, journal=""):
         elif kind == "daemon":
             generations.append(dict(at=stamp, path=fields[2], pid=int(fields[3]),
                                     inode=int(fields[4]) if fields[4] != "NA" else None,
+                                    root_mapped=samples[stamp]["guest"]["root_mapped"],
                                     hierarchy={}, unit={}, events={}))
         elif kind == "limit":
             generations[-1]["hierarchy"].setdefault(fields[2], {})[fields[3]] = fields[4]
@@ -126,12 +129,68 @@ def summarize(raw, journal=""):
                 manager_peaks=final_peaks, evidence_gaps=gaps)
 
 
+def service_stops(directory=Path("/run/fixture-peer-stops")):
+    """Final leaf counters retained by the qualification-only stop hook."""
+    if not directory.exists():
+        return {}
+    stops = {}
+    for invocation in directory.iterdir():
+        stop = dict(result=(invocation / "result").read_text().strip(), peak=int((invocation / "peak").read_text()))
+        for name in ("events", "tree-events"):
+            rows = (invocation / name).read_text().splitlines()
+            stop[name] = {k: int(v) for k, v in (line.split() for line in rows)}
+        stops[invocation.name] = stop
+    return stops
+
+
+def check_policy(summary):
+    assert summary["metadata"]["filesystem"] == "cgroup2fs"
+    assert summary["generations"], "missing live peerunlockd"
+    for generation in summary["generations"]:
+        unit = generation["unit"]
+        path = generation["path"]
+        assert generation["root_mapped"] == 0, "policy snapshot must precede root activation"
+        assert unit["SystemState"] in ("initializing", "starting"), unit["SystemState"]
+        assert path.endswith("/peerunlock.service") and path == unit["ControlGroup"]
+        assert str(generation["pid"]) == unit["MainPID"] and generation["inode"] and unit["InvocationID"]
+        expected = dict(MemoryAccounting="yes", MemoryMax=str(CAP), EffectiveMemoryMax=str(CAP), MemorySwapMax="0",
+                        OOMPolicy="kill", Restart="on-abnormal", RestartUSec="5s", StartLimitBurst="3",
+                        StartLimitAction="none", FailureAction="none", TimeoutStopUSec="4s")
+        for key, value in expected.items():
+            assert unit[key] == value, (key, unit[key], value)
+        assert unit["StartLimitIntervalUSec"] in ("1min", "60s")
+        # Unset startup maxima are reported as infinity. The locked boot's
+        # actual leaf files below distinguish inheritance from a weaker override.
+        for key, normal in (("StartupMemoryMax", str(CAP)), ("StartupMemorySwapMax", "0")):
+            assert unit[key] in ("infinity", normal), (key, unit[key])
+        for key in ("Before", "Conflicts"):
+            assert {"initrd-switch-root.target", "shutdown.target"} <= set(unit[key].split()), (key, unit[key])
+        hierarchy = generation["hierarchy"]
+        for parent in Path(path).parents:
+            for key in ("cgroup.controllers", "cgroup.subtree_control"):
+                assert "memory" in hierarchy[str(parent)][key].split(), (parent, key)
+        leaf = hierarchy[path]
+        assert (leaf["memory.max"], leaf["memory.swap.max"], leaf["memory.oom.group"]) == (str(CAP), "0", "1"), leaf
+        effective = generation["hierarchical_limits"]
+        assert (effective["memory.max"], effective["memory.swap.max"]) == (CAP, 0), effective
+
+
+def check_ordinary(stops):
+    assert len(stops) == 1, f"expected one completed service invocation, observed {list(stops)}"
+    stop, = stops.values()
+    assert stop["result"].split()[0] == "success", stop
+    assert 0 < stop["peak"] < CAP, stop
+    for name in ("events", "tree-events"):
+        assert all(stop[name][key] == 0 for key in LIMIT_EVENTS), stop
+    return CAP - stop["peak"]
+
+
 def unit_events():
     # Manager job/exit/resource fields only. No journal messages or command lines.
     fields = "UNIT,MESSAGE_ID,INVOCATION_ID,N_RESTARTS,UNIT_RESULT,JOB_RESULT,EXIT_CODE,EXIT_STATUS,MEMORY_PEAK,CPU_USAGE_NSEC"
     units = ["peerunlock.service", "initrd-switch-root.target", "initrd-switch-root.service", "shutdown.target",
              "systemd-cryptsetup@cryptroot.service", "systemd-cryptsetup@cryptswap.service",
-             "systemd-ask-password-console.service", "fixture-pressure.service", "fixture-resources.service"]
+             "systemd-ask-password-console.service", "fixture-resources.service"]
     data = subprocess.check_output(["journalctl", "-b", "-o", "json", "--output-fields=" + fields,
                                     *["UNIT=" + u for u in units]])
     for line in data.splitlines():
@@ -141,14 +200,28 @@ def unit_events():
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] == ["--unit-events"]:
+    if sys.argv[1:] == ["--service-stops"]:
+        print(json.dumps(service_stops()))
+    elif sys.argv[1:] == ["--unit-events"]:
         for event in unit_events():
             print(json.dumps(event))
     else:
         raw = Path(sys.argv[1]).read_text()
         journal = ""
-        if sys.argv[2:] == ["--live"]:
+        live = sys.argv[2:] in (["--live"], ["--live", "--check-policy"])
+        if live:
             journal = "\n".join(map(json.dumps, unit_events()))
-        elif len(sys.argv) == 3:
+        elif len(sys.argv) == 3 and not sys.argv[2].startswith("--"):
             journal = Path(sys.argv[2]).read_text()
-        print(json.dumps(summarize(raw, journal), indent=2))
+        elif sys.argv[2:]:
+            sys.exit("expected SAMPLES [JOURNAL | --live [--check-policy]]")
+        summary = summarize(raw, journal)
+        if live:
+            summary["service_stops"] = service_stops()
+        print(json.dumps(summary, indent=2))
+        if sys.argv[2:] == ["--live", "--check-policy"]:
+            assert not summary["evidence_gaps"], summary["evidence_gaps"]
+            check_policy(summary)
+            headroom = check_ordinary(summary["service_stops"])
+            assert [g["unit"]["InvocationID"] for g in summary["generations"]] == list(summary["service_stops"])
+            print(f"Ordinary peak left {headroom} bytes below MemoryMax", file=sys.stderr)

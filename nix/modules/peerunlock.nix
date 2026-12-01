@@ -226,6 +226,8 @@ in {
       unitConfig = {
         DefaultDependencies = false;
         JobTimeoutSec = "30s";
+        StartLimitIntervalSec = lib.mkDefault "60s";
+        StartLimitBurst = lib.mkDefault 3;
       };
       serviceConfig = {
         Type = "exec";
@@ -238,7 +240,12 @@ in {
           ++ lib.concatMap (id: [ "--authorized-peer" id ]) peers
           ++ lib.optionals (cfg.directBind != null) [ "--direct-bind" cfg.directBind ]
         );
-        Restart = "no";
+        MemoryAccounting = lib.mkDefault true;
+        MemoryMax = lib.mkDefault "64M";
+        MemorySwapMax = lib.mkDefault 0;
+        OOMPolicy = lib.mkDefault "kill";
+        Restart = lib.mkDefault "on-abnormal";
+        RestartSec = lib.mkDefault "5s";
         TimeoutStartSec = "30s";
         TimeoutStopSec = "4s";
         UMask = "0077";

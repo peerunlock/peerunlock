@@ -53,12 +53,12 @@ database fetch or missing scanner leaves the audit pending.
 
 ## Maintainer qualification
 
-For ordinary development, the human maintainer runs the primary, authoritative
-gate from the repository root outside the agent sandbox. The command uses the
-Nixpkgs revision in the project's `flake.lock`.
+The human maintainer runs the single authoritative automated qualification gate
+from the repository root, outside the agent jail. It uses the Nixpkgs revision
+in the project's `flake.lock`.
 
 ```sh
-nix flake check
+nix flake check -L
 ```
 
 For full Linux qualification, use a native x86_64-linux or aarch64-linux builder
@@ -68,10 +68,16 @@ features enabled, and QEMU EFI support for that architecture.
 This gate covers package builds, workspace tests, formatting and Clippy. On
 Linux it also checks the initrd module and images, two-machine connectivity,
 LUKS2 unlocking and systemd password caching on secondary disks, and encrypted
-boot in an installed EFI guest. Its `qualify` check runs the packaged app's
-`--help` and the deterministic behavioral tests. Those tests use local mocks
-for Nix and channel requests, so they run offline without a nested flake check.
+boot on both reference RAM and KDF profiles. Its `qualify` check runs the
+packaged app's help, compares its list with the exported Linux checks and runs
+the offline behavioral tests using mocked Nix commands and channel requests.
 Cargo checks and CI provide development feedback.
+
+Include every mandatory deterministic functional, integration or security
+regression in the root gate. When adding a named check, make it available in
+`qualify` for the applicable baselines so contributors can run it individually
+and retrieve its log. Requiring another command outside the gate needs explicit
+maintainer approval. [Build and qualification policy](AGENTS.md#validation)
 
 ### Qualify a Nixpkgs baseline
 
@@ -83,11 +89,14 @@ commands work in Fish and Bash.
 ```sh
 nix build --no-write-lock-file --no-link -L .#qualify
 nix run .#qualify -- --help
+nix run .#qualify -- list
 nix run .#qualify -- run release-26.11
 ```
 
 `run` builds the client and daemon, then runs the full local `nix flake check -L`.
-All three commands use one resolved Nixpkgs SHA and `--no-write-lock-file`.
+All three steps use one resolved Nixpkgs SHA and `--no-write-lock-file`. Both
+installed checks run through that gate for `locked-unstable` and for a verified
+published release selected with `stable-26.11 --confirm-release`.
 Keep the checkout fixed during qualification. Git flakes include tracked files
 and their local edits.
 
@@ -155,17 +164,29 @@ For real-world qualification use the [two-machine procedure](README.md#ping-betw
 and record the build, network conditions, successful exchange and observed path
 in the [milestone review](review/01-authenticated-connectivity.md).
 
-Use the [encrypted maintainer lab](docs/LAB.md) for the separate human-operated
-home, cellular and relay-backed encrypted-boot release procedure. Run it on the
-maintainer's KVM host and retain the client result and independent console evidence.
+Record hardware, public-network and cellular qualification separately when it
+requires an operator. Run the home, cellular and relay-backed encrypted-boot
+procedure on the maintainer's KVM host and retain the client result and
+independent console evidence. [Encrypted maintainer lab](docs/LAB.md)
 
-Nix access is intentionally unavailable in the agent jail. Do not bypass that
-restriction; report the exact commands the maintainer still needs to run,
-including relevant package builds or VM tests. Update `Cargo.lock` when changing
-dependencies and change `flake.lock` only intentionally.
+Nix access is intentionally unavailable in the agent jail. Respect that
+restriction and report the exact commands the maintainer still needs to run.
+Identify individual package builds or VM checks for diagnosis. Update
+`Cargo.lock` when changing dependencies and change `flake.lock` only intentionally.
 
 Leave commits, pushes and releases to the maintainer unless explicitly authorized.
 
 ### Collect initrd resource evidence
 
-On a native Linux KVM host run `nix run .#qualify -- measure locked-unstable` with a short, disk-backed `TMPDIR` and KVM access for the invoking user. The app builds the measurement driver, executes fresh installed boots and prints a unique evidence directory. The deterministic cgroup OOM, abnormal restart, start-rate limiting, console recovery and pending-restart cutoff checks share the installation in `nix run .#qualify -- check encrypted-boot locked-unstable`. They run in the root `nix flake check`. Run `python3 -B nix/tests/resource-evidence.py` for the offline cgroup-reader and enforcement-evidence checks. [Exact commands, evidence fields and budget gate](review/10-sec-002-containment.md)
+Two Linux check outputs contain the installed-boot evidence. `encrypted-boot` shares its
+2 GiB installation across actual daemon cgroup OOM, abnormal restart, start-rate
+limiting, console recovery and pending-restart cutoff checks. It uses 32 MiB
+Argon2id keyslots. `initrd-recovery-reserve` uses the same fixture for one focused
+4 GiB pressure boot with 1 GiB Argon2id on both volumes. Use `nix path-info` to
+locate both outputs after the gate succeeds. [Evidence paths and diagnostic commands](review/10-sec-002-containment.md#validation-and-maintainer-handoff)
+
+For optional repeated measurements, run `nix run .#qualify -- measure locked-unstable`
+on a native Linux KVM host with a short, disk-backed `TMPDIR` and KVM access for
+the invoking user. The driver executes fresh installed boots and prints a unique
+evidence directory. For local cgroup-reader and enforcement-evidence regressions,
+run `python3 -B nix/tests/resource-evidence.py`.

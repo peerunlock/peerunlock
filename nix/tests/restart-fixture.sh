@@ -1,4 +1,4 @@
-# Only compiled into the second generation of the installed EFI regression guest.
+# Only included in disposable, direct-address EFI qualification guests.
 set -euo pipefail
 test -f /etc/initrd-release
 exec 3<> "${gate:?}"
@@ -42,11 +42,57 @@ snapshot() {
 abnormal() {
   phase=abnormal-stop
   systemctl kill --kill-whom=main --signal=KILL "$unit"
+  pending signal
+}
+
+pending() {
   until [[ $(systemctl show -P SubState "$unit") == auto-restart ]]; do sleep 0.05; done
-  test "$(systemctl show -P Result "$unit")" = signal
+  test "$(systemctl show -P Result "$unit")" = "$1"
   last_exit=$(systemctl show -P ExecMainExitTimestampMonotonic "$unit")
   snapshot pending
 }
+
+# Only this child joins the actual daemon's cgroup. Check the binary, manager
+# and both kernel membership records before either fixed allocation.
+charge_peer() (
+  set -eu
+  test -c "$gate"
+  test -c "$trace"
+  [[ " $(</proc/cmdline) " == *" rd.systemd.wants=fixture-restart@pressure.service "* ]]
+  test -b /dev/disk/by-id/virtio-root
+  test "$(stat -f -c %T /run)" = tmpfs
+  [[ $cg == /sys/fs/cgroup/*/peerunlock.service ]]
+  local main own parent max key kib available=0
+  main=$(systemctl show -P MainPID "$unit")
+  test "/proc/$main/exe" -ef "${daemon:?}"
+  test "$(<"/proc/$main/cgroup")" = "0::${cg#/sys/fs/cgroup}"
+  test "$(<"$cg/memory.max")" = 67108864
+  test "$(<"$cg/memory.swap.max")" = 0
+  test "$(<"$cg/memory.oom.group")" = 1
+  # A tighter shared ancestor or an already exhausted guest invalidates this trial.
+  parent=${cg%/*}
+  while [[ $parent != /sys/fs/cgroup ]]; do
+    max=$(<"$parent/memory.max")
+    [[ $max == max ]] || (( max - $(<"$parent/memory.current") > 80 * 1048576 ))
+    parent=${parent%/*}
+  done
+  while read -r key kib _; do
+    if [[ $key == MemAvailable: ]]; then available=$kib; break; fi
+  done < /proc/meminfo
+  (( available > 128 * 1024 ))
+  echo "$BASHPID" > "$cg/cgroup.procs"
+  own=$(< /proc/self/cgroup)
+  test "$own" = "0::${cg#/sys/fs/cgroup}"
+  case $1 in
+    oom)
+      test "$main" = "$pid"
+      echo "$BASHPID $own" > "$dir/allocator"
+      exec dd if=/dev/zero of=/dev/null bs=80M count=1 status=none ;;
+    hold)
+      exec dd if=/dev/zero of="$dir/peer-pages" bs=1M count=56 status=none ;;
+    *) exit 1 ;;
+  esac
+)
 
 next_process() {
   local previous=$1 count=$2 pid started
@@ -66,11 +112,20 @@ test "$byte" = x
 gate_at ready
 phase=check-policy
 cg=/sys/fs/cgroup$(systemctl show -P ControlGroup "$unit")
+test "$(<"$cg/memory.max")" = 67108864
 test "$(<"$cg/memory.oom.group")" = 1
 test "$(<"$cg/memory.swap.max")" = 0
 test "$(systemctl show -P StartLimitAction "$unit")" = none
 test "$(systemctl show -P FailureAction "$unit")" = none
-echo "candidate $cg memory.max=$(<"$cg/memory.max") memory.high=$(<"$cg/memory.high") pids.max=$(<"$cg/pids.max")"
+# Use the same observed controls as the manual lab; the driver checks this
+# snapshot after switch-root. The poweroff case uses the independent start trace.
+(
+  set +e
+  cg=/sys/fs/cgroup proc=/proc mapper=/dev/mapper seen_pid= now=
+  shopt -s nullglob globstar
+  printf 'meta\tfilesystem\t%s\n' "$(stat -f -c %T "$cg")"
+  sample
+) > /run/fixture-policy.tsv
 snapshot initial
 pid=$(systemctl show -P MainPID "$unit")
 inode=$(stat -c %i "$record")
@@ -121,10 +176,49 @@ case $1 in
     test "$(stat -c %i:%s "$record")" = "$inode:64"
     echo duplicate-checked >&3
     ;;
+  pressure)
+    dir=/run/fixture-pressure
+    mkdir "$dir"  # At most once per boot.
+    test ! -b /dev/mapper/cryptroot
+    test ! -b /dev/mapper/cryptswap
+    invocation=$(systemctl show -P InvocationID "$unit")
+    echo "$invocation $pid $cg" > "$dir/victim"
+    cat "$cg/memory.events.local" > "$dir/before"
+    phase=service-oom
+    charge_peer oom &
+    job_pid=$!
+    rc=0
+    wait "$job_pid" || rc=$?
+    test "$rc" = 137
+    pending oom-kill
+    test ! -e "/proc/$pid/exe"
+    read -r allocator _ < "$dir/allocator"
+    test ! -e "/proc/$allocator/exe"
+    next_process "$pid" 1
+    test "$(stat -c %i:%s "$record")" = "$inode:8"
+    gate_at reconnected
+    phase=charge-recovery-reserve
+    cat "$cg/memory.events.local" > "$dir/restart-before"
+    # Keep the daemon alive while both KDFs run. Leave room for its own
+    # working set in the leaf and charge the balance in this fixture.
+    charge_peer hold
+    fixture_group=$(systemctl show -P ControlGroup fixture-restart@pressure.service)
+    [[ $fixture_group == /*/fixture-restart@pressure.service ]]
+    test "$(< /proc/self/cgroup)" = "0::$fixture_group"
+    test "$(<"/sys/fs/cgroup$fixture_group/memory.swap.max")" = 0
+    dd if=/dev/zero of="$dir/reserve-pages" bs=1M count=8 status=none
+    for _ in {1..50}; do
+      if /bin/fixture-reserve-sample > "$dir/sample"; then mv "$dir/sample" "$dir/charged"; break; fi
+      sleep 0.1
+    done
+    test -s "$dir/charged"
+    systemctl is-active --quiet systemd-ask-password-console.service
+    test ! -b /dev/mapper/cryptroot
+    echo charged >&3
+    # Keep the fixture cgroup populated through both real attach operations.
+    until [[ -s $dir/swap-open ]]; do sleep 0.05; done
+    ;;
   limit)
-    # Starts one bounded allocator in a sibling cgroup. Repeated signal deaths
-    # exercise the real daemon's rate limit independently of that local OOM.
-    systemctl start --no-block fixture-pressure.service
     for count in 1 2; do
       abnormal
       next_process "$pid" "$count"
@@ -132,9 +226,9 @@ case $1 in
     done
     abnormal
     until [[ $(systemctl show -P Result "$unit") == start-limit-hit ]]; do sleep 0.1; done
+    test "$(systemctl show -P ActiveState "$unit")" = failed
+    test "$(systemctl show -P MainPID "$unit")" = 0
     snapshot limited
-    until [[ -s /run/fixture-pressure/recovered ]]; do sleep 0.1; done
-    systemctl is-active --quiet fixture-pressure.service
     systemctl is-active --quiet systemd-ask-password-console.service
     gate_at limited
     ;;

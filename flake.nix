@@ -123,6 +123,7 @@
             pkgs.runCommand "peerunlock-qualification-tests" {
               nativeBuildInputs = with pkgs; [ bash coreutils gitMinimal jq python3 ];
               QUALIFY_SCRIPT = ./nix/tools/qualify.sh;
+              EXPORTED_CHECKS = pkgs.lib.concatStringsSep "\n" (builtins.attrNames self.checks.${system});
               LAB_SOURCE = ./nix/lab;
               OBSERVER = ./nix/tests/resource-observer.sh;
               PUBLISHER_QUEUE = ./nix/tests/publisher-queue.sh;
@@ -131,6 +132,8 @@
               ENCRYPTED_GUEST = ./nix/tests/encrypted-guest.py;
             } ''
               ${packages.qualify}/bin/qualify --help
+              ${packages.qualify}/bin/qualify list | LC_ALL=C sort > listed-checks
+              diff -u <(printf '%s\n' "$EXPORTED_CHECKS") listed-checks
               python3 ${./nix/tests/qualify.py}
               python3 ${./nix/tests/resource-evidence.py}
               ${pkgs.lib.optionalString (system == "x86_64-linux") ''
@@ -149,6 +152,10 @@
           encrypted-boot = import ./nix/tests/encrypted-boot.nix {
             inherit pkgs packages nixpkgs;
             inherit self;
+          };
+          initrd-recovery-reserve = import ./nix/tests/encrypted-boot.nix {
+            inherit pkgs packages nixpkgs self;
+            reserve = true;
           };
           unlock-cache = import ./nix/tests/unlock.nix { inherit pkgs packages; reuse = true; };
         });

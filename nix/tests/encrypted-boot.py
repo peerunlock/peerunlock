@@ -11,6 +11,8 @@ short = timedelta(seconds=35)
 boot_limit = timedelta(minutes=3)
 install_limit = timedelta(minutes=20)
 started = time.monotonic()
+profile = "reserve" if reserve else "direct"
+two_generations = not (measure or reserve)
 client.start()
 installer.start()
 installer.wait_for_unit("multi-user.target", timeout=boot_limit)
@@ -41,7 +43,7 @@ with subtest("Offline enrollment and build before server key generation"):
                       "nix --extra-experimental-features 'nix-command flakes' build --offline "
                       "--out-link /run/installed-system path:/tmp/enrollment",
                       timeout=install_limit)
-    if not measure:
+    if two_generations:
         # Use only the pristine candidate image, before creating the server
         # identity. The chroot cannot resolve missing tools from the installer.
         with subtest("Execute the queue tools from the built regression initrd"):
@@ -67,11 +69,11 @@ with subtest("Offline enrollment and build before server key generation"):
     client.succeed(f"echo {addr} >/run/test-address", timeout=short)
 
 with subtest("Install onto the disposable encrypted disk with stock systemd-boot"):
-    if not measure:
+    if two_generations:
         installer.succeed(f"{provision_test} sources /run/installed-system", timeout=boot_limit)
-    keyname = "identity" if measure else "previous"
-    first_system = "/run/installed-system" if measure else "/run/prior-system"
-    installer.succeed(f"{install_helper} prepare", timeout=boot_limit)
+    keyname = "previous" if two_generations else "identity"
+    first_system = "/run/prior-system" if two_generations else "/run/installed-system"
+    installer.succeed(f"{install_helper} prepare {profile}", timeout=boot_limit)
     installer.succeed("install -d -m 0700 /mnt/etc/peerunlock",
                       f"mv /run/fixture-key/identity /mnt/etc/peerunlock/{keyname}",
                       f"{provision_test} setup",
@@ -81,7 +83,9 @@ with subtest("Install onto the disposable encrypted disk with stock systemd-boot
                       "--no-channel-copy --no-root-passwd </dev/null", timeout=install_limit)
     installer.succeed(f"{install_helper} inspect /mnt {first_system} {keyname} {archive_reader}", timeout=boot_limit)
 
-    if not measure:
+    if reserve:
+        installer.succeed(f"{install_helper} select-fault restart-pressure /mnt/boot", timeout=short)
+    if two_generations:
         with subtest("Reject a new generation before exposure and retain the bootable prior generation"):
             installer.succeed(f"{provision_test} reject $(readlink -f /run/installed-system) {boot_installer}",
                               timeout=install_limit)
@@ -161,7 +165,7 @@ def verify(attempts, entries, fault="none", scenario=None):
     assert measured == entries
     prompts = int(client.succeed("wc -l < /run/test-remote-prompts", timeout=short))
     print(f"remote CLI prompts opened {prompts}, PTY passphrase entries {measured}")
-    devices = server.succeed(f"python3 /root/qualification.py verify {sid} {attempts} {fault}", timeout=short).strip()
+    devices = server.succeed(f"python3 /root/qualification.py verify {sid} {attempts} {fault} {profile}", timeout=short).strip()
     print(devices)
     nixos = server.succeed("nixos-version", timeout=short).strip()
     manager = server.succeed("systemctl show -P Version", timeout=short).strip()
@@ -171,12 +175,22 @@ def verify(attempts, entries, fault="none", scenario=None):
     product = re.search(r"Current Boot Loader:\s+Product: (systemd-boot [^\n]+)", info)
     assert product, "bootctl did not identify systemd-boot as the current EFI loader"
     print(product[1])
+    if fault == "restart-pressure":
+        guest = server.succeed("uname -r && nproc && head -n 1 /proc/meminfo", timeout=short)
+        (server.out_dir / "pressure-guest.txt").write_text(
+            f"{revision} {peerunlock_source}\nnixpkgs {nixpkgs_revision}\nCargo.lock {cargo_lock_sha256}\n"
+            f"{nixos}\n{manager}\n{product[1]}\nconfigured RAM {4096 if reserve else 2048} MiB\n{guest}\n{devices}\n")
     # Both timestamps are from this boot and the same guest monotonic clock.
     root_at = float(server.succeed("cat /run/fixture-root-open", timeout=short))
     normal_at = int(server.succeed("systemctl show -P ActiveEnterTimestampMonotonic multi-user.target",
                                    timeout=short)) / 1_000_000
     assert 0 < root_at <= normal_at
     print(f"root cryptsetup completion to multi-user.target {normal_at - root_at:.3f}s")
+    if not measure and scenario in ("clean", "repeat", "renew", "link-loss"):
+        stops = json.loads(server.succeed("python3 /root/resource-summary.py --service-stops", timeout=short))
+        headroom = runpy.run_path(resource_summary)["check_ordinary"](stops)
+        print(f"{scenario}: ordinary peak left {headroom} bytes below MemoryMax")
+        (server.out_dir / f"{scenario}-stops.json").write_text(json.dumps(stops) + "\n")
     if measure:
         assert scenario
         out = server.out_dir / scenario
@@ -191,6 +205,8 @@ def verify(attempts, entries, fault="none", scenario=None):
             raw = server.succeed("cat /run/peerunlock-resources.tsv", timeout=boot_limit)
             (out / "samples.tsv").write_text(raw)
             summary = runpy.run_path(resource_summary)["summarize"](raw, journal)
+            summary["service_stops"] = json.loads(server.succeed("python3 /root/resource-summary.py --service-stops",
+                                                                 timeout=short))
         before = time.monotonic()
         guest_uptime = float(server.succeed("cut -d' ' -f1 /proc/uptime", timeout=short))
         after = time.monotonic()
@@ -210,7 +226,7 @@ def next_boot(fault="none"):
 
 baseline = []
 results = []
-for scenario in ("clean", "repeat", "renew"):
+for scenario in (() if reserve else ("clean", "repeat", "renew")):
     with subtest(f"Installed remote boot: {scenario}"):
         start_locked(scenario)
         if scenario == "clean":
@@ -254,9 +270,9 @@ for scenario in ("clean", "repeat", "renew"):
         if scenario == "clean" and not measure:
             server.succeed("python3 /root/qualification.py recover /root/newc.py", timeout=boot_limit)
         next_boot("link-loss" if scenario == "renew" else "none")
-assert 0 in results[:2], "neither complete single-entry boot delivered a verified result"
 
-with subtest("Disconnect after request retirement, then switch root with the client awaiting its result"):
+
+def disconnected_boot():
     start_locked("link-loss")
     client.succeed("rm -f /run/boot-{continue,ready,result}", timeout=short)
     job("interrupted-boot", "boot")
@@ -278,8 +294,15 @@ with subtest("Disconnect after request retirement, then switch root with the cli
     print(f"Disconnected boot: {result}; remote entries 1, retired requests 1, console entries 0; "
           f"driver release to observed multi-user.target {reached - start:.3f}s")
 
-for scenario in (("console", "console-repeat", "console-control") if measure else
-                 ("invalid-identity", "absent-identity", "invalid-history", "offline")):
+
+if not reserve:
+    assert 0 in results[:2], "neither complete single-entry boot delivered a verified result"
+    with subtest("Disconnect after request retirement, then switch root with the client awaiting its result"):
+        disconnected_boot()
+
+console_cases = ("console", "console-repeat", "console-control") if measure else (
+    "invalid-identity", "absent-identity", "invalid-history", "offline")
+for scenario in (() if reserve else console_cases):
     with subtest(f"Local console recovery: {scenario}"):
         next_boot(scenario)
         start_locked(scenario)

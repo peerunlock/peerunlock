@@ -17,7 +17,8 @@ import unittest
 
 observer = Path(os.environ.get("OBSERVER", Path(__file__).with_name("resource-observer.sh")))
 queue_reader = Path(os.environ.get("PUBLISHER_QUEUE", Path(__file__).with_name("publisher-queue.sh")))
-summarize = runpy.run_path(os.environ.get("SUMMARY", Path(__file__).with_name("resource-summary.py")))["summarize"]
+reader = runpy.run_path(os.environ.get("SUMMARY", Path(__file__).with_name("resource-summary.py")))
+summarize = reader["summarize"]
 
 
 class EvidenceTest(unittest.TestCase):
@@ -141,27 +142,81 @@ class EvidenceTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "no complete"):
             summarize("meta\tfilesystem\tcgroup2fs\n")
 
-    def test_pressure_requires_two_local_group_kills(self):
+    def test_policy_requires_manager_and_effective_kernel_controls(self):
+        check = reader["check_policy"]
+        path = "/system.slice/peerunlock.service"
+        unit = dict(ControlGroup=path, MainPID="42", InvocationID="first", SystemState="starting", MemoryAccounting="yes",
+                    MemoryMax="67108864", EffectiveMemoryMax="67108864", MemorySwapMax="0", OOMPolicy="kill",
+                    StartupMemoryMax="infinity", StartupMemorySwapMax="infinity", Restart="on-abnormal",
+                    RestartUSec="5s", StartLimitBurst="3", StartLimitIntervalUSec="1min", StartLimitAction="none",
+                    FailureAction="none", TimeoutStopUSec="4s", Before="shutdown.target initrd-switch-root.target",
+                    Conflicts="initrd-switch-root.target shutdown.target")
+        parent = {"cgroup.controllers": "memory pids", "cgroup.subtree_control": "memory pids"}
+        leaf = {"memory.max": "67108864", "memory.swap.max": "0", "memory.oom.group": "1"}
+        effective = {"memory.max": 67108864, "memory.swap.max": 0}
+        g = dict(pid=42, inode=12, root_mapped=0, path=path, unit=unit, hierarchical_limits=effective,
+                 hierarchy={"/": parent, "/system.slice": parent, path: leaf})
+        summary = dict(metadata={"filesystem": "cgroup2fs"}, generations=[g])
+        check(summary)
+        for data, key, bad in [(unit, "Restart", "always"), (unit, "FailureAction", "reboot"),
+                               (unit, "MainPID", "43"), (leaf, "memory.oom.group", "0"),
+                               (leaf, "memory.swap.max", "NA"), (leaf, "memory.max", "max"),
+                               (parent, "cgroup.subtree_control", "pids"), (effective, "memory.max", 32768)]:
+            with self.subTest(key=key):
+                saved = data[key]
+                data[key] = bad
+                with self.assertRaises(AssertionError):
+                    check(summary)
+                data[key] = saved
+
+    def test_ordinary_boot_checks_final_limit_events(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            invocation = Path(tmp) / "first"
+            invocation.mkdir()
+            for name in ("events", "tree-events"):
+                (invocation / name).write_text("max 0\noom 0\noom_kill 0\noom_group_kill 0\n")
+            (invocation / "peak").write_text("7000000")
+            (invocation / "result").write_text("success exited 0")
+            stops = reader["service_stops"](Path(tmp))
+        reader["check_ordinary"](stops)
+        stops["first"]["tree-events"]["max"] = 1
+        with self.assertRaises(AssertionError):
+            reader["check_ordinary"](stops)
+
+    def test_service_oom_and_resident_recovery_reserve(self):
         guest = os.environ.get("ENCRYPTED_GUEST", Path(__file__).with_name("encrypted-guest.py"))
         report = runpy.run_path(guest)["pressure_result"]
-        counters = "max {}\noom {}\noom_kill {}\noom_group_kill {}\n"
+        zero = "max 0\noom 0\noom_kill 0\noom_group_kill 0\n"
+        kill = "max 8\noom 2\noom_kill 2\noom_group_kill 1\n"
+        rows = "peerunlock.service 58720256 62000000 0\nfixture-restart@pressure.service 8388608 9000000 0"
         with tempfile.TemporaryDirectory() as tmp, redirect_stdout(io.StringIO()):
             folder = Path(tmp) / "fixture-pressure"
             folder.mkdir()
             (folder.parent / "fixture-root-open").write_text("8.35")
-            (folder / "recovered").write_text("6.5 1 7000000")
-            for n, at in ((1, 1), (2, 8)):
-                attempt = folder / str(n)
-                attempt.mkdir()
-                for key, value in dict(start=f"{at} /sys/fs/cgroup/test/fixture-pressure.service 33554432 0 1",
-                                       termination=f"{at + 0.1} killed KILL", peak="33554432", result="oom-kill",
-                                       before=counters.format(2, 2, 2, 2), after=counters.format(4, 3, 4, 3),
-                                       events=counters.format(6, 5, 6, 5)).items():
-                    (attempt / key).write_text(value)
-            report(folder)
-            (folder / "2/after").write_text(counters.format(4, 3, 4, 2))
+            (folder / "victim").write_text("one 42 /sys/fs/cgroup/system.slice/peerunlock.service")
+            (folder / "allocator").write_text("43 0::/system.slice/peerunlock.service")
+            (folder / "before").write_text(zero)
+            (folder / "restart-before").write_text(kill)  # A reused cgroup can retain its counters.
+            stops = folder.parent / "fixture-peer-stops"
+            for name, result in [("one", "oom-kill killed KILL"), ("two", "success exited 0")]:
+                attempt = stops / name
+                attempt.mkdir(parents=True)
+                (attempt / "result").write_text(result)
+                (attempt / "events").write_text(kill)
+                (attempt / "peak").write_text("67108864")
+            (folder / "charged").write_text("8 two\n" + rows)
+            (folder / "swap-open").write_text("9 two\n" + rows)
+            for volume in ("cryptroot", "cryptswap"):
+                (folder / f"{volume}-peak").write_text(str(35 << 20))
+            report("direct", folder)
+            with self.assertRaises(AssertionError):
+                report("reserve", folder)
+            (folder / "swap-open").write_text("9 two\n" + rows.replace("58720256", "3000"))
+            with self.assertRaises(AssertionError):
+                report("direct", folder)
+            (stops / "one/events").write_text(kill.replace("oom_group_kill 1", "oom_group_kill 0"))
             with self.assertRaisesRegex(AssertionError, "local oom_group_kill"):
-                report(folder)
+                report("direct", folder)
 
 
 if __name__ == "__main__":

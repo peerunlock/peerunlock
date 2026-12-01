@@ -2,9 +2,13 @@
 set -euo pipefail
 export LC_ALL=C
 
+vm_checks=(connectivity unlock unlock-cache encrypted-boot initrd-recovery-reserve)
+checks=(peerunlock peerunlockd qualify formatting clippy workspace-tests initrd-module "${vm_checks[@]}")
+
 usage() {
   cat <<'HELP'
 Usage (from the PeerUnlock checkout):
+  qualify list
   qualify run BASELINE|REV [--confirm-release]
   qualify check NAME BASELINE|REV [--confirm-release]
   qualify log NAME REV
@@ -15,13 +19,13 @@ Baselines: locked-unstable, release-26.11, stable-26.11, current-unstable.
 REV is a full 40-character lowercase hexadecimal Nixpkgs commit.
 For stable-26.11, verify the official NixOS release announcement first,
 then pass --confirm-release. The numbered channel can carry beta artifacts.
-Checks: peerunlock, peerunlockd, qualify, formatting, clippy, workspace-tests,
-        initrd-module, connectivity, unlock, unlock-cache, encrypted-boot.
 run builds both packages and runs the complete native Linux flake check.
 log prints an existing build log for the selected check and exact revision.
 measure runs fresh installed boots and prints a private evidence directory.
 Use a disk-backed TMPDIR with space for the disposable VM disks.
 HELP
+  printf '\nAvailable Linux checks\n'
+  printf '  %s\n' "${checks[@]}"
 }
 
 bad_args() {
@@ -36,6 +40,15 @@ fail() {
 
 is_revision() { [[ $1 =~ ^[0-9a-f]{40}$ ]]; }
 
+contains_check() {
+  local requested=$1 name
+  shift
+  for name in "$@"; do
+    [[ $name == "$requested" ]] && return 0
+  done
+  return 1
+}
+
 mode=${1:-}
 check=
 case "$mode" in
@@ -43,16 +56,17 @@ case "$mode" in
     [[ $# == 1 ]] || bad_args "unexpected arguments after $mode"
     usage
     exit 0 ;;
+  list)
+    [[ $# == 1 ]] || bad_args "unexpected arguments after $mode"
+    printf '%s\n' "${checks[@]}"
+    exit 0 ;;
   run|measure) shift ;;
   check|log)
     shift
     check=${1:-}
-    case "$check" in
-      peerunlock|peerunlockd|qualify|formatting|clippy|workspace-tests|initrd-module|connectivity|unlock|unlock-cache|encrypted-boot) ;;
-      *) bad_args "expected a named check, got '$check'" ;;
-    esac
+    contains_check "$check" "${checks[@]}" || bad_args "expected a named check, got '$check'"
     shift ;;
-  *) bad_args "expected run, check, log or measure, got '$mode'" ;;
+  *) bad_args "expected list, run, check, log or measure, got '$mode'" ;;
 esac
 
 selection=${1:-}
@@ -142,13 +156,12 @@ configured_system=$(jq -er '.system.value' <<< "$config")
 [[ $configured_system == "$system" ]] || fail "Nix system $configured_system must match native $system"
 eval_system=$(jq -r '."eval-system".value // ""' <<< "$config")
 [[ -z $eval_system || $eval_system == "$system" ]] || fail "Nix eval-system $eval_system must match native $system"
-case "$mode/$check" in
-  run/|measure/|check/connectivity|check/unlock|check/unlock-cache|check/encrypted-boot)
-    [[ $(stat -Lc %F /dev/kvm) == 'character special file' ]] ||
-      fail "provide /dev/kvm and grant the Nix build user access"
-    jq -e '."system-features".value | (index("kvm") != null and index("nixos-test") != null)' \
-      <<< "$config" >/dev/null || fail "enable the kvm and nixos-test Nix system features" ;;
-esac
+if [[ $mode == run || $mode == measure ]] || contains_check "$check" "${vm_checks[@]}"; then
+  [[ $(stat -Lc %F /dev/kvm) == 'character special file' ]] ||
+    fail "provide /dev/kvm and grant the Nix build user access"
+  jq -e '."system-features".value | (index("kvm") != null and index("nixos-test") != null)' \
+    <<< "$config" >/dev/null || fail "enable the kvm and nixos-test Nix system features"
+fi
 build=(nix build "${input[@]}" --builders '' --no-link -L)
 if [[ $mode == measure ]]; then
   # The driver normally reuses fixed vm-state-* names in XDG_RUNTIME_DIR.

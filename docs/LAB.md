@@ -147,28 +147,37 @@ Repeat a cold boot with the same pin and exercise a console-only unlock. Confirm
 
 ## Initrd resource measurements
 
-For Stage A, create two **fresh measurement labs** with the verified public ID from the setup procedure. Use a separate absolute state directory for each one. Only these lab images include the sibling cgroup sampler. The ordinary production service configuration applies in both. From the KVM host, in Bash:
+For Stage B, create two **fresh measurement labs from the checkout under test** with the verified public ID from the setup procedure. Use a separate absolute state directory for each one. These images add a sibling sampler and a final counter read at service stop. Both use the exported production policy. Set `client_id` to the verified public ID from enrollment and run these Bash commands on the KVM host.
 
 ```sh
-ordinary="$HOME/.local/state/peerunlock/measure-ordinary"
-relay="$HOME/.local/state/peerunlock/measure-relay"
+ordinary="$HOME/.local/state/peerunlock/stage-b-ordinary"
+relay="$HOME/.local/state/peerunlock/stage-b-relay"
 nix run .#lab -- --state "$ordinary" create --measure-resources --authorized-peer "$client_id"
 nix run .#lab -- --state "$relay" create --measure-resources --relay-only --authorized-peer "$client_id"
-nix run .#lab -- --state "$relay" start
-nix run .#lab -- --state "$relay" status --network
 ```
 
-Use the established pin and console verification procedure for **each new identity** before remote submission. During a relay-only boot collect the initial NAT flow metadata and an authenticated relay-backed status. With root still locked and no submission outstanding, interrupt only this guest's virtual NIC once. The command lowers the named QEMU link for five seconds and restores it. Allow normal discovery and relay reconnection. Take another flow snapshot and repeat status before a single interactive unlock. Record times at the guest/host and client. Compare the serving relay flow before and after and record the filter journal, link events, effective rules and counters. If a fresh relay connection cannot be distinguished from a resumed path, leave reconnection unverified. An unrestricted status path describes only that exchange.
+Use the established pin and console verification procedure for **each new identity** before remote submission. Cold boot the selected state and attach to its console.
 
 ```sh
+nix run .#lab -- --state "$ordinary" start
+nix run .#lab -- --state "$ordinary" console
+```
+
+For the interrupted relay boot, use `"$relay"` for the state. With the guest waiting for root, collect the initial NAT flow metadata and an authenticated relay-backed status. Before submission, interrupt only this guest's virtual NIC once. The command lowers the named QEMU link for five seconds and restores it. Allow normal discovery and relay reconnection. Take another flow snapshot and repeat status before a single interactive unlock. Record times at the guest/host and client. Compare the serving relay flow before and after and record the filter journal, link events, effective rules and counters. If a fresh relay connection cannot be distinguished from a resumed path, leave reconnection unverified. An unrestricted status path describes only that exchange.
+
+```sh
+nix run .#lab -- --state "$relay" status --network
 nix run .#lab -- --state "$relay" interrupt-link
 nix run .#lab -- --state "$relay" status --network
 ```
 
-Run the home and cellular status/submission matrix and independent console boots from the manual procedure, including cold repeats for variability. Use the unrestricted lab without the filter for its rows. After **each** boot verify root, swap, retirement, multi-user state and daemon termination using the commands above. At the stage-2 guest console run:
+For containment qualification, collect four boots. Use the unrestricted enrollment console boot for the local row. Boot it again for one remote unlock. On the relay installation, perform one ordinary remote boot and one remote boot after the controlled link interruption. On the laptop use `pu status ALIAS`, then one `pu unlock ALIAS` and capture its diagnostic and numeric exit as in the verification procedure. Keep the root prompt unanswered on remote boots. The full home/cellular matrix belongs to release regression.
+
+After **each** boot, run the post-boot verification commands above. Require read-write cryptroot, active encrypted cryptswap, `multi-user.target`, the expected pin/marker, 64 history bytes for each single remote submission or 8 for console-only, and a stopped daemon with no endpoint. At the stage-2 guest console run the following before poweroff.
 
 ```sh
-lab-resource-summary
+lab-resource-summary --check-policy
+echo "$?"
 nixos-version
 uname -r
 for part in 2 3; do
@@ -177,4 +186,4 @@ for part in 2 3; do
 done
 ```
 
-Keep the summary and, where needed, the numeric samples in `/run/peerunlock-resources.tsv` before powering off. Use a private evidence location outside the lab state directory. The summary includes manager resource peaks when retained. Correlate guest uptime with root/swap unit jobs, authenticated status times and the link interruption. Keep sampled peaks and missing intervals visible. Record the lab RAM, CPUs, image revisions, actual KDF parameters and memory available during console unlock separately from the 2 GiB direct reference. [Stage A report and decision gate](../review/10-sec-002-containment.md)
+Require exit 0 from the summary check. It compares the locked stage-1 MainPID and manager settings with the leaf and ancestor controls, requires 67,108,864 bytes, zero swap and group kill, and checks the final peak and zero limit/OOM event counters. Review the numerical peak and headroom on each boot. Retain the summary, its exit code and the raw `/run/peerunlock-resources.tsv` before powering off. Use a private evidence location outside the lab state directory. The summary includes manager resource peaks when retained. Correlate guest uptime with root/swap unit jobs, authenticated status times and the link interruption. Keep sampled peaks and missing intervals visible. Record the lab RAM, CPUs, image revisions, actual KDF parameters and memory available during console unlock separately from the 2 GiB direct reference. [Measurement record and Stage B acceptance gates](../review/10-sec-002-containment.md)

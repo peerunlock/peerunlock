@@ -44,8 +44,9 @@ sample_group() {
         inode=$(stat -c %i "$dir") || inode=NA
         printf 'daemon\t%s\t%s\t%s\t%s\n' "$now" "${dir#"$cg"}" "$pid" "$inode"
         hierarchy "$dir"
+        printf 'unit\t%s\tSystemState=%s\n' "$now" "$(systemctl show -P SystemState)"
         systemctl show peerunlock.service --all \
-          -p ControlGroup,InvocationID,FragmentPath,DropInPaths,Type,Restart,RestartUSec,NRestarts \
+          -p ControlGroup,MainPID,InvocationID,FragmentPath,DropInPaths,Type,Restart,RestartUSec,NRestarts \
           -p StartLimitIntervalUSec,StartLimitBurst,StartLimitAction,FailureAction,OOMPolicy \
           -p MemoryAccounting,MemoryHigh,EffectiveMemoryHigh,MemoryMax,EffectiveMemoryMax,MemorySwapMax \
           -p StartupMemoryHigh,StartupMemoryMax,StartupMemorySwapMax,TasksMax,EffectiveTasksMax,LimitNOFILE,LimitCORE \

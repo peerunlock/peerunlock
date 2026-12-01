@@ -10,6 +10,16 @@ def record_restart_evidence(scenario):
     states = server.succeed("cat /run/fixture-restart-states", timeout=short)
     (out / "states.txt").write_text(states)
     (out / "starts.trace").write_bytes(trace.read_bytes())
+    raw = server.succeed("cat /run/fixture-policy.tsv", timeout=short)
+    reader = runpy.run_path(resource_summary)
+    observed = reader["summarize"](raw)
+    (out / "policy.tsv").write_text(raw)
+    reader["check_policy"](observed)
+    if scenario == "restart-pressure":
+        pressure = json.loads((server.out_dir / "pressure.json").read_text())
+        generation, = observed["generations"]
+        assert pressure["victim"] == generation["unit"]["InvocationID"] and pressure["main_pid"] == generation["pid"]
+        assert pressure["allocator_membership"] == "0::" + generation["path"]
     journal = server.succeed("python3 /root/resource-summary.py --unit-events", timeout=short)
     (out / "units.jsonl").write_text(journal)
     rows = [json.loads(line) for line in journal.splitlines()]
@@ -23,13 +33,14 @@ def record_restart_evidence(scenario):
     print(states)
 
 
-for case in ("observe", "limit", "stop", "switch", "shutdown"):
+for case in (("pressure",) if reserve else ("observe", "pressure", "limit", "stop", "switch", "shutdown")):
     scenario = "restart-" + case
     with subtest(f"Installed initrd recovery: {case}"):
-        next_boot(scenario)
+        if not reserve:
+            next_boot(scenario)
         trace.write_bytes(b"")
         start_locked(scenario)
-        if case in ("limit", "stop", "switch"):
+        if case in ("pressure", "limit", "stop", "switch"):
             wait_status("awaiting unlock")
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as channel:
             channel.settimeout(100)
@@ -73,10 +84,12 @@ for case in ("observe", "limit", "stop", "switch", "shutdown"):
                 client.wait_until_succeeds("test -s /run/boot-result", timeout=boot_limit)
                 result = client.succeed("cat /run/boot-result", timeout=short)
                 assert result.startswith("5 ") and "interrupted before a valid result" in result
+                (server.out_dir / "restart-observe-client.txt").write_text(result)
                 release()
                 expect("duplicate-checked")
                 milestone()
                 verify(1, 3)
+                assert trace.read_bytes() == b"SSS", "expected two admitted recoveries"
             elif case == "shutdown":
                 release()
                 expect("poweroff")
@@ -88,7 +101,12 @@ for case in ("observe", "limit", "stop", "switch", "shutdown"):
                 print(f"Pending restart at poweroff to guest exit {time.monotonic() - poweroff_at:.3f}s")
             else:
                 release()
-                if case == "limit":
+                if case == "pressure":
+                    expect("reconnected")
+                    wait_status("awaiting unlock", "spare")
+                    release()
+                    expect("charged")
+                elif case == "limit":
                     expect("limited")
                     release()
                 else:
@@ -97,11 +115,13 @@ for case in ("observe", "limit", "stop", "switch", "shutdown"):
                 server.send_console(secret + "\n")
                 del secret
                 milestone(b"LCUB")
-                verify(0, 0)
-                if case == "limit":
-                    evidence = server.succeed("python3 /root/qualification.py pressure-result", timeout=short)
+                verify(0, 0, scenario if case == "pressure" else "none")
+                if case == "pressure":
+                    evidence = server.succeed(f"python3 /root/qualification.py pressure-result {profile}", timeout=short)
                     print(evidence)
                     (server.out_dir / "pressure.json").write_text(evidence)
+                    assert trace.read_bytes() == b"SS", "expected exactly one OOM recovery"
+                elif case == "limit":
                     assert trace.read_bytes() == b"SSS", "unexpected number of successful start admissions"
                 else:
                     expected = b"SPT" if case == "stop" else b"SPCSK"

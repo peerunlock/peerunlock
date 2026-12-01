@@ -99,12 +99,22 @@ class QualifyTest(unittest.TestCase):
 
     def test_arguments(self):
         self.assertIn("Usage", self.invoke(["--help"], host=False))
-        for args in ([], ["bogus"], ["run"], ["run", "stable"], ["run", REV[:39]], ["run", REV + "0"],
+        for args in ([], ["bogus"], ["list", "locked-unstable"], ["run"], ["run", "stable"],
+                     ["run", REV[:39]], ["run", REV + "0"],
                      ["run", REV.upper()], ["check", "unknown", REV], ["check", "unlock"],
                      ["log", "unlock", "locked-unstable"], ["log", "unlock", REV, "extra"],
                      ["run", "stable-26.11"], ["run", "release-26.11", "--confirm-release"]):
             with self.subTest(args=args):
                 self.assertIn("--help", self.invoke(args, status=2, host=False))
+
+    def test_list_installed_checks(self):
+        names = self.invoke(["list"], host=False).splitlines()
+        self.assertEqual(len(names), len(set(names)))
+        help_words = self.invoke(["--help"], host=False).split()
+        for name in ("encrypted-boot", "initrd-recovery-reserve"):
+            self.assertIn(name, names)
+            self.assertIn(name, help_words)
+        self.assertNotIn("initrd-measurements", names)
 
     def test_full_run(self):
         (self.root / "flake.nix").write_text("# local edit\n")
@@ -152,6 +162,26 @@ class QualifyTest(unittest.TestCase):
             self.assertIn("guest log", output)
             self.assertNotIn("Passed:", output)
 
+    def test_recovery_reserve_check_and_log(self):
+        check = "initrd-recovery-reserve"
+        for arch, baseline, resolution in [
+            ("x86_64", ["locked-unstable"], []),
+            ("aarch64", ["stable-26.11", "--confirm-release"], [(STABLE, f"{REV}\n{URL}", 0)]),
+        ]:
+            with self.subTest(arch=arch, baseline=baseline):
+                system = f"{arch}-linux"
+                config = dict(CONFIG, system={"value": system})
+                target = f".#checks.{system}.{check}"
+                output = self.invoke(["check", check, *baseline], [
+                    *resolution, (NIX_CONFIG, json.dumps(config), 0), (KVM, "character special file", 0),
+                    ([*BUILD, target], "", 0),
+                ], arch=arch)
+                self.assertIn(f"Passed: check {check}", output)
+                output = self.invoke(["log", check, REV], [
+                    (["nix", "log", *OVERRIDE, target], "reserve log", 0),
+                ], arch=arch)
+                self.assertIn("reserve log", output)
+
     def test_measure_uses_fresh_driver_and_private_scratch(self):
         self.env["TMPDIR"] = str(self.root.parent)
         results = []
@@ -197,9 +227,11 @@ class QualifyTest(unittest.TestCase):
         self.invoke(["run", REV], [(NIX_CONFIG, json.dumps(CONFIG), 0), (KVM, "", 1)], status=1)
         for features in (["kvm"], ["nixos-test"]):
             config = dict(CONFIG, **{"system-features": {"value": features}})
-            self.invoke(["check", "encrypted-boot", REV], [
-                (NIX_CONFIG, json.dumps(config), 0), (KVM, "character special file", 0),
-            ], status=1)
+            for check in ("encrypted-boot", "initrd-recovery-reserve"):
+                with self.subTest(check=check, features=features):
+                    self.invoke(["check", check, REV], [
+                        (NIX_CONFIG, json.dumps(config), 0), (KVM, "character special file", 0),
+                    ], status=1)
 
     def test_step_failure_stops_qualification(self):
         steps = [([*BUILD, ".#peerunlock"], "package peerunlock"), ([*BUILD, ".#peerunlockd"], "package peerunlockd"),

@@ -64,13 +64,20 @@ let
   disabledImage = disabled.system.build.initialRamdisk;
   # Evaluation only. Catch accidental use of pkgs.systemd or the flake package.
   otherSystemd = pkgs.systemd.overrideAttrs { pname = "peerunlock-fixture-systemd"; };
+  adminPolicy = {
+    unitConfig = { StartLimitIntervalSec = "2min"; StartLimitBurst = 2; };
+    serviceConfig = {
+      MemoryAccounting = false;
+      MemoryMax = "infinity";
+      MemorySwapMax = "1M";
+      OOMPolicy = "stop";
+      Restart = "no";
+      RestartSec = "8s";
+    };
+  };
   override = system (valid // { package = pkgs.hello; directBind = "127.0.0.1:4477"; }) {
     boot.initrd.systemd.package = otherSystemd;
-    boot.initrd.systemd.services.peerunlock = {
-      unitConfig.StartLimitBurst = 3;
-      serviceConfig.Restart = lib.mkForce "on-abnormal";
-      serviceConfig.MemoryMax = "infinity";
-    };
+    boot.initrd.systemd.services.peerunlock = adminPolicy;
   };
   overrideArgs = lib.splitString " " override.boot.initrd.systemd.services.peerunlock.serviceConfig.ExecStart;
   bindValue = directBind: (system (valid // { inherit directBind; }) {}).boot.initrd.services.peerunlock.directBind;
@@ -131,9 +138,7 @@ assert lib.all (dest: rejected (system appended { boot.initrd.secrets.${dest} = 
 assert builtins.elem (builtins.toJSON "${pkgs.hello}/bin/peerunlockd") overrideArgs;
 assert builtins.elem (builtins.toJSON "${otherSystemd}/bin/.systemd-cryptsetup-wrapped") overrideArgs;
 assert builtins.elem (builtins.toJSON "127.0.0.1:4477") overrideArgs;
-assert override.boot.initrd.systemd.services.peerunlock.serviceConfig.Restart == "on-abnormal";
-assert override.boot.initrd.systemd.services.peerunlock.serviceConfig.MemoryMax == "infinity";
-assert override.boot.initrd.systemd.services.peerunlock.unitConfig.StartLimitBurst == 3;
+assert lib.attrsets.matchAttrs adminPolicy override.boot.initrd.systemd.services.peerunlock;
 assert bindValue "[::1]:4477" == "[::1]:4477";
 assert !(builtins.tryEval (bindValue "::1:4477")).success;
 assert cfg.package == pkgs.callPackage ../package.nix { name = "peerunlockd"; };
@@ -145,7 +150,14 @@ assert service.requires == [ deviceUnit ] && builtins.elem deviceUnit service.af
 assert lib.all (u: builtins.elem u service.before && builtins.elem u service.conflicts)
   [ "initrd-switch-root.target" "shutdown.target" ];
 assert !builtins.any (u: lib.hasPrefix "systemd-cryptsetup@" u || u == "network-online.target") service.after;
-assert service.serviceConfig.Restart == "no" && service.serviceConfig.TimeoutStopSec == "4s";
+assert service.unitConfig.JobTimeoutSec == "30s" && service.serviceConfig.TimeoutStartSec == "30s";
+assert service.serviceConfig.TimeoutStopSec == "4s";
+assert service.unitConfig.StartLimitIntervalSec == "60s" && service.unitConfig.StartLimitBurst == 3;
+assert service.serviceConfig.Restart == "on-abnormal" && service.serviceConfig.RestartSec == "5s";
+assert service.serviceConfig.MemoryAccounting && service.serviceConfig.MemoryMax == "64M";
+assert service.serviceConfig.MemorySwapMax == 0 && service.serviceConfig.OOMPolicy == "kill";
+assert lib.all (k: !(builtins.hasAttr k service.serviceConfig))
+  [ "StartupMemoryMax" "StartupMemorySwapMax" "StartupMemoryHigh" "MemoryHigh" "RuntimeDirectory" ];
 pkgs.runCommand "peerunlock-initrd-module" {
   nativeBuildInputs = [ pkgs.cpio pkgs.gzip pkgs.patchelf pkgs.python3 ];
   APPEND_IDENTITY = ../modules/append-identity.py;

@@ -102,8 +102,9 @@ be needed. No stored disk-unlocking credentials are required.
       identity provisioning path with stock systemd-boot at `f8bc409`.
       [SEC-001 qualification](review/08-sec-001-provisioning.md)
 - [ ] Qualify initrd memory containment, safe restart and independent local recovery
-      for SEC-002. The production budget awaits live measurements and maintainer
-      approval. [Stage A report](review/10-sec-002-containment.md)
+      for SEC-002. The maintainer approved 64 MiB from the Stage A measurements.
+      The maintainer reports that the Stage B root gate passed. The four production-policy
+      lab boots and explicit acceptance of residual targeted remote denial are pending. [Containment report](review/10-sec-002-containment.md)
 - [ ] Qualify the published NixOS 26.11 release and requalify the locked
       development baseline at release time. [Baseline procedure](CONTRIBUTING.md#qualify-a-nixpkgs-baseline)
 - [ ] Document setup, pairing, key rotation, revocation, failure modes and
