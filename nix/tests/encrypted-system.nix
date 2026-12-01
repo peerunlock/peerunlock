@@ -1,7 +1,8 @@
 # Evaluated both to prebuild offline inputs and inside the installer with the
 # public IDs generated in the independent client. No private files are inputs.
-{ module, nixpkgs, system, peers, daemon, identityFile ? "/etc/peerunlock/identity", measure ? false }:
-import (nixpkgs + "/nixos") {
+{ nixpkgs, system, peers, identityFile ? "/etc/peerunlock/identity", measure ? false }:
+let daemon = nixpkgs.legacyPackages.${system}.callPackage ../package.nix { name = "peerunlockd"; };
+in import (nixpkgs.outPath + "/nixos") {
   inherit system;
   configuration = { config, lib, pkgs, modulesPath, utils, ... }:
     let
@@ -20,7 +21,7 @@ import (nixpkgs + "/nixos") {
       };
     in {
       imports = [
-        module
+        ../modules/peerunlock.nix
         (modulesPath + "/profiles/qemu-guest.nix")
         (modulesPath + "/testing/test-instrumentation.nix")
       ] ++ lib.optional measure ./resource-observer.nix

@@ -1,21 +1,19 @@
-{ pkgs, packages, nixpkgs, self, measure ? false, reserve ? false }:
-
-assert !(measure && reserve);
+{ pkgs, packages, nixpkgs, measurementCheckout ? null, reserve ? false }:
 let
   inherit (pkgs) lib;
   system = pkgs.stdenv.hostPlatform.system;
-  args = {
-    inherit system measure;
-    module = self.nixosModules.default;
-    nixpkgs = nixpkgs.outPath;
-    daemon = packages.peerunlockd;
-  };
+  measure = measurementCheckout != null;
+  source = (import ../source.nix lib).system ([
+    ./encrypted-system.nix ./service-stop-evidence.sh ./resource-observer.sh
+  ] ++ (if measure then [ ./resource-observer.nix ] else [
+    ./containment-fixture.nix ./publisher-queue.sh ./reserve-sample.sh ./restart-fixture.sh
+  ]));
   # Warm the installer store with the inputs of the few derivations that
   # change on enrollment. No build closure is installed on the encrypted root.
-  templateFor = identityFile: (import ./encrypted-system.nix (args // {
-    inherit identityFile;
+  templateFor = identityFile: (import "${source}/nix/tests/encrypted-system.nix" {
+    inherit nixpkgs system measure identityFile;
     peers.placeholder = lib.concatStrings (lib.replicate 64 "0");
-  })).config;
+  }).config;
   template = templateFor "/etc/peerunlock/identity";
   build = template.system.build;
   warm = cfg: [
@@ -24,21 +22,16 @@ let
     # The compressed image discards references to its input files.
     (pkgs.writeText "initrd-inputs" cfg.system.build.initialRamdisk.contentsJSON)
   ];
-  # The enrollment flake contains only its configuration and two public IDs.
-  # Both inputs point at already available sources, including nixpkgs for the
-  # PeerUnlock flake itself. No registry or external substituter is needed.
+  # The guest evaluates the same expression and immutable inputs as templateFor.
+  # Only the public peers and the selected generation vary during enrollment.
   enrollmentFlake = pkgs.writeText "qualification-flake.nix" ''
     {
       inputs.nixpkgs.url = "path:${nixpkgs.outPath}";
-      inputs.peerunlock.url = "path:${self.outPath}";
-      inputs.peerunlock.inputs.nixpkgs.follows = "nixpkgs";
+      inputs.peerunlock = { url = "path:${source}"; flake = false; };
       outputs = { self, nixpkgs, peerunlock }:
         let installed = identityFile: (import (peerunlock.outPath + "/nix/tests/encrypted-system.nix") {
-          inherit identityFile;
+          inherit identityFile nixpkgs;
           measure = ${lib.boolToString measure};
-          nixpkgs = nixpkgs.outPath;
-          module = peerunlock.nixosModules.default;
-          daemon = peerunlock.packages.${system}.peerunlockd;
           system = "${system}";
           peers = builtins.fromJSON (builtins.readFile ./peers.json);
         }).system;
@@ -50,7 +43,10 @@ let
   '';
   disk = { diskImage = "./installed.qcow2"; diskSize = 8192; useDefaultFilesystems = false; };
   python = pkgs.python3.withPackages (p: [ p.pexpect ]);
-in pkgs.testers.runNixOSTest {
+in
+assert !(measure && reserve);
+assert template.boot.initrd.services.peerunlock.package.outPath == packages.peerunlockd.outPath;
+pkgs.testers.runNixOSTest {
   name = if measure then "peerunlock-initrd-measurements"
     else if reserve then "peerunlock-initrd-recovery-reserve" else "peerunlock-encrypted-boot";
   qemu.forceAccel = true;
@@ -71,7 +67,7 @@ in pkgs.testers.runNixOSTest {
       emptyDiskImages = [ 4096 ];
       fileSystems."/" = { device = "/dev/vdb"; fsType = "ext4"; autoFormat = true; };
       additionalPaths = [
-        self.outPath nixpkgs.outPath enrollmentFlake
+        source.outPath nixpkgs.outPath enrollmentFlake
         pkgs.makeInitrdNGTool pkgs.cpio pkgs.gzip pkgs.stdenvNoCC
       ] ++ warm template ++ lib.optionals (!measure && !reserve) (warm (templateFor "/etc/peerunlock/previous"));
     };
@@ -112,8 +108,9 @@ in pkgs.testers.runNixOSTest {
       enrollment_flake = "${enrollmentFlake}"
       measure = ${if measure then "True" else "False"}
       reserve = ${if reserve then "True" else "False"}
-      revision = "${self.rev or (self.dirtyRev or "unknown")}"
-      peerunlock_source = "${self.outPath}"
+      installed_source = "${source}"
+      daemon_package = "${packages.peerunlockd}"
+      measurement_checkout: dict[str, str] = ${builtins.toJSON (if measure then measurementCheckout else {})}
       nixpkgs_revision = "${nixpkgs.rev or "unknown"}"
       cargo_lock_sha256 = "${builtins.hashFile "sha256" ../../Cargo.lock}"
       resource_summary = "${./resource-summary.py}"

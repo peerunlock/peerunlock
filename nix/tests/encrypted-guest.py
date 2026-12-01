@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import pwd
 import runpy
+import signal
 import stat
 import subprocess
 import sys
@@ -259,22 +260,28 @@ def failed_start():
 
 
 def pressure_result(profile, folder=Path("/run/fixture-pressure")):
-    victim, pid, group = (folder / "victim").read_text().split()
+    victim, pid, group, inode = (folder / "victim").read_text().split()
+    restart_inode = int((folder / "restart-inode").read_text())
+    assert restart_inode != int(inode), "restarted service reused the OOM victim's cgroup"
     allocator, membership = (folder / "allocator").read_text().split()
     assert int(allocator) != int(pid) and group.startswith("/sys/fs/cgroup/") and group.endswith("/peerunlock.service")
     assert membership == "0::" + group.removeprefix("/sys/fs/cgroup")
     stops = folder.parent / "fixture-peer-stops"
-    stop = stops / victim
-    result = (stop / "result").read_text().strip()
-    assert result == "oom-kill killed KILL", result
+    status = dict(line.split("=", 1) for line in (folder / "victim-status").read_text().splitlines())
+    assert status["InvocationID"] == victim and status["ExecMainPID"] == pid, status
+    assert status["SubState"] == "auto-restart" and status["Result"] == "oom-kill", status
+    assert int(status["ExecMainCode"]) == os.CLD_KILLED, status
+    main_signal = signal.Signals(int(status["ExecMainStatus"]))
+    assert main_signal == signal.SIGKILL, status
+    result = f"{status['Result']} killed {main_signal.name.removeprefix('SIG')}"
 
     def counters(path):
         return {k: int(v) for k, v in (line.split() for line in path.read_text().splitlines())}
 
-    before, after = counters(folder / "before"), counters(stop / "events")
+    before, after = counters(folder / "before"), counters(folder / "victim-events")
     for event in ("max", "oom", "oom_kill", "oom_group_kill"):
         assert after[event] > before[event], f"missing local {event} increment"
-    peak = int((stop / "peak").read_text())
+    peak = int((folder / "victim-peak").read_text())
     assert peak > 0
 
     samples = {}
@@ -289,7 +296,11 @@ def pressure_result(profile, folder=Path("/run/fixture-pressure")):
             sample[unit] = dict(shmem=int(shmem), current=int(current), swap=int(swap))
         samples[name] = sample
     new = samples["charged"]["invocation"]
-    assert new == samples["swap-open"]["invocation"] and {p.name for p in stops.iterdir()} == {new, victim}
+    assert new == samples["swap-open"]["invocation"]
+    # The victim hook can be killed before its first write. Its sibling captured
+    # the victim above. The replacement must complete its own stop hook.
+    observed_stops = {p.name for p in stops.iterdir()}
+    assert observed_stops in ({new}, {new, victim}), observed_stops
     assert (stops / new / "result").read_text().split()[0] == "success"
     restart_before, restart_after = counters(folder / "restart-before"), counters(stops / new / "events")
     for event in ("max", "oom", "oom_kill", "oom_group_kill"):
@@ -299,9 +310,11 @@ def pressure_result(profile, folder=Path("/run/fixture-pressure")):
     kdf_bytes = {"direct": 32 << 20, "reserve": 1 << 30}[profile]
     kdf_peaks = {name: int((folder / f"{name}-peak").read_text()) for name in volumes}
     assert all(size >= kdf_bytes for size in kdf_peaks.values()), kdf_peaks
-    print(json.dumps(dict(victim=victim, main_pid=int(pid), allocator_pid=int(allocator), cgroup=group,
+    print(json.dumps(dict(victim=victim, main_pid=int(pid), allocator_pid=int(allocator),
+                          cgroup=group, cgroup_inode=int(inode), restart_cgroup_inode=restart_inode,
                           allocator_membership=membership,
-                          result=result, before=before, after=after, peak=peak, samples=samples, root_at=root_at,
+                          result=result, victim_status=status, before=before, after=after,
+                          peak=peak, samples=samples, root_at=root_at,
                           restart_before=restart_before, restart_after=restart_after, kdf_peaks=kdf_peaks)))
 
 

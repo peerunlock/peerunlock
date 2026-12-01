@@ -189,33 +189,70 @@ class EvidenceTest(unittest.TestCase):
         zero = "max 0\noom 0\noom_kill 0\noom_group_kill 0\n"
         kill = "max 8\noom 2\noom_kill 2\noom_group_kill 1\n"
         rows = "peerunlock.service 58720256 62000000 0\nfixture-restart@pressure.service 8388608 9000000 0"
-        with tempfile.TemporaryDirectory() as tmp, redirect_stdout(io.StringIO()):
+        status = ("InvocationID=one\nExecMainPID=42\nSubState=auto-restart\n"
+                  "Result=oom-kill\nExecMainCode=2\nExecMainStatus=9\n")
+        with tempfile.TemporaryDirectory() as tmp, redirect_stdout(io.StringIO()) as output:
             folder = Path(tmp) / "fixture-pressure"
             folder.mkdir()
             (folder.parent / "fixture-root-open").write_text("8.35")
-            (folder / "victim").write_text("one 42 /sys/fs/cgroup/system.slice/peerunlock.service")
+            (folder / "victim").write_text("one 42 /sys/fs/cgroup/system.slice/peerunlock.service 12")
             (folder / "allocator").write_text("43 0::/system.slice/peerunlock.service")
             (folder / "before").write_text(zero)
-            (folder / "restart-before").write_text(kill)  # A reused cgroup can retain its counters.
+            (folder / "victim-status").write_text(status)
+            (folder / "victim-events").write_text(kill)
+            (folder / "victim-peak").write_text("67108864")
+            (folder / "restart-inode").write_text("13")
+            (folder / "restart-before").write_text(zero)
             stops = folder.parent / "fixture-peer-stops"
-            for name, result in [("one", "oom-kill killed KILL"), ("two", "success exited 0")]:
-                attempt = stops / name
-                attempt.mkdir(parents=True)
-                (attempt / "result").write_text(result)
-                (attempt / "events").write_text(kill)
-                (attempt / "peak").write_text("67108864")
+            replacement = stops / "two"
+            replacement.mkdir(parents=True)
+            (replacement / "result").write_text("success exited 0")
+            (replacement / "events").write_text(zero)
             (folder / "charged").write_text("8 two\n" + rows)
             (folder / "swap-open").write_text("9 two\n" + rows)
             for volume in ("cryptroot", "cryptswap"):
                 (folder / f"{volume}-peak").write_text(str(35 << 20))
+            # The OOM killed the victim hook before it wrote anything.
             report("direct", folder)
+            self.assertEqual(json.loads(output.getvalue())["result"], "oom-kill killed KILL")
+            (folder / "restart-inode").write_text("12")
+            with self.assertRaisesRegex(AssertionError, "reused the OOM victim's cgroup"):
+                report("direct", folder)
+            (folder / "restart-inode").write_text("13")
+            (replacement / "events").write_text(kill)
+            with self.assertRaisesRegex(AssertionError, "max"):
+                report("direct", folder)
+            (replacement / "events").write_text(zero)
+            # A partial record from that hook is also possible.
+            (stops / "one").mkdir()
+            (stops / "one/events").touch()
+            report("direct", folder)
+            for good, bad in [("InvocationID=one", "InvocationID=two"), ("ExecMainPID=42", "ExecMainPID=43"),
+                              ("auto-restart", "running"), ("oom-kill", "signal"),
+                              ("ExecMainCode=2", "ExecMainCode=1"), ("ExecMainStatus=9", "ExecMainStatus=15")]:
+                with self.subTest(invalid=bad), self.assertRaises(AssertionError):
+                    (folder / "victim-status").write_text(status.replace(good, bad))
+                    report("direct", folder)
+            (folder / "victim-status").write_text(status)
+            (stops / "third").mkdir()
+            with self.assertRaises(AssertionError):
+                report("direct", folder)
+            (stops / "third").rmdir()
             with self.assertRaises(AssertionError):
                 report("reserve", folder)
             (folder / "swap-open").write_text("9 two\n" + rows.replace("58720256", "3000"))
             with self.assertRaises(AssertionError):
                 report("direct", folder)
-            (stops / "one/events").write_text(kill.replace("oom_group_kill 1", "oom_group_kill 0"))
+            (folder / "swap-open").write_text("9 two\n" + rows)
+            (folder / "victim-events").write_text(kill.replace("oom_group_kill 1", "oom_group_kill 0"))
             with self.assertRaisesRegex(AssertionError, "local oom_group_kill"):
+                report("direct", folder)
+            (folder / "victim-events").unlink()
+            with self.assertRaises(FileNotFoundError):
+                report("direct", folder)
+            (folder / "victim-events").write_text(kill)
+            (replacement / "result").unlink()
+            with self.assertRaises(FileNotFoundError):
                 report("direct", folder)
 
 

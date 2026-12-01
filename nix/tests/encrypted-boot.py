@@ -57,8 +57,11 @@ with subtest("Offline enrollment and build before server key generation"):
                 test "$queued" = 5
             """, timeout=boot_limit)
         installer.succeed("nix --extra-experimental-features 'nix-command flakes' build --offline "
-                          "--out-link /run/prior-system path:/tmp/enrollment#prior", timeout=install_limit)
-    installer.succeed("test -s /run/installed-system/initrd && test ! -e /run/fixture-key",
+                          "--out-link /run/prior-system path:/tmp/enrollment#prior",
+                          f"test /run/prior-system/sw/bin/peerunlockd -ef {daemon_package}/bin/peerunlockd",
+                          timeout=install_limit)
+    installer.succeed(f"test /run/installed-system/sw/bin/peerunlockd -ef {daemon_package}/bin/peerunlockd",
+                      "test -s /run/installed-system/initrd && test ! -e /run/fixture-key",
                       "install -d -m 0700 /run/fixture-key", timeout=short)
     sid = public(installer, "peerunlockd --identity-file /run/fixture-key/identity init")
     assert sid not in ids
@@ -178,7 +181,8 @@ def verify(attempts, entries, fault="none", scenario=None):
     if fault == "restart-pressure":
         guest = server.succeed("uname -r && nproc && head -n 1 /proc/meminfo", timeout=short)
         (server.out_dir / "pressure-guest.txt").write_text(
-            f"{revision} {peerunlock_source}\nnixpkgs {nixpkgs_revision}\nCargo.lock {cargo_lock_sha256}\n"
+            f"installed source {installed_source}\ndaemon {daemon_package}\n"
+            f"nixpkgs {nixpkgs_revision}\nCargo.lock {cargo_lock_sha256}\n"
             f"{nixos}\n{manager}\n{product[1]}\nconfigured RAM {4096 if reserve else 2048} MiB\n{guest}\n{devices}\n")
     # Both timestamps are from this boot and the same guest monotonic clock.
     root_at = float(server.succeed("cat /run/fixture-root-open", timeout=short))
@@ -210,7 +214,7 @@ def verify(attempts, entries, fault="none", scenario=None):
         before = time.monotonic()
         guest_uptime = float(server.succeed("cut -d' ' -f1 /proc/uptime", timeout=short))
         after = time.monotonic()
-        summary.update(peerunlock=revision, source=peerunlock_source, nixpkgs=nixpkgs_revision,
+        summary.update(measurement_checkout, nixpkgs=nixpkgs_revision,
                        cargo_lock_sha256=cargo_lock_sha256,
                        nixos=nixos, systemd=manager, loader=product[1], devices=devices,
                        guest_mib=2048, vcpus=2, scenario=scenario, target_at=normal_at, root_at=root_at,

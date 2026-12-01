@@ -27,9 +27,12 @@
         } // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
           peerunlockd = mkPackage "peerunlockd";
           initrd-measurements = (import ./nix/tests/encrypted-boot.nix {
-            inherit pkgs nixpkgs self;
+            inherit pkgs nixpkgs;
             packages = self.packages.${system};
-            measure = true;
+            measurementCheckout = {
+              peerunlock = self.rev or (self.dirtyRev or "unknown");
+              source = self.outPath;
+            };
           }).driver;
           qualify = pkgs.writeShellApplication {
             name = "qualify";
@@ -37,7 +40,10 @@
             text = builtins.readFile ./nix/tools/qualify.sh;
           };
         } // pkgs.lib.optionalAttrs (system == "x86_64-linux") {
-          lab = import ./nix/lab/package.nix { inherit pkgs self nixpkgs; };
+          lab = import ./nix/lab/package.nix {
+            inherit pkgs nixpkgs;
+            peerunlockRevision = self.rev or (self.dirtyRev or null);
+          };
         });
       apps = nixpkgs.lib.genAttrs linuxSystems (system: {
         qualify = {
@@ -60,8 +66,12 @@
             "--exclude"
             "peerunlockd"
           ];
-          workspaceTests = packages.peerunlock.overrideAttrs (_: {
+          workspaceTests = pkgs.rustPlatform.buildRustPackage {
             pname = "peerunlock-workspace-tests";
+            inherit (packages.peerunlock) version src cargoDeps;
+            __darwinAllowLocalNetworking = pkgs.stdenv.hostPlatform.isDarwin;
+            doCheck = true;
+            checkType = "test";
             cargoTestFlags = workspaceFlags;
             # cargo test builds its own targets; package checks cover binaries.
             buildPhase = ''
@@ -73,12 +83,12 @@
               mkdir -p "$out"
               runHook postInstall
             '';
-          });
+          };
         in
         {
           # Refer to the package outputs so qualification reuses their builds.
           peerunlock = packages.peerunlock;
-          workspace-tests = workspaceTests;
+          workspace-tests = assert workspaceTests.doCheck; workspaceTests;
           formatting = pkgs.stdenvNoCC.mkDerivation {
             pname = "peerunlock-formatting";
             inherit (packages.peerunlock) version src;
@@ -102,62 +112,52 @@
             doCheck = false;
           });
         } // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
-          peerunlockd = packages.peerunlockd;
-          qualify =
-            let
-              media = relayOnly: import ./nix/lab/media.nix {
-                inherit nixpkgs;
-                peerunlock = self;
-                settings = {
-                  inherit relayOnly;
-                  measureResources = relayOnly;
-                  peers.client = pkgs.lib.concatStrings (pkgs.lib.replicate 64 "1");
-                  rootUuid = "655cf0ae-6e83-4bfc-9c03-99e6b5757342";
-                  swapUuid = "cf87a58b-2959-412f-8a27-593f7a1ecafc";
-                  diskGiB = 24;
-                };
-              };
-            in
-            assert system != "x86_64-linux" || pkgs.lib.all
-              (relayOnly: builtins.isString (media relayOnly).drvPath) [ false true ];
-            pkgs.runCommand "peerunlock-qualification-tests" {
-              nativeBuildInputs = with pkgs; [ bash coreutils gitMinimal jq python3 ];
-              QUALIFY_SCRIPT = ./nix/tools/qualify.sh;
-              EXPORTED_CHECKS = pkgs.lib.concatStringsSep "\n" (builtins.attrNames self.checks.${system});
-              LAB_SOURCE = ./nix/lab;
-              OBSERVER = ./nix/tests/resource-observer.sh;
-              PUBLISHER_QUEUE = ./nix/tests/publisher-queue.sh;
-              FIXTURE_SS = "${pkgs.iproute2}/bin/ss";
-              SUMMARY = ./nix/tests/resource-summary.py;
-              ENCRYPTED_GUEST = ./nix/tests/encrypted-guest.py;
-            } ''
-              ${packages.qualify}/bin/qualify --help
-              ${packages.qualify}/bin/qualify list | LC_ALL=C sort > listed-checks
-              diff -u <(printf '%s\n' "$EXPORTED_CHECKS") listed-checks
-              python3 ${./nix/tests/qualify.py}
-              python3 ${./nix/tests/resource-evidence.py}
-              ${pkgs.lib.optionalString (system == "x86_64-linux") ''
-                test -e ${(media false).installerEnvironment}
-                ${packages.lab}/bin/lab --help
-              ''}
-              python3 ${./nix/tests/lab.py}
-              touch "$out"
-            '';
+          peerunlockd =
+            assert packages.peerunlock.drvPath == packages.peerunlockd.drvPath;
+            assert packages.peerunlock.outPath != packages.peerunlockd.outPath;
+            packages.peerunlockd;
+          qualify = pkgs.runCommand "peerunlock-qualification-tests" {
+            nativeBuildInputs = with pkgs; [ bash coreutils gitMinimal jq python3 ];
+            QUALIFY_SCRIPT = ./nix/tools/qualify.sh;
+            EXPORTED_CHECKS = pkgs.lib.concatStringsSep "\n" (builtins.attrNames self.checks.${system});
+            LAB_SOURCE = pkgs.lib.fileset.toSource {
+              root = ./nix/lab;
+              fileset = pkgs.lib.fileset.unions [ ./nix/lab/lab.py ./nix/lab/install.py ];
+            };
+            OBSERVER = ./nix/tests/resource-observer.sh;
+            PUBLISHER_QUEUE = ./nix/tests/publisher-queue.sh;
+            FIXTURE_SS = "${pkgs.iproute2}/bin/ss";
+            SUMMARY = ./nix/tests/resource-summary.py;
+            ENCRYPTED_GUEST = ./nix/tests/encrypted-guest.py;
+          } ''
+            ${packages.qualify}/bin/qualify --help
+            ${packages.qualify}/bin/qualify list | LC_ALL=C sort > listed-checks
+            diff -u <(printf '%s\n' "$EXPORTED_CHECKS") listed-checks
+            python3 ${./nix/tests/qualify.py}
+            python3 ${./nix/tests/resource-evidence.py}
+            python3 ${./nix/tests/lab.py}
+            touch "$out"
+          '';
           initrd-module = import ./nix/tests/initrd-module.nix {
             inherit pkgs nixpkgs;
+            inherit (packages) peerunlockd;
             module = self.nixosModules.default;
           };
           connectivity = import ./nix/tests/connectivity.nix { inherit pkgs packages; };
           unlock = import ./nix/tests/unlock.nix { inherit pkgs packages; };
           encrypted-boot = import ./nix/tests/encrypted-boot.nix {
             inherit pkgs packages nixpkgs;
-            inherit self;
           };
           initrd-recovery-reserve = import ./nix/tests/encrypted-boot.nix {
-            inherit pkgs packages nixpkgs self;
+            inherit pkgs packages nixpkgs;
             reserve = true;
           };
           unlock-cache = import ./nix/tests/unlock.nix { inherit pkgs packages; reuse = true; };
+        } // pkgs.lib.optionalAttrs (system == "x86_64-linux") {
+          lab-installer = import ./nix/tests/lab-installer.nix {
+            inherit pkgs nixpkgs;
+            inherit (packages) lab;
+          };
         });
     };
 }

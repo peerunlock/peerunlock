@@ -1,11 +1,11 @@
-{ nixpkgs, peerunlock, settings }:
+{ nixpkgs, settings }:
 let
   system = "x86_64-linux";
-  daemon = peerunlock.packages.${system}.peerunlockd;
+  daemon = nixpkgs.legacyPackages.${system}.callPackage ../package.nix { name = "peerunlockd"; };
   installed = nixpkgs.lib.nixosSystem {
     inherit system;
     modules = [
-      peerunlock.nixosModules.default
+      ../modules/peerunlock.nix
       (import ./guest.nix { inherit settings daemon; })
     ];
   };

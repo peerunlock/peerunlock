@@ -179,8 +179,11 @@ By default, this checks the current system; the flake supports Linux and macOS,
 with the daemon packaged only on Linux. Windows CI is disabled because identity
 permissions, safe file opening and daemon signal handling use Unix APIs.
 
-`nix build .#peerunlock` builds the CLI; on Linux,
-`nix build .#peerunlockd` builds the daemon.
+`nix build .#peerunlock` selects the CLI, also the default package.
+On Linux, one release build compiles both executables and installs them into
+separate outputs. `nix build .#peerunlockd` selects just the daemon output.
+Darwin builds only the CLI. The root gate runs Cargo tests in its dedicated
+`workspace-tests` check.
 The [qualification instructions](CONTRIBUTING.md#maintainer-qualification) cover the individual VM checks and KVM requirements. The [milestone review](review/01-authenticated-connectivity.md) records observed paths and outstanding tests.
 
 ## Layout

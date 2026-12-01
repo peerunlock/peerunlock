@@ -7,11 +7,15 @@ unit=peerunlock.service
 record=/run/peerunlockd.attempt
 phase=setup
 resume_pid=
+pinned_cgroup=
 queue_state=unsampled
 
 fixture_exit() {
   local rc=$1 extent
   if [[ -n $resume_pid ]]; then kill -CONT "$resume_pid" 2>/dev/null || :; fi
+  if [[ -n $pinned_cgroup && $(</proc/self/mountinfo) == *" $pinned_cgroup "* ]]; then
+    /bin/umount "$pinned_cgroup" || :
+  fi
   if (( rc != 0 )); then
     extent=$(stat -c %s "$record" 2>/dev/null) || extent=unavailable
     printf 'failed %s status=%d history_bytes=%s recv_q=%s\n' \
@@ -52,16 +56,20 @@ pending() {
   snapshot pending
 }
 
-# Only this child joins the actual daemon's cgroup. Check the binary, manager
-# and both kernel membership records before either fixed allocation.
-charge_peer() (
-  set -eu
+check_pressure_guest() {
   test -c "$gate"
   test -c "$trace"
   [[ " $(</proc/cmdline) " == *" rd.systemd.wants=fixture-restart@pressure.service "* ]]
   test -b /dev/disk/by-id/virtio-root
   test "$(stat -f -c %T /run)" = tmpfs
   [[ $cg == /sys/fs/cgroup/*/peerunlock.service ]]
+}
+
+# Only this child joins the actual daemon's cgroup. Check the binary, manager
+# and both kernel membership records before either fixed allocation.
+charge_peer() (
+  set -eu
+  check_pressure_guest
   local main own parent max key kib available=0
   main=$(systemctl show -P MainPID "$unit")
   test "/proc/$main/exe" -ef "${daemon:?}"
@@ -95,13 +103,17 @@ charge_peer() (
 )
 
 next_process() {
-  local previous=$1 count=$2 pid started
+  local previous=$1 count=$2 pid started restarts
   phase=restart
   until pid=$(systemctl show -P MainPID "$unit") && [[ $pid != 0 && $pid != "$previous" ]] &&
     [[ -r /proc/$pid/comm && $(<"/proc/$pid/comm") == peerunlockd ]]; do sleep 0.1; done
-  test "$(systemctl show -P NRestarts "$unit")" = "$count"
+  restarts=$(systemctl show -P NRestarts "$unit")
+  phase="restart-count expected=$count observed=$restarts"
+  test "$restarts" = "$count"
   started=$(systemctl show -P ExecMainStartTimestampMonotonic "$unit")
+  phase="restart-delay exit_us=$last_exit start_us=$started"
   (( last_exit > 0 && started - last_exit >= 5000000 ))
+  phase=restart-snapshot
   echo "exit_to_next_exec_us=$((started - last_exit))"
   snapshot restarted
 }
@@ -181,8 +193,19 @@ case $1 in
     mkdir "$dir"  # At most once per boot.
     test ! -b /dev/mapper/cryptroot
     test ! -b /dev/mapper/cryptswap
+    # A group OOM can kill ExecStopPost too. Keep this exact cgroup readable
+    # by the sibling until it has collected the counters during restart backoff.
+    phase=pin-victim-cgroup
+    check_pressure_guest
+    test "/proc/$pid/exe" -ef "$daemon"
+    test "$(<"/proc/$pid/cgroup")" = "0::${cg#/sys/fs/cgroup}"
     invocation=$(systemctl show -P InvocationID "$unit")
-    echo "$invocation $pid $cg" > "$dir/victim"
+    victim_inode=$(stat -c %i "$cg")
+    echo "$invocation $pid $cg $victim_inode" > "$dir/victim"
+    [[ $(</proc/self/mountinfo) != *" $cg "* && $(</proc/1/mountinfo) != *" $cg "* ]]
+    pinned_cgroup=$cg
+    /bin/mount --bind "$cg" "$cg"
+    [[ $(</proc/1/mountinfo) == *" $cg "* ]]
     cat "$cg/memory.events.local" > "$dir/before"
     phase=service-oom
     charge_peer oom &
@@ -191,10 +214,33 @@ case $1 in
     wait "$job_pid" || rc=$?
     test "$rc" = 137
     pending oom-kill
+    phase=record-victim-stop
     test ! -e "/proc/$pid/exe"
     read -r allocator _ < "$dir/allocator"
     test ! -e "/proc/$allocator/exe"
+    cat "$cg/memory.events.local" > "$dir/victim-events"
+    cat "$cg/memory.peak" > "$dir/victim-peak"
+    test "$(stat -c %i "$cg")" = "$victim_inode"
+    phase=release-victim-cgroup
+    /bin/umount "$pinned_cgroup"
+    [[ $(</proc/1/mountinfo) != *" $cg "* ]]
+    pinned_cgroup=
+    # PID 1 may have tried to prune the empty leaf while it was a mount point.
+    # Finish that removal in backoff so the next start gets fresh OOM counters.
+    test "$(systemctl show -P SubState "$unit")" = auto-restart
+    test "$(systemctl show -P InvocationID "$unit")" = "$invocation"
+    if [[ $(stat -c %i "$cg" 2>/dev/null) == "$victim_inode" ]]; then
+      rmdir -- "$cg" || [[ ! -e $cg ]]
+    fi
+    test ! -e "$cg"
+    # The final manager snapshot must still identify the victim after cleanup.
+    systemctl show "$unit" -p SubState -p InvocationID -p ExecMainPID \
+      -p Result -p ExecMainCode -p ExecMainStatus > "$dir/victim-status"
     next_process "$pid" 1
+    phase=restart-cgroup
+    stat -c %i "$cg" > "$dir/restart-inode"
+    test "$(<"$dir/restart-inode")" != "$victim_inode"
+    phase=restart-history
     test "$(stat -c %i:%s "$record")" = "$inode:8"
     gate_at reconnected
     phase=charge-recovery-reserve

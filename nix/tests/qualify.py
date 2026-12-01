@@ -1,5 +1,6 @@
 """Exercise the qualifier against a disposable Git checkout and scripted command replies."""
 
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -31,7 +32,8 @@ MOCK = """
 import json, os, sys
 from pathlib import Path
 args = [Path(sys.argv[0]).name, *sys.argv[1:]]
-assert Path.cwd() == Path(os.environ["CHECKOUT"]), Path.cwd()
+if args != ["uname", "-m"]:  # The native check list also works outside a checkout.
+    assert Path.cwd() == Path(os.environ["CHECKOUT"]), Path.cwd()
 queue = Path(os.environ["REPLIES"])
 replies = json.loads(queue.read_text())
 expected, stdout, status = replies.pop(0)
@@ -88,7 +90,9 @@ class QualifyTest(unittest.TestCase):
                         CHECKOUT=str(self.root), REPLIES=str(self.queue))
 
     def invoke(self, args, replies=(), status=0, host=True, arch="x86_64"):
-        calls = [(["uname", "-s"], "Linux", 0), (["uname", "-m"], arch, 0)] if host else []
+        calls = [(["uname", "-m"], arch, 0)]
+        if host:
+            calls.append((["uname", "-s"], "Linux", 0))
         self.queue.write_text(json.dumps([*calls, *replies]))
         result = subprocess.run(["bash", str(SCRIPT), *args], cwd=self.root / "crates",
                                 env=self.env, capture_output=True, text=True)
@@ -115,14 +119,23 @@ class QualifyTest(unittest.TestCase):
             self.assertIn(name, names)
             self.assertIn(name, help_words)
         self.assertNotIn("initrd-measurements", names)
+        arm = self.invoke(["list"], host=False, arch="aarch64").splitlines()
+        self.assertCountEqual(names, [*arm, "lab-installer"])
+        self.invoke(["check", "lab-installer", REV], status=2, host=False, arch="aarch64")
+        target = f".#checks.{SYSTEM}.lab-installer"
+        self.invoke(["check", "lab-installer", REV], [
+            (NIX_CONFIG, json.dumps(CONFIG), 0), ([*BUILD, target], "", 0),
+        ])
 
     def test_full_run(self):
         (self.root / "flake.nix").write_text("# local edit\n")
         output = self.invoke(["run", "locked-unstable"], [
             (NIX_CONFIG, json.dumps(CONFIG), 0), (KVM, "character special file", 0),
-            ([*BUILD, ".#peerunlock"], "", 0), ([*BUILD, ".#peerunlockd"], "", 0),
             (SUITE, "suite diagnostic\n", 0),
         ])
+        patch = subprocess.check_output(["git", "diff", "--no-ext-diff", "--no-textconv", "--binary", "HEAD", "--"],
+                                        cwd=self.root, env=self.env)
+        self.assertIn(f"Tracked patch SHA-256: {hashlib.sha256(patch).hexdigest()}", output)
         for expected in (str(self.root), self.head, "dirty", " M flake.nix", SYSTEM, REV,
                          "Baseline: locked-unstable", "suite diagnostic", "Passed: flake check"):
             self.assertIn(expected, output)
@@ -141,7 +154,7 @@ class QualifyTest(unittest.TestCase):
             with self.subTest(args=args):
                 output = self.invoke(["run", *args], [
                     resolution, (NIX_CONFIG, json.dumps(CONFIG), 0), (KVM, "character special file", 0),
-                    ([*BUILD, ".#peerunlock"], "", 0), ([*BUILD, ".#peerunlockd"], "", 0), (SUITE, "", 0),
+                    (SUITE, "", 0),
                 ])
                 self.assertIn(f"Baseline: {args[0]}", output)
                 if args[0] == "stable-26.11":
@@ -186,6 +199,8 @@ class QualifyTest(unittest.TestCase):
         self.env["TMPDIR"] = str(self.root.parent)
         results = []
         for status in (0, 9):
+            if status:
+                (self.root / "flake.nix").write_text("# measurement edit\n")
             output = self.invoke(["measure", "locked-unstable"], [
                 (NIX_CONFIG, json.dumps(CONFIG), 0), (KVM, "character special file", 0),
                 (["nix", "run", *OVERRIDE, "--builders", "", "-L", ".#initrd-measurements", "--",
@@ -193,7 +208,13 @@ class QualifyTest(unittest.TestCase):
             ], status=status)
             folder = Path(next(s.split(": ", 1)[1] for s in output.splitlines()
                                if s.startswith("Measurement evidence: ")))
-            self.assertIn(self.head, (folder / "checkout").read_text())
+            receipt = (folder / "checkout").read_text()
+            self.assertIn(self.head, receipt)
+            if status:
+                digest = next(line for line in output.splitlines() if line.startswith("Tracked patch SHA-256:"))
+                self.assertIn(digest, receipt)
+            else:
+                self.assertIn("clean\n", receipt)
             self.assertFalse(Path((folder / "mock-scratch").read_text()).exists())
             results.append(folder)
         self.assertNotEqual(*results)
@@ -215,8 +236,7 @@ class QualifyTest(unittest.TestCase):
 
     def test_builder_requirements(self):
         for kernel, arch in (("Darwin", "aarch64"), ("Linux", "i686")):
-            self.invoke(["run", REV], [(["uname", "-s"], kernel, 0), (["uname", "-m"], arch, 0)],
-                        status=1, host=False)
+            self.invoke(["run", REV], [(["uname", "-s"], kernel, 0)], status=1, host=False, arch=arch)
         other = dict(CONFIG, system={"value": "aarch64-linux"})
         self.invoke(["run", REV], [(NIX_CONFIG, json.dumps(other), 0)], status=1)
         self.invoke(["check", "peerunlock", REV], [
@@ -233,18 +253,13 @@ class QualifyTest(unittest.TestCase):
                         (NIX_CONFIG, json.dumps(config), 0), (KVM, "character special file", 0),
                     ], status=1)
 
-    def test_step_failure_stops_qualification(self):
-        steps = [([*BUILD, ".#peerunlock"], "package peerunlock"), ([*BUILD, ".#peerunlockd"], "package peerunlockd"),
-                 (SUITE, "flake check")]
-        for index, (failed, label) in enumerate(steps):
-            with self.subTest(label=label):
-                output = self.invoke(["run", REV], [
-                    (NIX_CONFIG, json.dumps(CONFIG), 0), (KVM, "character special file", 0),
-                    *((cmd, "", 0) for cmd, _ in steps[:index]), (failed, "", 23),
-                ], status=23)
-                self.assertIn(f"Failed: {label} ", output)
-                self.assertIn("mock command diagnostic", output)
-                self.assertEqual(output.count("Passed:"), index)
+    def test_gate_failure_stops_qualification(self):
+        output = self.invoke(["run", REV], [
+            (NIX_CONFIG, json.dumps(CONFIG), 0), (KVM, "character special file", 0), (SUITE, "", 23),
+        ], status=23)
+        self.assertIn("Failed: flake check (exit 23)", output)
+        self.assertIn("mock command diagnostic", output)
+        self.assertNotIn("Passed:", output)
 
 
 if __name__ == "__main__":

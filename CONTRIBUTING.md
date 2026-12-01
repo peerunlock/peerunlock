@@ -29,10 +29,11 @@ and host capability probes in a disposable Git checkout.
 
 For lab changes, run `python3 -B nix/tests/lab.py`. These offline tests exercise
 the lifecycle with temporary files, mocked builds and a local QMP stand-in.
-The Linux `qualify` check includes them. On x86_64 Linux it also evaluates both
-installer modes, runs the packaged lab's help, and checks the ordinary installer's
-evaluated service PATH and installed system closure. Each lab ISO build runs that
-same tool check against its own enrollment before the ISO can boot.
+The Linux `qualify` check includes them. On x86_64 Linux the separate
+`lab-installer` check evaluates both installer modes from the packaged enrollment
+source, runs the packaged lab's help, and checks the ordinary installer's
+evaluated service PATH and installed system closure. Each lab ISO build runs
+that same tool check against its own enrollment before the ISO can boot.
 
 When updating the lab's Nixpkgs baseline, trace `nixos-install --system` through
 `nix-env`, `nixos-enter` and the target's `switch-to-configuration boot`. The
@@ -65,8 +66,11 @@ For full Linux qualification, use a native x86_64-linux or aarch64-linux builder
 with KVM accessible to the Nix build user, the `kvm` and `nixos-test` system
 features enabled, and QEMU EFI support for that architecture.
 
-This gate covers package builds, workspace tests, formatting and Clippy. On
-Linux it also checks the initrd module and images, two-machine connectivity,
+Linux compiles both binaries in one release Cargo invocation. The CLI and
+daemon have separate runtime outputs. On every supported platform,
+`workspace-tests` owns Cargo unit, integration and documentation tests and
+uses the ordinary test profile. Formatting and Clippy remain separate checks.
+The Linux gate also checks the initrd module and images, two-machine connectivity,
 LUKS2 unlocking and systemd password caching on secondary disks, and encrypted
 boot on both reference RAM and KDF profiles. Its `qualify` check runs the
 packaged app's help, compares its list with the exported Linux checks and runs
@@ -93,8 +97,8 @@ nix run .#qualify -- list
 nix run .#qualify -- run release-26.11
 ```
 
-`run` builds the client and daemon, then runs the full local `nix flake check -L`.
-All three steps use one resolved Nixpkgs SHA and `--no-write-lock-file`. Both
+`qualify run` invokes the full local `nix flake check -L`, including the client and daemon
+package checks, with one resolved Nixpkgs SHA and `--no-write-lock-file`. Both
 installed checks run through that gate for `locked-unstable` and for a verified
 published release selected with `stable-26.11 --confirm-release`.
 Keep the checkout fixed during qualification. Git flakes include tracked files
@@ -130,7 +134,13 @@ checkout, then invoke its `result/bin/qualify` by absolute path from the older o
 In the [baseline record](review/05-encrypted-boot.md#nixpkgs-baselines), enter the
 date, printed PeerUnlock and Nixpkgs SHAs, baseline, working-tree state, builder
 architecture, package and flake-check outcomes, and log or derivation reference.
-Save a patch for any local edits. From the installed guest log, record
+The installed pressure evidence identifies its public build inputs. Associate
+the reused check paths with the actual checkout in the run receipt. For local
+edits, save `git diff --no-ext-diff --no-textconv --binary HEAD --` alongside
+the printed tracked-patch SHA-256. The Stage A procedure captures sources,
+derivations and activity during one locked run. [Fish measurement procedure](review/13-native-build-and-invalidation.md#maintainer-measurement)
+
+From the installed guest log, record
 `nixos-version`, running systemd `Version` and the systemd-boot product. For a
 partial run, name failed or skipped checks and mark missing observations unmeasured.
 
@@ -182,8 +192,10 @@ Two Linux check outputs contain the installed-boot evidence. `encrypted-boot` sh
 2 GiB installation across actual daemon cgroup OOM, abnormal restart, start-rate
 limiting, console recovery and pending-restart cutoff checks. It uses 32 MiB
 Argon2id keyslots. `initrd-recovery-reserve` uses the same fixture for one focused
-4 GiB pressure boot with 1 GiB Argon2id on both volumes. Use `nix path-info` to
-locate both outputs after the gate succeeds. [Evidence paths and diagnostic commands](review/10-sec-002-containment.md#validation-and-maintainer-handoff)
+4 GiB pressure boot with 1 GiB Argon2id on both volumes. In each pressure boot
+the sibling fixture records the victim's cgroup counters and systemd main-process
+exit status. The restarted daemon's own stop hook supplies its final counters.
+Use `nix path-info` to locate both outputs after the gate succeeds. [Evidence paths and diagnostic commands](review/10-sec-002-containment.md#validation-and-maintainer-handoff)
 
 For optional repeated measurements, run `nix run .#qualify -- measure locked-unstable`
 on a native Linux KVM host with a short, disk-backed `TMPDIR` and KVM access for

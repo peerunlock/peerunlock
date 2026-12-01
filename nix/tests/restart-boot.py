@@ -19,6 +19,7 @@ def record_restart_evidence(scenario):
         pressure = json.loads((server.out_dir / "pressure.json").read_text())
         generation, = observed["generations"]
         assert pressure["victim"] == generation["unit"]["InvocationID"] and pressure["main_pid"] == generation["pid"]
+        assert pressure["cgroup_inode"] == generation["inode"]
         assert pressure["allocator_membership"] == "0::" + generation["path"]
     journal = server.succeed("python3 /root/resource-summary.py --unit-events", timeout=short)
     (out / "units.jsonl").write_text(journal)

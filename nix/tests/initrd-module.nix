@@ -1,4 +1,4 @@
-{ pkgs, nixpkgs, module }:
+{ pkgs, nixpkgs, module, peerunlockd }:
 
 let
   inherit (pkgs) lib;
@@ -141,7 +141,7 @@ assert builtins.elem (builtins.toJSON "127.0.0.1:4477") overrideArgs;
 assert lib.attrsets.matchAttrs adminPolicy override.boot.initrd.systemd.services.peerunlock;
 assert bindValue "[::1]:4477" == "[::1]:4477";
 assert !(builtins.tryEval (bindValue "::1:4477")).success;
-assert cfg.package == pkgs.callPackage ../package.nix { name = "peerunlockd"; };
+assert cfg.package.outPath == peerunlockd.outPath;
 assert !(enabled.system.preSwitchChecks ? peerunlockIdentity);
 assert service.unitConfig.DefaultDependencies == false;
 assert builtins.elem "systemd-networkd.service" service.after && builtins.elem "systemd-resolved.service" service.after;

@@ -4,6 +4,8 @@ export LC_ALL=C
 
 vm_checks=(connectivity unlock unlock-cache encrypted-boot initrd-recovery-reserve)
 checks=(peerunlock peerunlockd qualify formatting clippy workspace-tests initrd-module "${vm_checks[@]}")
+arch=$(uname -m)
+if [[ $arch == x86_64 ]]; then checks+=(lab-installer); fi
 
 usage() {
   cat <<'HELP'
@@ -19,7 +21,7 @@ Baselines: locked-unstable, release-26.11, stable-26.11, current-unstable.
 REV is a full 40-character lowercase hexadecimal Nixpkgs commit.
 For stable-26.11, verify the official NixOS release announcement first,
 then pass --confirm-release. The numbered channel can carry beta artifacts.
-run builds both packages and runs the complete native Linux flake check.
+run executes the complete native Linux flake check, including both packages.
 log prints an existing build log for the selected check and exact revision.
 measure runs fresh installed boots and prints a private evidence directory.
 Use a disk-backed TMPDIR with space for the disposable VM disks.
@@ -96,7 +98,6 @@ cd -- "$root"
 head=$(git rev-parse --verify HEAD)
 state=$(git status --porcelain=v1 --untracked-files=normal)
 kernel=$(uname -s)
-arch=$(uname -m)
 case "$kernel/$arch" in
   Linux/x86_64|Linux/aarch64) system="$arch-linux" ;;
   *) fail "use a native x86_64-linux or aarch64-linux builder (found $kernel/$arch)" ;;
@@ -104,6 +105,8 @@ esac
 printf 'Checkout: %s\nPeerUnlock revision: %s\n' "$root" "$head" >&2
 if [[ -n $state ]]; then
   printf 'Working tree: dirty\n%s\n' "$state" >&2
+  patch_digest=$(git diff --no-ext-diff --no-textconv --binary HEAD -- | sha256sum)
+  printf 'Tracked patch SHA-256: %s\n' "${patch_digest%% *}" >&2
 else
   printf 'Working tree: clean\n' >&2
 fi
@@ -162,7 +165,6 @@ if [[ $mode == run || $mode == measure ]] || contains_check "$check" "${vm_check
   jq -e '."system-features".value | (index("kvm") != null and index("nixos-test") != null)' \
     <<< "$config" >/dev/null || fail "enable the kvm and nixos-test Nix system features"
 fi
-build=(nix build "${input[@]}" --builders '' --no-link -L)
 if [[ $mode == measure ]]; then
   # The driver normally reuses fixed vm-state-* names in XDG_RUNTIME_DIR.
   # Each run owns its scratch disks and a separate metadata-only output.
@@ -171,13 +173,15 @@ if [[ $mode == measure ]]; then
   evidence=$(mktemp -d "${TMPDIR:-/tmp}/peerunlock-evidence.XXXXXXXX")
   printf 'Measurement evidence: %s\n' "$evidence"
   printf 'PeerUnlock %s\nNixpkgs %s\nBuilder %s\n' "$head" "$rev" "$system" > "$evidence/checkout"
-  if [[ -n $state ]]; then echo dirty; else echo clean; fi >> "$evidence/checkout"
+  if [[ -n $state ]]; then
+    printf 'dirty\nTracked patch SHA-256: %s\n' "${patch_digest%% *}"
+  else
+    echo clean
+  fi >> "$evidence/checkout"
   XDG_RUNTIME_DIR="$scratch" TMPDIR="$scratch" step 'fresh initrd measurements' \
     nix run "${input[@]}" --builders '' -L .#initrd-measurements -- -o "$evidence"
 elif [[ $mode == check ]]; then
-  step "check $check" "${build[@]}" ".#checks.$system.$check"
+  step "check $check" nix build "${input[@]}" --builders '' --no-link -L ".#checks.$system.$check"
 else
-  step 'package peerunlock' "${build[@]}" .#peerunlock
-  step 'package peerunlockd' "${build[@]}" .#peerunlockd
   step 'flake check' nix flake check "${input[@]}" --builders '' -L .
 fi
