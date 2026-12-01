@@ -1,9 +1,11 @@
 {
   description = "PeerUnlock development environment and packages";
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+  inputs.crane = { url = "github:ipetkov/crane"; flake = false; };
 
-  outputs = { self, nixpkgs }:
+  outputs = { self, nixpkgs, crane }:
     let
+      craneSrc = crane.outPath;
       linuxSystems = [ "x86_64-linux" "aarch64-linux" ];
       systems = linuxSystems ++ [ "x86_64-darwin" "aarch64-darwin" ];
       forAll = nixpkgs.lib.genAttrs systems;
@@ -19,7 +21,7 @@
       packages = forAll (system:
         let
           pkgs = nixpkgs.legacyPackages.${system};
-          mkPackage = name: pkgs.callPackage ./nix/package.nix { inherit name; };
+          mkPackage = name: pkgs.callPackage ./nix/package.nix { inherit name craneSrc; };
         in
         {
           default = self.packages.${system}.peerunlock;
@@ -27,7 +29,7 @@
         } // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
           peerunlockd = mkPackage "peerunlockd";
           initrd-measurements = (import ./nix/tests/encrypted-boot.nix {
-            inherit pkgs nixpkgs;
+            inherit pkgs nixpkgs craneSrc;
             packages = self.packages.${system};
             measurementCheckout = {
               peerunlock = self.rev or (self.dirtyRev or "unknown");
@@ -41,7 +43,7 @@
           };
         } // pkgs.lib.optionalAttrs (system == "x86_64-linux") {
           lab = import ./nix/lab/package.nix {
-            inherit pkgs nixpkgs;
+            inherit pkgs nixpkgs craneSrc;
             peerunlockRevision = self.rev or (self.dirtyRev or null);
           };
         });
@@ -60,35 +62,12 @@
         let
           pkgs = nixpkgs.legacyPackages.${system};
           packages = self.packages.${system};
-          # Keep the daemon Linux-only, including in workspace checks.
-          workspaceFlags = [ "--workspace" ]
-            ++ pkgs.lib.optionals (!pkgs.stdenv.hostPlatform.isLinux) [
-            "--exclude"
-            "peerunlockd"
-          ];
-          workspaceTests = pkgs.rustPlatform.buildRustPackage {
-            pname = "peerunlock-workspace-tests";
-            inherit (packages.peerunlock) version src cargoDeps;
-            __darwinAllowLocalNetworking = pkgs.stdenv.hostPlatform.isDarwin;
-            doCheck = true;
-            checkType = "test";
-            cargoTestFlags = workspaceFlags;
-            # cargo test builds its own targets; package checks cover binaries.
-            buildPhase = ''
-              runHook preBuild
-              runHook postBuild
-            '';
-            installPhase = ''
-              runHook preInstall
-              mkdir -p "$out"
-              runHook postInstall
-            '';
-          };
+          rust = import ./nix/rust-builds.nix { inherit pkgs craneSrc; };
         in
         {
           # Refer to the package outputs so qualification reuses their builds.
           peerunlock = packages.peerunlock;
-          workspace-tests = assert workspaceTests.doCheck; workspaceTests;
+          workspace-tests = assert rust.workspaceTests.doCheck; rust.workspaceTests;
           formatting = pkgs.stdenvNoCC.mkDerivation {
             pname = "peerunlock-formatting";
             inherit (packages.peerunlock) version src;
@@ -101,16 +80,7 @@
             '';
             installPhase = ''mkdir -p "$out"'';
           };
-          clippy = workspaceTests.overrideAttrs (old: {
-            pname = "peerunlock-clippy";
-            nativeBuildInputs = old.nativeBuildInputs ++ [ pkgs.clippy ];
-            buildPhase = ''
-              runHook preBuild
-              cargo clippy --frozen ${pkgs.lib.escapeShellArgs workspaceFlags} --all-targets -- -D warnings
-              runHook postBuild
-            '';
-            doCheck = false;
-          });
+          clippy = rust.clippy;
         } // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
           peerunlockd =
             assert packages.peerunlock.drvPath == packages.peerunlockd.drvPath;
@@ -146,16 +116,16 @@
           connectivity = import ./nix/tests/connectivity.nix { inherit pkgs packages; };
           unlock = import ./nix/tests/unlock.nix { inherit pkgs packages; };
           encrypted-boot = import ./nix/tests/encrypted-boot.nix {
-            inherit pkgs packages nixpkgs;
+            inherit pkgs packages nixpkgs craneSrc;
           };
           initrd-recovery-reserve = import ./nix/tests/encrypted-boot.nix {
-            inherit pkgs packages nixpkgs;
+            inherit pkgs packages nixpkgs craneSrc;
             reserve = true;
           };
           unlock-cache = import ./nix/tests/unlock.nix { inherit pkgs packages; reuse = true; };
         } // pkgs.lib.optionalAttrs (system == "x86_64-linux") {
           lab-installer = import ./nix/tests/lab-installer.nix {
-            inherit pkgs nixpkgs;
+            inherit pkgs nixpkgs craneSrc;
             inherit (packages) lab;
           };
         });

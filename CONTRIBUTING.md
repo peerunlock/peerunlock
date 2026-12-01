@@ -67,9 +67,14 @@ with KVM accessible to the Nix build user, the `kvm` and `nixos-test` system
 features enabled, and QEMU EFI support for that architecture.
 
 Linux compiles both binaries in one release Cargo invocation. The CLI and
-daemon have separate runtime outputs. On every supported platform,
-`workspace-tests` owns Cargo unit, integration and documentation tests and
-uses the ordinary test profile. Formatting and Clippy remain separate checks.
+daemon have separate runtime outputs. The production build restores compiled
+dependencies from an immutable release artifact. Workspace tests and Clippy
+restore a second artifact built with the development features and both Cargo
+modes. The A3 review records the build times, storage costs and procedure for
+repeating the comparison. [Measured A3 results](review/14-compiled-dependency-reuse.md#maintainer-build-results-on-x86_64-linux)
+
+On every supported platform, `workspace-tests` owns Cargo unit, integration
+and documentation tests and uses the ordinary test profile. Formatting and Clippy remain separate checks.
 The Linux gate also checks the initrd module and images, two-machine connectivity,
 LUKS2 unlocking and systemd password caching on secondary disks, and encrypted
 boot on both reference RAM and KDF profiles. Its `qualify` check runs the

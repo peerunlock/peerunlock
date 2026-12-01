@@ -88,7 +88,8 @@ class LabTests(unittest.TestCase):
         self.enterContext(patch.object(Path, "stat", fixture_stat))
         self.state = self.base / "lab with space,comma"
         self.resources = {"peerunlockRevision": "12" * 20 + "-dirty", "nixpkgsRevision": "34" * 20,
-                          "peerunlockSource": "/nix/store/project", "nixpkgsSource": "/nix/store/baseline"}
+                          "craneSource": "/nix/store/crane", "peerunlockSource": "/nix/store/project",
+                          "nixpkgsSource": "/nix/store/baseline"}
         for k in ("enrollment", "guest", "rules", "firmware", "variables"):
             p = self.base / k
             p.write_text(f"fixture {k}")
@@ -111,6 +112,7 @@ class LabTests(unittest.TestCase):
         if args[0] == "nix":
             self.assertEqual(args[:4], ["nix", "build", "--no-write-lock-file", "--out-link"])
             self.assertEqual(args[5:-1], ["--override-input", "nixpkgs", "path:/nix/store/baseline",
+                                          "--override-input", "crane", "path:/nix/store/crane",
                                           "--override-input", "peerunlock", "path:/nix/store/project"])
             path, target = args[-1].removeprefix("path:").split("#")
             self.assertEqual(target, "packages.x86_64-linux.default")

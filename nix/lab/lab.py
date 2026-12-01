@@ -209,6 +209,7 @@ def create(args, resources):
         # Never import the state directory into Nix. Keep the ISO GC-rooted for installation.
         subprocess.run(["nix", "build", "--no-write-lock-file", "--out-link", media,
                         "--override-input", "nixpkgs", "path:" + resources["nixpkgsSource"],
+                        "--override-input", "crane", "path:" + resources["craneSource"],
                         "--override-input", "peerunlock", "path:" + resources["peerunlockSource"],
                         f"path:{public}#packages.x86_64-linux.default"], check=True)
         iso, = (media / "iso").glob("*.iso")

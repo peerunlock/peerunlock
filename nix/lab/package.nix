@@ -1,4 +1,4 @@
-{ pkgs, nixpkgs, peerunlockRevision }:
+{ pkgs, nixpkgs, craneSrc, peerunlockRevision }:
 let
   enrollmentSource = (import ../source.nix pkgs.lib).system [
     ./media.nix ./guest.nix ./install.py ./relay.nft ../tests/lab-environment.py
@@ -13,6 +13,7 @@ let
     peerunlockSource = "${enrollmentSource}";
     launcher = ./lab.py;
     nixpkgsRevision = nixpkgs.rev or null;
+    craneSource = craneSrc;
     nixpkgsSource = nixpkgs.outPath;
     inherit (pkgs.OVMF) firmware variables;
   });

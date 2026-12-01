@@ -1,8 +1,8 @@
-{ pkgs, nixpkgs, lab }:
+{ pkgs, nixpkgs, craneSrc, lab }:
 let
   # Exercise the same immutable source the packaged launcher uses for enrollment.
   media = relayOnly: import "${lab.enrollmentSource}/nix/lab/media.nix" {
-    inherit nixpkgs;
+    inherit nixpkgs craneSrc;
     settings = {
       inherit relayOnly;
       measureResources = relayOnly;

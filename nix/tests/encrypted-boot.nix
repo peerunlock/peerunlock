@@ -1,4 +1,4 @@
-{ pkgs, packages, nixpkgs, measurementCheckout ? null, reserve ? false }:
+{ pkgs, packages, nixpkgs, craneSrc, measurementCheckout ? null, reserve ? false }:
 let
   inherit (pkgs) lib;
   system = pkgs.stdenv.hostPlatform.system;
@@ -11,7 +11,7 @@ let
   # Warm the installer store with the inputs of the few derivations that
   # change on enrollment. No build closure is installed on the encrypted root.
   templateFor = identityFile: (import "${source}/nix/tests/encrypted-system.nix" {
-    inherit nixpkgs system measure identityFile;
+    inherit nixpkgs craneSrc system measure identityFile;
     peers.placeholder = lib.concatStrings (lib.replicate 64 "0");
   }).config;
   template = templateFor "/etc/peerunlock/identity";
@@ -27,10 +27,12 @@ let
   enrollmentFlake = pkgs.writeText "qualification-flake.nix" ''
     {
       inputs.nixpkgs.url = "path:${nixpkgs.outPath}";
+      inputs.crane = { url = "path:${craneSrc}"; flake = false; };
       inputs.peerunlock = { url = "path:${source}"; flake = false; };
-      outputs = { self, nixpkgs, peerunlock }:
+      outputs = { self, nixpkgs, crane, peerunlock }:
         let installed = identityFile: (import (peerunlock.outPath + "/nix/tests/encrypted-system.nix") {
           inherit identityFile nixpkgs;
+          craneSrc = crane.outPath;
           measure = ${lib.boolToString measure};
           system = "${system}";
           peers = builtins.fromJSON (builtins.readFile ./peers.json);
@@ -67,7 +69,7 @@ pkgs.testers.runNixOSTest {
       emptyDiskImages = [ 4096 ];
       fileSystems."/" = { device = "/dev/vdb"; fsType = "ext4"; autoFormat = true; };
       additionalPaths = [
-        source.outPath nixpkgs.outPath enrollmentFlake
+        source.outPath nixpkgs.outPath craneSrc enrollmentFlake
         pkgs.makeInitrdNGTool pkgs.cpio pkgs.gzip pkgs.stdenvNoCC
       ] ++ warm template ++ lib.optionals (!measure && !reserve) (warm (templateFor "/etc/peerunlock/previous"));
     };
