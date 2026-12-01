@@ -114,9 +114,11 @@ be needed. No stored disk-unlocking credentials are required.
 - [x] **SEC-003 risk accepted for experimental v0.1.0.** Retain DNS and HTTPS/Pkarr
       discovery. The separate client availability risk is non-blocking and upstream
       correction is deferred. [Discovery disposition](review/10-sec-002-containment.md#upstream-and-sec-003)
-- [ ] Complete maintainer review of the SEC-004 unlock rejection and SEC-005
-      terminal binding corrections. The maintainer reported that the root
-      `nix flake check` passed. [Remediation and qualification](review/11-sec-004-005-remediation.md)
+- [x] **SEC-004 and SEC-005 closed.** The maintainer accepted the unlock rejection
+      and terminal binding corrections after source review of
+      `a8782f5802d4560fbac4c8065b7b8849fa6a76bf`. The previously reported
+      root `nix flake check` passed and satisfies locked-baseline qualification
+      for this remediation. Native macOS remains unqualified. [Remediation and qualification](review/11-sec-004-005-remediation.md)
 - [ ] Qualify the published NixOS 26.11 release and requalify the locked
       development baseline at release time. [Baseline procedure](CONTRIBUTING.md#qualify-a-nixpkgs-baseline)
 - [ ] Document setup, pairing, key rotation, revocation, failure modes and
@@ -125,9 +127,17 @@ be needed. No stored disk-unlocking credentials are required.
 - [ ] Complete the final security and regression assessment, review release
       readiness and prepare experimental v0.1.0.
 
-Planned engineering work includes the simplification and minimalism review,
-investigation of static Linux linking, and improvements to build and qualification
-efficiency. LAN discovery and supplemental address hints are planned follow-ups.
+During the simplification and minimalism review, investigate how to reduce the
+terminal-management code the CLI maintains. Consider a simpler way to verify
+and use the foreground controlling terminal or a suitable established library.
+Any change must keep passphrase input bounded to 255 bytes and zeroize its buffer,
+verify that echo is off before displaying the authenticated server ID and prompt
+on the input terminal, and preserve the current guarantees for restoring and
+checking the saved terminal settings.
+
+Other planned work includes investigation of static Linux linking and improvements
+to build and qualification efficiency. LAN discovery and supplemental address
+hints are planned follow-ups.
 
 The maintainer also plans to deploy and qualify PeerUnlock on the physical Hmac
 server for deployment confidence. This is separate from the formal release gates

@@ -1,6 +1,8 @@
 # SEC-004 and SEC-005 remediation
 
-Both corrections await maintainer review. The worktree started clean on `main` at `050230b374d336909fd24c9413d8ff7eb6a6c9dd`. SEC-001 remains closed, SEC-002 mitigated and qualified, and the SEC-003 residual risk accepted for experimental v0.1.0. [Original findings](07-security-review.md)
+**SEC-004 and SEC-005 are closed.** The maintainer completed source review of `a8782f5802d4560fbac4c8065b7b8849fa6a76bf` and accepted both corrections.
+
+The worktree started clean on `main` at `050230b374d336909fd24c9413d8ff7eb6a6c9dd`. SEC-001 remains closed, SEC-002 mitigated and qualified, and the SEC-003 residual risk accepted for experimental v0.1.0. [Original findings](07-security-review.md)
 
 ## SEC-004 — Unlock rejections
 
@@ -28,10 +30,14 @@ Foreground local and allocated SSH terminals support a matching interactive stde
 
 The two-PTY regression failed against the original interaction when the second PTY received the authenticated identity. With the correction it receives only the rejection, both terminals retain their settings, and the authenticated fixture sees only the status connection. The same harness checks redirected diagnostics and numerical exits, the controlling-terminal alias, background and detached processes, unavailable output, echo at the visible prompt, exact input bytes, overflow, cancellation, all three handled signals and hangup. The 255-byte zeroizing input bound, single submission and explicit fresh entry for any retry still apply. The retained pin governs the fresh submission connection even after an enrollment change. [Authenticated CLI and PTY regressions](../crates/cli/tests/unlock.rs)
 
+The simplification pass will investigate whether the CLI can preserve these guarantees with less first-party terminal-management code. [Roadmap follow-up](../ROADMAP.md#4-first-experimental-release)
+
 ## Qualification
 
 On x86_64 Linux, `cargo fmt --all -- --check`, `cargo build --locked --workspace --all-targets`, `cargo test --locked --workspace`, `cargo clippy --locked --workspace --all-targets -- -D warnings` and `git diff --check` passed. The suite passed 65 distinct unit/integration tests and four compile-fail doctests, with zero failures or ignored tests. Six PTY tests and the core-hardening test each re-execute in an isolated child. These runs exercised authenticated loopback and synthetic local fixtures.
 
 `cargo audit` exited 0 against RustSec database `de4a3c7e9234de943aab02d2def9a317873c6dc4`. It reported zero vulnerabilities and the two previously investigated warnings for unmaintained `chrono 0.4.45` (RUSTSEC-2026-0543) and yanked `sha2 0.11.2`. The locked dependency trees show `chrono` only in the all-target daemon tree and `sha2` via `ed25519-dalek` on Linux. The dependency lock is identical to the starting revision. [Prior advisory disposition](10-sec-002-containment.md)
 
-The maintainer reported that the authoritative root `nix flake check` passed for the remediation. The shared checkout still held the fixes as a working-tree diff when the result was recorded. The existing package and workspace checks include the Cargo regressions, and the Linux VM checks cover the guest expectations. For package diagnosis use `nix build --no-write-lock-file --no-link -L .#peerunlock .#peerunlockd`. The agent's local run excluded native macOS, Nix, privileged VMs, encrypted devices and SSH. The changes leave the basis for the recorded Stage A and Stage B measurements intact. [Qualification workflow](../CONTRIBUTING.md#maintainer-qualification)
+The maintainer reported that the authoritative root `nix flake check` passed for the remediation. That run satisfies the locked-baseline automated qualification requirement. The shared checkout still held the fixes as a working-tree diff when the result was recorded. The existing package and workspace checks include the Cargo regressions, and the Linux VM checks cover the guest expectations. For package diagnosis use `nix build --no-write-lock-file --no-link -L .#peerunlock .#peerunlockd`.
+
+Native macOS remains unqualified. The agent's local run also excluded Nix, privileged VMs, encrypted devices and SSH. The changes leave the basis for the recorded Stage A and Stage B measurements intact. [Qualification workflow](../CONTRIBUTING.md#maintainer-qualification)
