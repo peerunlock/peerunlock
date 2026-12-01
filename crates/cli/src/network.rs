@@ -236,9 +236,18 @@ impl SubmissionConnection {
     }
 
     pub async fn submit(
+        self,
+        id: [u8; 16],
+        secret: crate::secret::Passphrase,
+    ) -> Result<UnlockResult, OutcomeUnknown> {
+        self.submit_with_result_wait(id, secret, RESULT_WAIT).await
+    }
+
+    async fn submit_with_result_wait(
         mut self,
         id: [u8; 16],
         secret: crate::secret::Passphrase,
+        result_wait: Duration,
     ) -> Result<UnlockResult, OutcomeUnknown> {
         let write = timeout(REQUEST, async {
             let frame = secret.into_frame(id);
@@ -247,7 +256,7 @@ impl SubmissionConnection {
         })
         .await;
         let result = if matches!(write, Ok(Some(()))) {
-            match timeout(RESULT_WAIT, receive(&mut self.recv)).await {
+            match timeout(result_wait, receive(&mut self.recv)).await {
                 Ok(Ok(Message::UnlockResult(result))) => Ok(result),
                 _ => Err(OutcomeUnknown),
             }
@@ -258,3 +267,6 @@ impl SubmissionConnection {
         result
     }
 }
+
+#[cfg(test)]
+mod tests;

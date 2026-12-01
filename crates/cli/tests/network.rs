@@ -125,22 +125,29 @@ async fn cli_dials_the_enrolled_or_explicit_id_at_the_supplied_address() {
 async fn status_requires_a_complete_supported_response_and_fin() {
     let (client, server) = tokio::join!(local(), local());
     let addr = EndpointAddr::new(server.id()).with_ip_addr(server.bound_sockets()[0]);
-    use QueryError::{InvalidResponse, TimedOut};
+    use QueryError::{Interrupted, InvalidResponse, TimedOut};
+    enum End {
+        Fin,
+        Hold,
+        Disconnect,
+    }
+    use End::*;
     let frames = [
-        (vec![0xff; 4], false, InvalidResponse),
-        (vec![0, 0, 0, 0], true, InvalidResponse),
-        (vec![0, 0, 0], true, InvalidResponse),
-        (vec![0, 0, 0, 3, 0x82, 3], true, InvalidResponse),
-        (vec![0, 0, 0, 3, 0x82, 3, 0xff], true, InvalidResponse),
-        (vec![0, 0, 0, 3, 0x82, 3, 1, 0], true, InvalidResponse),
-        (Message::Pong.frame(), true, InvalidResponse),
+        (vec![], Disconnect, Interrupted),
+        (vec![0xff; 4], Hold, InvalidResponse),
+        (vec![0, 0, 0, 0], Fin, InvalidResponse),
+        (vec![0, 0, 0], Fin, InvalidResponse),
+        (vec![0, 0, 0, 3, 0x82, 3], Fin, InvalidResponse),
+        (vec![0, 0, 0, 3, 0x82, 3, 0xff], Fin, InvalidResponse),
+        (vec![0, 0, 0, 3, 0x82, 3, 1, 0], Fin, InvalidResponse),
+        (Message::Pong.frame(), Fin, InvalidResponse),
         (
             Message::StatusResponse(Status::NotAwaiting).frame(),
-            false,
+            Hold,
             TimedOut,
         ),
     ];
-    for (frame, finish, expected_error) in frames {
+    for (frame, end, expected_error) in frames {
         let (conn, incoming) = tokio::join!(connect(&client, addr.clone(), CONNECT), async {
             server.accept().await.unwrap().await.unwrap()
         },);
@@ -151,16 +158,17 @@ async fn status_requires_a_complete_supported_response_and_fin() {
                 let (mut send, mut recv) = incoming.accept_bi().await.unwrap();
                 assert_eq!(receive(&mut recv).await.unwrap(), Message::StatusRequest);
                 send.write_all(&frame).await.unwrap();
-                if finish {
-                    send.finish().unwrap();
+                match end {
+                    Fin => send.finish().unwrap(),
+                    Hold => (),
+                    Disconnect => incoming.close(0u32.into(), b""),
                 }
                 incoming.closed().await;
             },
             async {
-                let limit = if finish {
-                    REQUEST
-                } else {
-                    Duration::from_millis(300)
+                let limit = match end {
+                    Hold => Duration::from_millis(300),
+                    Fin | Disconnect => REQUEST,
                 };
                 let result = status(&conn, limit).await;
                 conn.close(0u32.into(), b"");
@@ -251,57 +259,4 @@ async fn cli_status_targets_order_and_exit_codes() {
         Some(1)
     );
     responder.abort();
-}
-
-#[tokio::test]
-async fn inconclusive_submission_response_is_unknown_and_never_retried() {
-    use peerunlock::{
-        network::{OutcomeUnknown, SubmissionConnection},
-        secret::Passphrase,
-    };
-    use peerunlock_core::network::receive_request;
-    use peerunlock_protocol::{UnlockRequest, UnlockResult};
-    let (client, server) = tokio::join!(local(), local());
-    let addr = EndpointAddr::new(server.id()).with_ip_addr(server.bound_sockets()[0]);
-    let id = [7; 16];
-    let disposable = [b'x'; 255];
-    for (response, fin) in [
-        (Message::Pong.frame(), true),
-        (vec![0, 0, 0, 3, 0x82, 5, 10], true),
-        (vec![0, 0, 0, 3, 0x82, 5, 0, 0], true),
-        (vec![0, 0, 0, 3, 0x82, 5], true),
-        (vec![0xff; 4], true),
-        (Message::UnlockResult(UnlockResult::Unlocked).frame(), false),
-    ] {
-        let (result, ()) = tokio::join!(
-            async {
-                let conn = SubmissionConnection::open(&client, addr.clone())
-                    .await
-                    .unwrap();
-                conn.submit(id, Passphrase::new(disposable.to_vec().into()).unwrap())
-                    .await
-            },
-            async {
-                let conn = server.accept().await.unwrap().await.unwrap();
-                conn.set_max_concurrent_bi_streams(1u32.into());
-                let (mut send, mut recv) = conn.accept_bi().await.unwrap();
-                let payload = receive_request(&mut recv).await.unwrap();
-                assert_eq!(payload.bytes().len(), 278);
-                let request = UnlockRequest::decode_payload(payload.bytes()).unwrap();
-                assert_eq!(request.id, id);
-                assert!(request.passphrase() == disposable);
-                send.write_all(&response).await.unwrap();
-                if fin {
-                    send.finish().unwrap();
-                }
-                timeout(
-                    peerunlock_core::network::RESULT_WAIT + REQUEST,
-                    conn.closed(),
-                )
-                .await
-                .unwrap();
-            }
-        );
-        assert_eq!(result, Err(OutcomeUnknown));
-    }
 }
