@@ -57,16 +57,22 @@ hardware authenticity, boot integrity or physical location.
 Iroh 1.5.0 retains address translations influenced by reachable peers. The NixOS
 initrd module requests a 64 MiB service memory ceiling, zero service swap,
 cgroup OOM group killing and rate-limited abnormal-failure restart. The
-maintainer reports that the Stage B automated gate passed. Its two installed
-profiles exercise effective kernel limits and independent console recovery
-with 64 MiB charged across the daemon and fixture cgroups.
-Repeated service failures can deny remote unlocking, including after start-rate
-limiting. CPU, bandwidth, shared kernel resources and infrastructure outages
-can also deny service. Separately, an accepted oversized HTTPS discovery response from
-a provider, its redirect destination or a provider fault can consume client
-memory. The maintainer accepts this client availability risk for experimental
-v0.1.0 to retain discovery redundancy. Reassess on dependency or lookup-role
-changes. [Containment and discovery dispositions](../review/10-sec-002-containment.md)
+maintainer's Stage B gate verified enforcement at 64 MiB in the service cgroup
+on both installed profiles. After the OOM and restart, independent console
+recovery succeeded with about 56 MiB of synthetic charges in the active
+daemon's cgroup and another 8 MiB in the control fixture. Four ordinary
+production-network boots stayed below the ceiling through service stop.
+An adversary able to reach the endpoint can still deny remote unlocking through
+repeated service failures. The maintainer accepted this residual SEC-002 risk
+for experimental v0.1.0. CPU, bandwidth, shared kernel resources and
+infrastructure outages can also deny service. [Stage B qualification](../review/10-sec-002-containment.md)
+
+For SEC-003, an accepted HTTPS provider or its redirect destination can return
+an oversized discovery response. The client buffers it before signed-packet
+validation, in a process outside the daemon's cgroup. The maintainer
+accepts this client availability risk for experimental v0.1.0. Both DNS and
+HTTPS/Pkarr discovery remain enabled, with correction deferred upstream.
+Reassess on dependency or lookup-role changes. [Discovery disposition](../review/10-sec-002-containment.md#upstream-and-sec-003)
 
 ## Non-goals
 

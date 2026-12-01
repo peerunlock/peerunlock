@@ -1,6 +1,8 @@
 # Milestone 4.2.3b — initrd resource containment and safe restart
 
-**SEC-002 remains open, Medium and release-blocking.** The maintainer approved the 64 MiB initrd service ceiling after Stage A and the production service policy after reviewing the Stage B report. The maintainer reports that the consolidated Stage B root gate passed. The four production-network boots with the exported policy and explicit acceptance of residual targeted remote denial remain outstanding.
+**Stage B qualification is complete at `11c1627be55b206bbff86219431560ca8d02b61d`.** The maintainer qualified the approved 64 MiB initrd service ceiling and abnormal-failure restart policy with the authoritative root `nix flake check -L` and four production-network lab boots. [Stage B qualification results](#stage-b-qualification-results)
+
+**SEC-002 (Medium) is mitigated for experimental v0.1.0.** On 2026-12-01 the maintainer explicitly accepted the residual risk that an adversary able to reach the endpoint can repeatedly deny remote unlocking. This clears the SEC-002 release block. The underlying Iroh address-map defect remains tracked, and the maintainer anticipates a patch before release.
 
 ## Reviewed baseline
 
@@ -19,7 +21,7 @@ The root lock pins Nixpkgs `78cc855faf4382e44b781c23bf9f456b924ef0e2`. SHA-256 i
 
 The stock unit uses `Type=exec`, a 30 s start and job timeout, a 4 s stop timeout, `UMask=0077`, `LimitCORE=0` and `NoNewPrivileges=yes`. The daemon allows 32 workers and a one-second shutdown grace. The unit is wanted by `initrd.target`, requires the raw source device and, for this fixture, the separate secrets-copy unit. It follows networkd and configured resolved. Both switch-root and shutdown targets conflict with it and order after it. Cryptsetup and the console agent can run independently. [Exported unit](../nix/modules/peerunlock.nix) · [Installed configuration](../nix/tests/encrypted-system.nix) · [Historical installed boots](05-encrypted-boot.md)
 
-The following Bash commands reproduce Stage A collection from the accepted revision on a native Linux KVM builder. Each invocation boots a fresh installation with independent KDF calibration and prints its private evidence directory. The caller needs KVM access and disk-backed scratch space for disks, closures and the offline installation. On the Stage B checkout the same driver measures the capped service. The required Stage B commands appear under [maintainer handoff](#validation-and-maintainer-handoff).
+The following Bash commands reproduce Stage A collection from the accepted revision on a native Linux KVM builder. Each invocation boots a fresh installation with independent KDF calibration and prints its private evidence directory. The caller needs KVM access and disk-backed scratch space for disks, closures and the offline installation. On the Stage B checkout the same driver measures the capped service. [Stage B gate and evidence retrieval](#validation-and-maintainer-handoff)
 
 ```sh
 export TMPDIR="$(mktemp -d /var/tmp/pu-stage-a.XXXXXX)"
@@ -85,11 +87,11 @@ Each cryptsetup service peaked at approximately 1,028–1,029 MiB. Root and swap
 
 ## Approved budget and production policy
 
-The highest ordinary service charge was 6,971,392 bytes (6.65 MiB). **67,108,864 bytes** provides about 9.6 times that peak and approximately 57.35 MiB of additional allowance. This allows for ordinary variability, temporary transport work, overlapping legitimate operations and future measured changes. Iroh supplies no maximum allocation bound from which to derive this value. The 64 MiB allowance is modest relative to the approximately 2,523 MiB available at the lowest sampled point on the 4 GiB profile.
+The highest ordinary Stage A service charge was 6,971,392 bytes (6.65 MiB). **67,108,864 bytes** provides about 9.6 times that peak and approximately 57.35 MiB of additional allowance. This allows for ordinary variability, temporary transport work, overlapping legitimate operations and future measured changes. Iroh supplies no maximum allocation bound from which to derive this value. The 64 MiB allowance is modest relative to the approximately 2,523 MiB available at the lowest sampled point on the 4 GiB profile.
 
 The approval covers qualification of the two RAM/KDF combinations above. The 2 GiB measurements used inexpensive keyslots. Arbitrary KDF settings on a 2 GiB machine have no such evidence. The complete initrd, kernel, cryptsetup configuration, activation order, ancestor cgroups and other services determine the recovery reserve. There is no universal minimum RAM implied by these runs.
 
-| Exported default | Effect to qualify |
+| Exported default | Effect |
 | --- | --- |
 | `MemoryAccounting=yes`, `MemoryMax=64M` | Charge the service to its cgroup. The kernel reclaims at the hard limit and may invoke a cgroup-local OOM. Transient overshoot is possible. |
 | `MemorySwapMax=0`, `OOMPolicy=kill` | Zero service swap and kernel `memory.oom.group=1`. The scope is memory charged to this service. The client, kernel, password agent and cryptsetup can own other plaintext copies. |
@@ -97,6 +99,68 @@ The approval covers qualification of the two RAM/KDF combinations above. The 2 G
 | `StartLimitIntervalSec=60s`, `StartLimitBurst=3` | Initial start plus two rapid recoveries. A fourth start within this window is rejected. Slower failures can span windows. A rate-limited service can stay down until an explicit later start or a new boot. The failure and start-limit actions are both `none`. |
 
 Each setting is a `lib.mkDefault` on the normal initrd systemd unit. The module check evaluates ordinary administrator assignments overriding all eight defaults. Startup-specific hard/swap limits are absent from the exported configuration. There is no new high watermark, task or FD limit, CPU quota, healthy restart timer or runtime-directory cleanup. An administrator override or different controller hierarchy changes the qualification basis. The service retains its raw-device, conditional provisioning, network and resolver dependencies, 30 s job/start timeouts, four-second stop timeout, one-second application grace and switch-root/shutdown ordering. [Exported policy](../nix/modules/peerunlock.nix) · [Module assertions](../nix/tests/initrd-module.nix) · [Pinned systemd cgroup application](https://github.com/systemd/systemd/blob/v262.2/src/core/cgroup.c) · [Kernel cgroup v2 interface](https://docs.kernel.org/admin-guide/cgroup-v2.html)
+
+## Stage B qualification results
+
+### Automated enforcement and local recovery
+
+The maintainer ran `nix flake check -L` from the repository root. Both installed pressure fixtures reached the 67,108,864-byte ceiling in the real `peerunlock.service` cgroup. In each fixture one cgroup OOM killed three processes and systemd restarted the daemon once.
+
+| Evidence | `encrypted-boot` (2 GiB, 32 MiB Argon2id) | `initrd-recovery-reserve` (4 GiB, 1 GiB Argon2id) |
+| --- | ---: | ---: |
+| Service cgroup kernel peak, bytes | 67,108,864 | 67,108,864 |
+| Memory max events | 35 | 20 |
+| OOM events | 1 | 1 |
+| OOM-killed processes | 3 | 3 |
+| OOM group-kill events | 1 | 1 |
+| Service result | `oom-kill killed KILL` | `oom-kill killed KILL` |
+| Root cryptsetup peak, bytes | 36,360,192 | 1,078,431,744 |
+| Swap cryptsetup peak, bytes | 36,339,712 | 1,078,415,360 |
+
+After enforcement, both guests recovered through the independent local console. About 56 MiB of synthetic shared memory stayed charged to the restarted daemon's cgroup and another 8 MiB to the control fixture through encrypted swap activation. The replacement daemon remained active with the same invocation throughout recovery. Both cgroups used zero swap, and the service recorded no further memory-limit or OOM events. Root and swap cryptsetup each reached the KDF memory requirement for its profile.
+
+The gate also passed the regressions for abnormal restart, server identity and retirement-history continuity, stale request rejection, duplicate delivery prevention and interrupted client outcomes. It verified start-rate limiting, fail-closed startup on permanent identity or history errors, independent local recovery, explicit stop during restart backoff, and safe switch-root and shutdown. [Deterministic qualification coverage](#stage-b-qualification-coverage)
+
+### Manual production-network boots
+
+The maintainer installed two fresh measurement-enabled guests on Hmac, one with unrestricted networking and one with enforced relay-only networking. Both booted through installed EFI systemd-boot with 4 GiB RAM, two vCPUs, Linux 6.18.65, systemd 262.2, unified cgroup v2 and separate encrypted root and swap. Both used the corrected SEC-001 identity provisioning, production Iroh discovery and relay infrastructure, and the exported Stage B service policy.
+
+| Measurement | Unrestricted remote | Relay-only remote | Relay after link interruption | Unrestricted local console |
+| --- | ---: | ---: | ---: | ---: |
+| Final service cgroup peak, bytes | 6,258,688 | 5,726,208 | 6,950,912 | 6,533,120 |
+| Final service cgroup peak, MiB | 5.97 | 5.46 | 6.63 | 6.23 |
+| Median service charge, MiB | 5.71 | 5.25 | 6.23 | 5.97 |
+| Maximum RSS, KiB | 18,560 | 17,968 | 19,208 | 18,756 |
+| Maximum threads | 5 | 5 | 5 | 5 |
+| Maximum FDs | 21 | 26 | 28 | 18 |
+| Lowest MemAvailable, KiB | 2,583,064 | 2,591,124 | 2,583,004 | 2,511,412 |
+| Samples | 140 | 114 | 375 | 59 |
+| Retirement history, bytes | 64 | 64 | 64 | 8 |
+| Resource-policy check exit | 0 | 0 | 0 | 0 |
+| Client unlock exit | 0 | 0 | 0 | Not applicable |
+
+On every boot, `lab-resource-summary --check-policy` returned 0 and verified effective `memory.max=67108864`, `memory.swap.max=0` and `memory.oom.group=1`. Systemd reported `MemoryAccounting=yes`, `OOMPolicy=kill`, `Restart=on-abnormal` and a five-second restart delay. The rate limit admits up to three starts within 60 seconds, counting the initial start. Both `FailureAction` and `StartLimitAction` were `none`.
+
+Each boot recorded one service invocation, zero unexpected restarts and a final service result of `success exited 0`. All final local and hierarchical memory-limit, OOM, OOM-kill and OOM-group-kill counters were zero. Every summary reported zero evidence gaps and finished below the sample cap. The service-stop counters cover allocations through termination. On the ordinary relay-only boot the final peak of 5,726,208 bytes includes allocations after the last periodic sample.
+
+The maintainer confirmed exit 0 for all three remote unlock invocations. The systemd backend's `ObservedUnlocked` result verifies that the target was open. Whether the submitted passphrase caused the unlock remains unknown. The console boot used no remote unlock invocation.
+
+Post-boot checks independently verified read-write root from `/dev/mapper/cryptroot`, approximately 1007 MiB of active encrypted device-mapper swap, active `multi-user.target` and no surviving `peerunlockd` on all four boots. Each 64-byte remote history was consistent with an eight-byte header and one retired request. The console history held only the eight-byte header, consistent with zero retired remote requests.
+
+The interrupted relay-only boot succeeded following the maintainer's reported controlled guest-link interruption. The resource summaries did not instrument the secret-bearing connection path or the relay reconnection lifecycle. The manual runs collected no new LUKS keyslot calibration measurements. The recorded lab keyslot values come from Stage A.
+
+### Comparison with Stage A
+
+| Scenario | Stage A peak, MiB | Stage B peak, MiB |
+| --- | ---: | ---: |
+| Unrestricted remote | 6.26 | 5.97 |
+| Relay-only remote | 5.52 | 5.46 |
+| Relay after interruption | 6.33 | 6.63 |
+| Independent local console | 6.65 | 6.23 |
+
+The highest ordinary Stage B peak, 6,950,912 bytes (6.63 MiB), used 10.36% of the ceiling and left 60,157,952 bytes (57.37 MiB) of headroom. The differences are consistent with ordinary run-to-run variability and give no indication of a meaningful resource regression. The 64 MiB ceiling provides substantial headroom for these measured configurations. An upper bound on ordinary transport allocations across other network conditions remains unknown.
+
+The qualification establishes containment of service-charged memory and independent local recovery on the tested RAM and KDF profiles. Iroh's address maps can still grow until the service reaches its ceiling. An adversary able to reach the endpoint can repeatedly exhaust the allowance, interrupt authorized requests and deny remote unlocking. CPU, bandwidth, kernel and system-wide resource exhaustion remain separate risks. Recovery with other hardware or KDF settings and enforcement on a custom kernel or initrd without verified cgroup controller support remain unqualified. The client, kernel, password agent and cryptsetup can hold plaintext beyond the service boundary.
 
 ## Stage B qualification coverage
 
@@ -118,23 +182,23 @@ The stop recorder is confined to qualification images and captures final leaf co
 
 ## Upstream and SEC-003
 
-Stage A read-only tracking on 2026-11-30 found Iroh issue #4293 open. PR #4723 was open and unmerged at head `386279230cb1b1c49558117bb72de475226ad74a`, base `6509803a5349c46f08bfa94d182cb06e1c39a2a3`. This is a newer head than review 09 inspected. Issue #4545 and PR #4546 were open. Its head `14be2aa55c036ce9cd25a2d33a73188cfad794c4` exposes pending connection limits, a separate concern. The locked Iroh source remains `ea3bbb6ab41fa23816d7f9e3220ab77d444435b2`. Reinspect the actual merged/released implementation and both map lifetimes when changing the dependency. Keep the service controls after upstream reclamation is available. [Iroh #4293](https://github.com/n0-computer/iroh/issues/4293) · [PR #4723](https://github.com/n0-computer/iroh/pull/4723) · [Issue #4545](https://github.com/n0-computer/iroh/issues/4545) · [PR #4546](https://github.com/n0-computer/iroh/pull/4546)
+Stage A read-only tracking on 2026-11-30 found Iroh issue #4293 open. PR #4723 was open and unmerged at head `386279230cb1b1c49558117bb72de475226ad74a`, base `6509803a5349c46f08bfa94d182cb06e1c39a2a3`. This is a newer head than review 09 inspected. Issue #4545 and PR #4546 were open. Its head `14be2aa55c036ce9cd25a2d33a73188cfad794c4` exposes pending connection limits, a separate concern. The locked Iroh source remains `ea3bbb6ab41fa23816d7f9e3220ab77d444435b2`. Continue tracking the address-map proposals and review both map lifetimes in the released implementation before a dependency update. Retain the production containment and abnormal-failure restart policy after an upstream correction. [Transport investigation](09-sec-002-003-transport.md) · [Iroh #4293](https://github.com/n0-computer/iroh/issues/4293) · [PR #4447](https://github.com/n0-computer/iroh/pull/4447) · [PR #4723](https://github.com/n0-computer/iroh/pull/4723) · [Issue #4545](https://github.com/n0-computer/iroh/issues/4545) · [PR #4546](https://github.com/n0-computer/iroh/pull/4546)
 
-**SEC-003 is a confirmed, non-blocking client availability risk accepted by the maintainer for experimental v0.1.0.** The HTTPS reader can buffer an oversized accepted response before signed-packet validation. An operator-triggered lookup and an accepted provider, its redirect destination, or a provider fault are material prerequisites. Ordinary publication of a valid signed record does not establish this capability. Practical client OOM remains unmeasured. DNS and HTTPS redundancy are retained. Correction is deferred upstream. Reassess when Iroh, responder/redirect trust or lookup roles change, especially if the daemon starts outgoing address lookups. The daemon's service ceiling cannot contain a separate client process. [SEC-003 investigation](09-sec-002-003-transport.md)
+**SEC-003 is a confirmed, non-blocking client availability risk accepted by the maintainer for experimental v0.1.0.** The HTTPS reader can buffer an oversized accepted response before signed-packet validation. An operator-triggered lookup and an accepted provider, its redirect destination, or a provider fault are material prerequisites. Ordinary publication of a valid signed record does not establish this capability. Practical client OOM remains unmeasured. Both DNS and HTTPS/Pkarr discovery remain enabled. Correction is deferred upstream. Reassess when Iroh, responder/redirect trust or lookup roles change, especially if the daemon starts outgoing address lookups. The client process allocates discovery responses outside the daemon's service cgroup. [SEC-003 investigation](09-sec-002-003-transport.md)
 
 ## Validation and maintainer handoff
 
-The maintainer's final Stage A root gate passed at the revision above. Earlier Stage A runs exposed a missing `unix_diag` and an unavailable queue-reader executable in the initrd. The accepted fixture supplies both, verifies netlink evidence and runs the reader in the unpacked image before generating the identity. Stage B retains those checks. [Queue-reader regression](../nix/tests/resource-evidence.py)
+The maintainer's final Stage A root gate passed at the accepted Stage A baseline. Earlier Stage A runs exposed a missing `unix_diag` and an unavailable queue-reader executable in the initrd. The accepted fixture supplies both, verifies netlink evidence and runs the reader in the unpacked image before generating the identity. Stage B retains those checks. [Queue-reader regression](../nix/tests/resource-evidence.py)
 
-Local Linux validation of Stage B passed for `cargo fmt --all -- --check`, `cargo build --locked --workspace`, `cargo test --locked --workspace` and `cargo clippy --locked --workspace --all-targets -- -D warnings`. `cargo audit` exited 0 at RustSec database `8cfccd2c20916f01964332b40623bc7cb8e1f211`, with no reported vulnerability and two informational warnings, unmaintained `chrono 0.4.45` (RUSTSEC-2026-0543) and yanked `sha2 0.11.2`.
+During Stage B implementation, local Linux validation passed for `cargo fmt --all -- --check`, `cargo build --locked --workspace`, `cargo test --locked --workspace` and `cargo clippy --locked --workspace --all-targets -- -D warnings`. `cargo audit` exited 0 at RustSec database `8cfccd2c20916f01964332b40623bc7cb8e1f211`, with no reported vulnerability and two informational warnings, unmaintained `chrono 0.4.45` (RUSTSEC-2026-0543) and yanked `sha2 0.11.2`.
 
 The unprivileged qualifier, lab and provisioning suites passed. Resource-evidence regressions exercised counter resets/reuse, the manager/kernel policy check, rejection of a missing group kill and loss of the sustained reserve. The real `ss` fallback case needs the pinned binary supplied by the Linux gate and skipped here. Bash and Python syntax, structural checks of Nix delimiters/strings/interpolation, assembled installed-driver syntax for all three modes, and `git diff --check` passed. This jail lacks a Nix parser, ShellCheck and the pinned driver type checker. Nix evaluation/builds, VM boots, live cgroups, encrypted devices and public networking were outside local validation.
 
 All 11 offline qualifier tests passed after consolidating the gate. They cover check listing, individual reserve builds and exact-revision logs with mocked Nix commands on both Linux architectures. The locked and published-stable full-run tests each expect one flake check. The Linux `qualify` check also compares the packaged list with the flake's actual native check names.
 
-On 2026-11-30 the maintainer reported that root `nix flake check` passed after consolidation. The native Linux gate includes `encrypted-boot` for actual daemon cgroup enforcement, restart and local recovery on the 2 GiB profile, and `initrd-recovery-reserve` for local recovery under pressure with 1 GiB Argon2id on the 4 GiB profile. The working-tree patch saved from the shared checkout before recording this result is relative to `d41c421b19ad11e7a0fbe672dd5477de4d62324c` and has SHA-256 `b771b0b254b7abda1988e179b3d6cf3b89327b372f0c999fddcbdf2eb62302b3`.
+On 2026-11-30 the maintainer reported that root `nix flake check` passed after consolidation. The working-tree patch saved for that earlier report is relative to `d41c421b19ad11e7a0fbe672dd5477de4d62324c` and has SHA-256 `b771b0b254b7abda1988e179b3d6cf3b89327b372f0c999fddcbdf2eb62302b3`.
 
-**Authoritative root command with live build logs**
+The maintainer's authoritative Stage B run at `11c1627be55b206bbff86219431560ca8d02b61d` passed with the following root command.
 
 ```sh
 nix flake check -L
@@ -164,6 +228,4 @@ nix run .#qualify -- log initrd-recovery-reserve 78cc855faf4382e44b781c23bf9f456
 nix build --no-write-lock-file --no-link -L .#peerunlock .#peerunlockd
 ```
 
-Separately, perform the four fresh production-policy lab boots and archive each checked `lab-resource-summary --check-policy`, final events and peak, status/exit, path evidence, device and retirement verification before poweroff. For a lab package build failure on x86_64 Linux, use `nix build --no-write-lock-file --no-link -L .#lab`. The optional `nix run .#qualify -- measure locked-unstable` collects new direct measurements when investigating variability. The accepted Stage A measurements need no routine repeat. [Focused manual procedure](../docs/LAB.md#initrd-resource-measurements)
-
-**Disposition pending.** A service-local ceiling confines charged memory. Iroh's address maps can still grow until enforcement, a process can be killed while serving an authorized request and repeated failures can deny remote unlock. CPU, bandwidth, shared kernel memory, other services, infrastructure outages and arbitrary KDF configurations have independent availability risks. A kernel or custom initrd without verified cgroup support has no qualified containment claim. Mitigation acceptance still requires successful production-policy lab boots and the maintainer's explicit acceptance of the remaining risk.
+The manual lab procedure describes collection of the service-stop records, client exits and independent boot evidence. For a lab package build failure on x86_64 Linux, use `nix build --no-write-lock-file --no-link -L .#lab`. The optional `nix run .#qualify -- measure locked-unstable` collects new direct measurements when investigating variability. [Focused manual procedure](../docs/LAB.md#initrd-resource-measurements)

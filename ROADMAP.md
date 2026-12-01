@@ -101,20 +101,35 @@ be needed. No stored disk-unlocking credentials are required.
 - [x] **SEC-001 closed.** The maintainer qualified the corrected installation-time
       identity provisioning path with stock systemd-boot at `f8bc409`.
       [SEC-001 qualification](review/08-sec-001-provisioning.md)
-- [ ] Qualify initrd memory containment, safe restart and independent local recovery
-      for SEC-002. The maintainer approved 64 MiB from the Stage A measurements.
-      The maintainer reports that the Stage B root gate passed. The four production-policy
-      lab boots and explicit acceptance of residual targeted remote denial are pending. [Containment report](review/10-sec-002-containment.md)
+- [x] **SEC-002 Stage B qualified** at `11c1627be55b206bbff86219431560ca8d02b61d`.
+      The maintainer's root `nix flake check -L` verified the 64 MiB service ceiling,
+      abnormal restart and independent local recovery on both installed profiles.
+      Four production-network boots passed with the exported policy. Their highest
+      service peak was 6.63 MiB. [Stage B qualification](review/10-sec-002-containment.md#stage-b-qualification-results)
+- [x] **SEC-002 mitigated for experimental v0.1.0.** The maintainer accepted the
+      residual risk of targeted denial of remote unlocking, clearing the release
+      block. Track the Iroh address-map defect for a possible pre-release patch.
+      Retain production containment and abnormal-failure restart after correction.
+      [Containment disposition](review/10-sec-002-containment.md)
+- [x] **SEC-003 risk accepted for experimental v0.1.0.** Retain DNS and HTTPS/Pkarr
+      discovery. The separate client availability risk is non-blocking and upstream
+      correction is deferred. [Discovery disposition](review/10-sec-002-containment.md#upstream-and-sec-003)
 - [ ] Qualify the published NixOS 26.11 release and requalify the locked
       development baseline at release time. [Baseline procedure](CONTRIBUTING.md#qualify-a-nixpkgs-baseline)
 - [ ] Document setup, pairing, key rotation, revocation, failure modes and
       local recovery.
 - [ ] Publish reproducible build instructions and the experimental limitations.
-- [ ] Complete the final release readiness assessment and prepare experimental v0.1.0.
+- [ ] Complete the final security and regression assessment, review release
+      readiness and prepare experimental v0.1.0.
 
-The maintainer also plans to deploy and qualify PeerUnlock on the intended
-physical server for deployment confidence. This is separate from the formal
-release gates above.
+Planned engineering work includes SEC-004 (truthful busy/result semantics),
+SEC-005 (safe terminal interaction), the simplification and minimalism review,
+investigation of static Linux linking, and improvements to build and qualification
+efficiency. LAN discovery and supplemental address hints are planned follow-ups.
+
+The maintainer also plans to deploy and qualify PeerUnlock on the physical Hmac
+server for deployment confidence. This is separate from the formal release gates
+above.
 
 ## Platform scope
 
