@@ -130,9 +130,14 @@ be needed. No stored disk-unlocking credentials are required.
       development gate. Native Darwin, published stable Nixpkgs, public
       production-network and physical-system qualification remain outstanding
       for release. [Stage B qualification](review/18-concurrency-and-protocol.md#maintainer-qualification-and-timing)
-- [ ] Review and comprehensively qualify the Stage C terminal and test-backend
-      changes. Capture the two smoke boot timings in the locked Linux run.
-      [Implementation and local evidence](review/19-terminal-and-simulator.md)
+- [x] **Simplification Stage C accepted** after independent source review of
+      `697f7171735a42693c4fac66e6a42c26d79b2e8b`. The maintainer qualified
+      the implementation working tree before commit. The locked x86_64 Linux
+      `nix flake check -L` passed all 14 applicable checks in 798.24 seconds.
+      Both smoke boots passed. Manual unlock through verified boot took 29.514
+      seconds less than in Stage B. Simplification also uncovered and corrected
+      a cancellation-related passphrase exposure as additional SEC-005 hardening.
+      Native macOS qualification remains outstanding. [Stage C qualification](review/19-terminal-and-simulator.md#smoke-fixture-and-maintainer-qualification)
 - [ ] Qualify the published NixOS 26.11 release and requalify the locked
       development baseline at release time. [Baseline procedure](CONTRIBUTING.md#qualify-a-nixpkgs-baseline)
 - [ ] Document setup, pairing, key rotation, revocation, failure modes and

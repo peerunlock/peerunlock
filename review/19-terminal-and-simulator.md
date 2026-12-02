@@ -1,6 +1,6 @@
 # Stage C — Terminal interaction and the network test backend
 
-Stage C started on clean `main` at `0deee7d64df523dd3785879c315706a5dd3e17e4`, tracking `origin/main`. This is the documentation closure directly after accepted Stage B implementation `09f5eccdcd3369e0a6f4ea5206cd191e8e18f6de`. Local Linux validation is complete. Maintainer review and locked comprehensive qualification are pending.
+Stage C is complete. It started on clean `main` at `0deee7d64df523dd3785879c315706a5dd3e17e4`, the documentation closure for accepted Stage B implementation `09f5eccdcd3369e0a6f4ea5206cd191e8e18f6de`. The maintainer qualified the Stage C implementation working tree before commit and accepted Stage C after independent source review of revision `697f7171735a42693c4fac66e6a42c26d79b2e8b`.
 
 ## One descriptor for entry
 
@@ -13,6 +13,8 @@ An unconditional open of `/dev/tty` would lose the association with stdin. Requi
 The guard verifies hidden noncanonical mode before writing the authenticated status peer ID or prompt. Its zeroizing 64-byte scratch space and preallocated 255-byte input accept non-UTF-8 bytes, erase one byte on Backspace/DEL, cancel on Ctrl-C/Ctrl-D, and drain an oversized entry with echo off. A valid entry reaches the second connection only after checked restoration and a successful closing newline. The client reauthenticates to the retained pin and makes one submission. Setup, prompt failure, rejected input and pre-submission cancellation have no secret-bearing request. No password library or new secret representation was needed. [Client entry](../crates/cli/src/main.rs) · [Secret ownership](../crates/cli/src/secret.rs) · [Authenticated PTY tests](../crates/cli/tests/unlock.rs)
 
 ## The intermittent newline assertion
+
+Investigating this assertion during simplification uncovered a passphrase exposure on cancellation. The correction adds SEC-005 hardening by flushing queued input before restoring echo.
 
 The A4.2 assertion compared a nonblocking master snapshot with CRLF after child exit. Its failure log omitted the bytes and the signal case. With the original production code and a more informative assertion, ten new failures showed exactly CRLF **followed by the disposable prefix**. Seven were SIGHUP, two SIGINT and one SIGTERM. The child exited with the cancellation code and the saved terminal settings matched before the output check. The newline was present. The original single A4.2 incident cannot be attributed individually from its log. [A4.2 record](16-quick-qualification.md#validation-boundary)
 
@@ -76,14 +78,16 @@ An intermediate build caught a stale call to the removed simulator generator. An
 
 The Stage B smoke log recorded stage-2 dhcpcd waiting for carrier on `eth0` at guest time 8.624885 s and timing out at 38.642891 s. The smoke server now sets `networking.useDHCP = false`. Its initrd has its own explicit static VLAN configuration. The driver reaches stage 2 through the test backdoor. The client, production module and installed fixtures retain their networking. The driver still disconnects both server links for the manual boot, waits for the stock hidden console prompt, and verifies switch-root, multi-user.target, the encrypted root and swap, retirement history and daemon cleanup. [Smoke config](../nix/tests/smoke.nix) · [Boot driver](../nix/tests/smoke.py) · [Locked NixOS DHCP selection](https://github.com/NixOS/nixpkgs/blob/78cc855faf4382e44b781c23bf9f456b924ef0e2/nixos/modules/services/networking/dhcpcd.nix#L19)
 
-| Smoke driver interval | Stage B locked x86_64 Linux | Stage C |
-| --- | ---: | --- |
-| Server start to authenticated pending | 7.533 s | Pending |
-| Remote unlock through verified boot | 12.407 s | Pending |
-| Offline start to stock console | 5.237 s | Pending |
-| Manual unlock through verified boot | 35.050 s | Pending |
-| Whole driver | 85.40 s | Pending |
+The maintainer's authoritative locked x86_64 Linux `nix flake check -L` passed all 14 applicable checks in 798.24 seconds. Stage B's comprehensive run took 548 seconds. The cause of the longer Stage C runtime was unmeasured.
 
-Run the locked `nix flake check -L` once on the maintainer's native Linux KVM builder for acceptance. Record the smoke intervals from that run and compare the remote and manual phases above. The expected saving concerns the disconnected driver's DHCP wait. The full gate includes the quick subset. Ordinary development continues to use `nix run .#qualify -- quick`. Package diagnosis uses `nix build --no-write-lock-file --no-link -L .#peerunlock .#peerunlockd`. [Qualification workflow](../CONTRIBUTING.md#maintainer-qualification)
+| Smoke driver interval (locked x86_64 Linux) | Stage B | Stage C |
+| --- | ---: | ---: |
+| Server startup to authenticated pending | 7.533 s | 6.499 s |
+| Remote unlock through verified boot | 12.407 s | 7.440 s |
+| Offline startup to stock console | 5.237 s | 4.218 s |
+| Manual unlock through verified boot | 35.050 s | 5.536 s |
+| Whole driver | 85.40 s | Unreported |
 
-Local tests used disposable PTYs, loopback peers and synthetic tracker inputs. The Stage C smoke timings, initrd, encrypted devices, switch-root and native console/SSH sessions were unmeasured here. Native Darwin and published stable Nixpkgs qualification remain release requirements.
+Both smoke boots passed the assertions for encrypted root, encrypted swap, `multi-user.target`, daemon and listener cleanup, and retirement. Manual unlock through verified boot took 29.514 seconds less than in Stage B. The final manual verification completed at driver time 48.45 seconds.
+
+Local tests used disposable PTYs, loopback peers and synthetic tracker inputs. Native console and SSH sessions remain untested here. Native macOS and published stable Nixpkgs qualification remain outstanding for release. [Qualification workflow](../CONTRIBUTING.md#maintainer-qualification)
