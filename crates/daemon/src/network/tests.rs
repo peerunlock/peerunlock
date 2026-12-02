@@ -1,15 +1,22 @@
 //! Real QUIC endpoints on loopback. No relay or address lookup services.
 use super::*;
-use crate::backend::Simulation;
+use crate::backend::simulator::Simulation;
 use iroh::{
     EndpointAddr, SecretKey,
     endpoint::{ConnectError, ConnectingError, ConnectionError, TransportErrorCode, presets},
 };
-use peerunlock::network::{QueryError, connect, ping, status};
+use peerunlock::{
+    network::{QueryError, SubmissionConnection, connect, ping, status},
+    secret::Passphrase,
+};
 use peerunlock_core::network::{bind, receive};
 use peerunlock_protocol::{ALPN, Status};
 use std::time::Duration;
 use tokio::sync::oneshot;
+
+const DISPOSABLE: &[u8] = b"fixture-only passphrase";
+const FIRST: [u8; 16] = [1; 16];
+const NEXT: [u8; 16] = [2; 16];
 
 async fn local(server: bool) -> Endpoint {
     let builder = Endpoint::builder(presets::Minimal)
@@ -221,39 +228,30 @@ async fn observe(client: &Endpoint, server: &Endpoint) -> Result<Status, QueryEr
 #[tokio::test]
 async fn status_follows_local_lifetime_for_authorized_clients_only() {
     let (a, b, other, server) = tokio::join!(local(false), local(false), local(false), local(true));
-    let source = Arc::new(std::sync::Mutex::new(Simulation::new([7; 8])));
+    let source = Simulation::with_status(Status::NotAwaiting);
     let (stop, task) = start_with_backend(
         &server,
         &[a.id(), b.id()],
         Backend::Simulated(source.clone()),
     );
     assert_eq!(observe(&a, &server).await, Ok(Status::NotAwaiting));
-    source.lock().unwrap().replace();
+    source.lock().unwrap().status = Status::Awaiting(FIRST);
     let (first, repeated, denied) = tokio::join!(
         observe(&a, &server),
         observe(&b, &server),
         observe(&other, &server)
     );
-    let Ok(Status::Awaiting(first_id)) = first else {
-        panic!("expected pending request")
-    };
+    assert_eq!(first, Ok(Status::Awaiting(FIRST)));
     assert_eq!(first, repeated);
     assert_eq!(denied, Err(QueryError::Unauthorized));
-    source.lock().unwrap().replace();
-    let Ok(Status::Awaiting(second_id)) = observe(&a, &server).await else {
-        panic!("expected replacement")
-    };
-    assert_ne!(second_id, first_id);
-    source.lock().unwrap().withdraw();
-    assert_eq!(observe(&b, &server).await, Ok(Status::NotAwaiting));
-    source.lock().unwrap().replace();
-    source.lock().unwrap().fail();
-    assert_eq!(observe(&a, &server).await, Ok(Status::Unavailable));
-    source.lock().unwrap().replace();
-    let Ok(Status::Awaiting(recovered)) = observe(&a, &server).await else {
-        panic!("expected fresh request after recovery")
-    };
-    assert_ne!(recovered, second_id);
+    for status in [
+        Status::NotAwaiting,
+        Status::Unavailable,
+        Status::Awaiting(NEXT),
+    ] {
+        source.lock().unwrap().status = status;
+        assert_eq!(observe(&b, &server).await, Ok(status));
+    }
     stop.send(()).unwrap();
     task.await.unwrap();
 }
@@ -274,7 +272,7 @@ async fn batch_reaches_independent_daemons_despite_unreachable_pin() {
         .address_lookup(lookup);
     let client = bind(builder, SecretKey::generate()).await.unwrap();
     let (stop_one, first) = start(&one, &[client.id()]);
-    let source = Arc::new(std::sync::Mutex::new(Simulation::new([9; 8])));
+    let source = Simulation::with_status(Status::NotAwaiting);
     let (stop_two, second) = start_with_backend(&two, &[client.id()], Backend::Simulated(source));
     let mut targets = BTreeMap::from([("absent".into(), SecretKey::generate().public())]);
     // More aliases than worker slots exercises refilling the batch.
@@ -309,15 +307,12 @@ async fn batch_reaches_independent_daemons_despite_unreachable_pin() {
     second.await.unwrap();
 }
 
-use crate::backend::DISPOSABLE;
-use peerunlock::{network::SubmissionConnection, secret::Passphrase};
-
-async fn submit(client: &Endpoint, server: &Endpoint, id: [u8; 16], bytes: &[u8]) -> UnlockResult {
+async fn submit(client: &Endpoint, server: &Endpoint, id: [u8; 16]) -> UnlockResult {
     let submission = SubmissionConnection::open(client, address(server))
         .await
         .unwrap();
     submission
-        .submit(id, Passphrase::new(bytes.to_vec().into()).unwrap())
+        .submit(id, Passphrase::new(DISPOSABLE.to_vec().into()).unwrap())
         .await
         .unwrap()
 }
@@ -340,36 +335,22 @@ async fn wait_for_acceptance(source: &std::sync::Mutex<Simulation>, count: usize
 }
 
 #[tokio::test]
-async fn one_use_ids_competing_clients_and_verified_results() {
+async fn competing_clients_cannot_queue_a_second_submission() {
     use UnlockResult::*;
     let (a, b, server) = tokio::join!(local(false), local(false), local(true));
-    let source = Arc::new(std::sync::Mutex::new(Simulation::new([1; 8])));
+    let source = Simulation::with_status(Status::NotAwaiting);
     let (stop, task) = start_with_backend(
         &server,
         &[a.id(), b.id()],
         Backend::Simulated(source.clone()),
     );
-    assert_eq!(submit(&a, &server, [0; 16], DISPOSABLE).await, NoPending);
-    source.lock().unwrap().replace();
-    let old = pending(&a, &server).await;
-    source.lock().unwrap().replace();
-    assert_eq!(submit(&a, &server, old, DISPOSABLE).await, Stale);
-    let id = pending(&a, &server).await;
-    source.lock().unwrap().withdraw();
-    assert_eq!(submit(&a, &server, id, DISPOSABLE).await, NoPending);
-    source.lock().unwrap().replace();
-    let id = pending(&a, &server).await;
-    assert_eq!(
-        submit(&a, &server, id, b"incorrect fixture").await,
-        NewRequest
-    );
-    assert_eq!(submit(&b, &server, id, DISPOSABLE).await, Stale);
+    assert_eq!(submit(&a, &server, FIRST).await, NoPending);
+    source.lock().unwrap().status = Status::Awaiting(FIRST);
     let id = pending(&a, &server).await;
     assert_eq!(id, pending(&b, &server).await);
-    let (release, gate) = oneshot::channel();
-    source.lock().unwrap().release = Some(gate);
-    let left = submit(&a, &server, id, DISPOSABLE);
-    let right = submit(&b, &server, id, DISPOSABLE);
+    let release = source.lock().unwrap().hold();
+    let left = submit(&a, &server, id);
+    let right = submit(&b, &server, id);
     tokio::pin!(left, right);
     let (rejected, observing) = tokio::select! {
         result = &mut left => (result, right),
@@ -378,28 +359,18 @@ async fn one_use_ids_competing_clients_and_verified_results() {
     assert_eq!(rejected, NoPending);
     assert_eq!(observe(&b, &server).await, Ok(Status::NotAwaiting));
     exchange(&b, &server).await;
-    source.lock().unwrap().replace();
+    source.lock().unwrap().status = Status::Awaiting(NEXT);
     let next = pending(&b, &server).await;
     assert_ne!(id, next);
-    assert_eq!(submit(&b, &server, id, DISPOSABLE).await, Stale);
-    assert_eq!(submit(&b, &server, next, DISPOSABLE).await, Busy);
-    assert_eq!(source.lock().unwrap().accepted, 2);
-    release.send(()).unwrap();
+    assert_eq!(submit(&b, &server, id).await, Stale);
+    assert_eq!(submit(&b, &server, next).await, Busy);
+    assert_eq!(source.lock().unwrap().accepted, 1);
+    release.send(NewRequest).unwrap();
     assert_eq!(observing.await, NewRequest);
     let next = pending(&b, &server).await;
-    assert_eq!(
-        submit(&b, &server, next, DISPOSABLE).await,
-        ObservedUnlocked
-    );
-    assert_eq!(submit(&a, &server, next, DISPOSABLE).await, NoPending);
-    assert_eq!(source.lock().unwrap().accepted, 3);
-    for failure in [Unavailable, Unknown] {
-        source.lock().unwrap().replace();
-        let id = pending(&a, &server).await;
-        source.lock().unwrap().next_result = Some(failure);
-        assert_eq!(submit(&a, &server, id, DISPOSABLE).await, failure);
-        assert_eq!(observe(&a, &server).await, Ok(Status::Unavailable));
-    }
+    assert_eq!(submit(&b, &server, next).await, ObservedUnlocked);
+    assert_eq!(submit(&a, &server, next).await, NoPending);
+    assert_eq!(source.lock().unwrap().accepted, 2);
     stop.send(()).unwrap();
     task.await.unwrap();
 }
@@ -407,13 +378,11 @@ async fn one_use_ids_competing_clients_and_verified_results() {
 #[tokio::test]
 async fn disconnect_keeps_observation_until_timeout_and_releases_the_next_publication() {
     let (client, server) = tokio::join!(local(false), local(true));
-    let source = Arc::new(std::sync::Mutex::new(Simulation::new([3; 8])));
+    let source = Simulation::with_status(Status::Awaiting(FIRST));
     let (stop, task) =
         start_with_backend(&server, &[client.id()], Backend::Simulated(source.clone()));
-    source.lock().unwrap().replace();
     let id = pending(&client, &server).await;
-    let (mut release, gate) = oneshot::channel();
-    source.lock().unwrap().release = Some(gate);
+    let mut release = source.lock().unwrap().hold();
     let conn = connect(&client, address(&server), CONNECT).await.unwrap();
     let (mut send, _recv) = conn.open_bi().await.unwrap();
     send.write_all(UnlockRequest::new(id, DISPOSABLE).unwrap().frame().bytes())
@@ -422,33 +391,23 @@ async fn disconnect_keeps_observation_until_timeout_and_releases_the_next_public
     send.finish().unwrap();
     wait_for_acceptance(&source, 1).await;
     conn.close(0u32.into(), b"");
-    source.lock().unwrap().replace();
+    source.lock().unwrap().status = Status::Awaiting(NEXT);
     let next = pending(&client, &server).await;
-    assert_eq!(
-        submit(&client, &server, next, DISPOSABLE).await,
-        UnlockResult::Busy
-    );
+    assert_eq!(submit(&client, &server, next).await, UnlockResult::Busy);
     // With no release signal the worker keeps observing until its deadline.
     timeout(REQUEST, release.closed()).await.unwrap();
+    assert_eq!(submit(&client, &server, id).await, UnlockResult::Stale);
     assert_eq!(
-        submit(&client, &server, id, DISPOSABLE).await,
-        UnlockResult::Stale
-    );
-    assert_eq!(
-        submit(&client, &server, next, DISPOSABLE).await,
+        submit(&client, &server, next).await,
         UnlockResult::ObservedUnlocked
     );
     assert_eq!(source.lock().unwrap().accepted, 2);
     // A still-connected peer receives explicit Unknown on the same timeout.
-    source.lock().unwrap().replace();
+    source.lock().unwrap().status = Status::Awaiting([3; 16]);
     let next = pending(&client, &server).await;
-    let (_held, gate) = oneshot::channel();
-    source.lock().unwrap().release = Some(gate);
-    assert_eq!(
-        submit(&client, &server, next, DISPOSABLE).await,
-        UnlockResult::Unknown
-    );
-    assert_eq!(observe(&client, &server).await, Ok(Status::Unavailable));
+    let _held = source.lock().unwrap().hold();
+    assert_eq!(submit(&client, &server, next).await, UnlockResult::Unknown);
+    assert_eq!(observe(&client, &server).await, Ok(Status::NotAwaiting));
     stop.send(()).unwrap();
     task.await.unwrap();
 }
@@ -456,8 +415,7 @@ async fn disconnect_keeps_observation_until_timeout_and_releases_the_next_public
 #[tokio::test]
 async fn response_drain_does_not_reserve_the_next_publication() {
     let (a, b, server) = tokio::join!(local(false), local(false), local(true));
-    let source = Arc::new(std::sync::Mutex::new(Simulation::new([4; 8])));
-    source.lock().unwrap().replace();
+    let source = Simulation::with_status(Status::Awaiting(FIRST));
     let (stop, task) = start_with_backend(
         &server,
         &[a.id(), b.id()],
@@ -466,18 +424,19 @@ async fn response_drain_does_not_reserve_the_next_publication() {
     let id = pending(&a, &server).await;
     let held = connect(&a, address(&server), CONNECT).await.unwrap();
     let (mut send, mut recv) = held.open_bi().await.unwrap();
-    let frame = UnlockRequest::new(id, b"renew fixture").unwrap().frame();
+    let frame = UnlockRequest::new(id, DISPOSABLE).unwrap().frame();
     send.write_all(frame.bytes()).await.unwrap();
     send.finish().unwrap();
     assert_eq!(
         timeout(REQUEST, receive(&mut recv)).await.unwrap().unwrap(),
-        Message::UnlockResult(UnlockResult::NewRequest)
+        Message::UnlockResult(UnlockResult::ObservedUnlocked)
     );
+    source.lock().unwrap().status = Status::Awaiting(NEXT);
     // The first worker waits for peer close after FIN. Keep its connection open.
     let next = pending(&b, &server).await;
     assert_ne!(next, id);
     assert_eq!(
-        submit(&b, &server, next, DISPOSABLE).await,
+        submit(&b, &server, next).await,
         UnlockResult::ObservedUnlocked
     );
     assert!(held.close_reason().is_none());
@@ -490,8 +449,7 @@ async fn response_drain_does_not_reserve_the_next_publication() {
 #[tokio::test]
 async fn malformed_padding_is_rejected_before_local_acceptance() {
     let (client, server) = tokio::join!(local(false), local(true));
-    let source = Arc::new(std::sync::Mutex::new(Simulation::new([6; 8])));
-    source.lock().unwrap().replace();
+    let source = Simulation::with_status(Status::Awaiting(FIRST));
     let (stop, task) =
         start_with_backend(&server, &[client.id()], Backend::Simulated(source.clone()));
     let id = pending(&client, &server).await;
@@ -508,7 +466,7 @@ async fn malformed_padding_is_rejected_before_local_acceptance() {
     ));
     assert_eq!(source.lock().unwrap().accepted, 0);
     assert_eq!(
-        submit(&client, &server, id, DISPOSABLE).await,
+        submit(&client, &server, id).await,
         UnlockResult::ObservedUnlocked
     );
     stop.send(()).unwrap();
@@ -518,8 +476,7 @@ async fn malformed_padding_is_rejected_before_local_acceptance() {
 #[tokio::test]
 async fn incomplete_and_interrupted_submissions() {
     let (client, server) = tokio::join!(local(false), local(true));
-    let source = Arc::new(std::sync::Mutex::new(Simulation::new([5; 8])));
-    source.lock().unwrap().replace();
+    let source = Simulation::with_status(Status::Awaiting(FIRST));
     let (stop, task) =
         start_with_backend(&server, &[client.id()], Backend::Simulated(source.clone()));
     let id = pending(&client, &server).await;
@@ -550,8 +507,7 @@ async fn incomplete_and_interrupted_submissions() {
     assert_eq!(source.lock().unwrap().accepted, 0);
 
     // Stop the daemon after local acceptance, before the result can be delivered.
-    let (_release, gate) = oneshot::channel();
-    source.lock().unwrap().release = Some(gate);
+    let release = source.lock().unwrap().hold();
     let prepared = SubmissionConnection::open(&client, address(&server))
         .await
         .unwrap();
@@ -564,6 +520,7 @@ async fn incomplete_and_interrupted_submissions() {
         }
     );
     assert_eq!(result, Err(peerunlock::network::OutcomeUnknown));
+    assert!(release.is_closed());
     assert_eq!(source.lock().unwrap().accepted, 1);
 }
 
@@ -572,7 +529,7 @@ async fn restart_invalidates_observation_and_rechecks_authorization() {
     let (retained, revoked) = tokio::join!(local(false), local(false));
     let key = SecretKey::generate();
     let mut observed = None;
-    for namespace in [1, 2] {
+    for boot in [1, 2] {
         // Keep the pinned identity across restarts. Let the OS allocate each
         // listener's port so startup doesn't depend on reuse of the old socket.
         let builder = Endpoint::builder(presets::Minimal)
@@ -581,9 +538,8 @@ async fn restart_invalidates_observation_and_rechecks_authorization() {
             .unwrap()
             .alpns(vec![ALPN.to_vec()]);
         let server = bind(builder, key.clone()).await.unwrap();
-        let source = Arc::new(std::sync::Mutex::new(Simulation::new([namespace; 8])));
-        source.lock().unwrap().replace();
-        let peers = if namespace == 1 {
+        let source = Simulation::with_status(Status::Awaiting([boot; 16]));
+        let peers = if boot == 1 {
             vec![retained.id(), revoked.id()]
         } else {
             vec![retained.id()]
@@ -591,10 +547,7 @@ async fn restart_invalidates_observation_and_rechecks_authorization() {
         let (stop, task) = start_with_backend(&server, &peers, Backend::Simulated(source));
         if let Some(old) = observed {
             assert_ne!(pending(&retained, &server).await, old);
-            assert_eq!(
-                submit(&retained, &server, old, DISPOSABLE).await,
-                UnlockResult::Stale
-            );
+            assert_eq!(submit(&retained, &server, old).await, UnlockResult::Stale);
             assert!(matches!(
                 SubmissionConnection::open(&revoked, address(&server)).await,
                 Err(QueryError::Unauthorized)
@@ -618,7 +571,7 @@ async fn normal_backend_safely_rejects_direct_submission() {
     let (client, server) = tokio::join!(local(false), local(true));
     let (stop, task) = start(&server, &[client.id()]);
     assert_eq!(
-        submit(&client, &server, [0; 16], DISPOSABLE).await,
+        submit(&client, &server, [0; 16]).await,
         UnlockResult::Unavailable
     );
     stop.send(()).unwrap();
@@ -628,23 +581,21 @@ async fn normal_backend_safely_rejects_direct_submission() {
 #[tokio::test]
 async fn shutdown_closes_admission_and_allows_an_accepted_result_to_finish() {
     let (client, server) = tokio::join!(local(false), local(true));
-    let source = Arc::new(std::sync::Mutex::new(Simulation::new([8; 8])));
-    source.lock().unwrap().replace();
+    let source = Simulation::with_status(Status::Awaiting(FIRST));
     let (stop, task) =
         start_with_backend(&server, &[client.id()], Backend::Simulated(source.clone()));
     let id = pending(&client, &server).await;
-    let (release, gate) = oneshot::channel();
-    source.lock().unwrap().release = Some(gate);
+    let release = source.lock().unwrap().hold();
     let idle = connect(&client, address(&server), CONNECT).await.unwrap();
     // Stream credit witnesses authorization before we signal shutdown.
     let (mut partial, _recv) = timeout(REQUEST, idle.open_bi()).await.unwrap().unwrap();
     partial.write_all(&[0]).await.unwrap();
-    let (result, ()) = tokio::join!(submit(&client, &server, id, DISPOSABLE), async {
+    let (result, ()) = tokio::join!(submit(&client, &server, id), async {
         wait_for_acceptance(&source, 1).await;
         stop.send(()).unwrap();
         // Closure of an independently admitted idle connection witnesses the cutoff.
         timeout(SHUTDOWN_GRACE, idle.closed()).await.unwrap();
-        release.send(()).unwrap();
+        release.send(UnlockResult::ObservedUnlocked).unwrap();
     });
     assert_eq!(result, UnlockResult::ObservedUnlocked);
     task.await.unwrap();

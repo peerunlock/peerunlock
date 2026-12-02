@@ -106,9 +106,14 @@ supplying stdin. Redirecting stderr to a file or pipe captures diagnostics.
 The prompt and its closing newline stay on the input terminal. Results still
 use stdout or stderr according to the exit status.
 
-If stderr is interactive it must use the same terminal. A background process
-group, missing controlling terminal, unreadable stdin or failure to open and
-verify the terminal for output stops the command before prompting.
+Stdin must be readable and its foreground terminal node must allow reopening
+for both reading and writing. The CLI uses that one open descriptor throughout
+entry. Interactive stderr must use the same foreground device node. For
+example, with stdin on a PTY slave, redirecting stderr to `/dev/tty` is
+unsupported even if it reaches the same screen. A different terminal on stderr,
+a PTY master on stdin, a background job or a detached process fails before
+the prompt.
+
 Enter 1–255 bytes. Spaces, tabs and non-UTF-8 bytes are preserved. Enter
 (CR or LF) completes entry. Backspace or DEL removes one byte. Ctrl-C and
 Ctrl-D cancel. An overlong entry is rejected in full. Pipes, redirected

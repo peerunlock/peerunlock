@@ -119,7 +119,7 @@ async fn unlock_requires_authorized_pending_status_and_terminal_input() {
             (None, "unauthorized"),
             (
                 Some(Message::StatusResponse(Status::Awaiting(ID))),
-                "interactive input terminal is required",
+                "standard input must be the foreground controlling terminal",
             ),
         ] {
             let (out, ()) = tokio::join!(
@@ -253,10 +253,10 @@ mod pty {
             tty
         }
 
-        fn output(&self) -> OwnedFd {
+        fn open_slave(&self, access: OFlags) -> OwnedFd {
             open(
                 ptsname(&self.master, Vec::new()).unwrap(),
-                OFlags::WRONLY | OFlags::CLOEXEC | OFlags::NOCTTY,
+                access | OFlags::CLOEXEC | OFlags::NOCTTY,
                 Mode::empty(),
             )
             .unwrap()
@@ -287,6 +287,19 @@ mod pty {
             let err = (&self.master).read_to_end(&mut bytes).unwrap_err();
             assert_eq!(err.kind(), io::ErrorKind::WouldBlock);
             bytes
+        }
+
+        fn expect_completion(&self) {
+            // After child exit and restoration, send a line behind all earlier
+            // master input. Its echo orders even bytes still in the driver.
+            assert_eq!(rustix::io::write(&self.master, b"!\n").unwrap(), 2);
+            self.expect(b"\r\n!\r\n");
+            let mut line = [0; 2];
+            File::from(self.slave.try_clone().unwrap())
+                .read_exact(&mut line)
+                .unwrap();
+            assert_eq!(&line, b"!\n");
+            assert!(self.remaining_output().is_empty());
         }
 
         fn assert_restored(&self) {
@@ -336,25 +349,32 @@ mod pty {
         let input = Input::foreground();
         let diagnostics = Input::new();
         timeout(CONNECT, async {
-            let child = f
-                .unlock("home")
-                .stdin(input.slave.try_clone().unwrap())
-                .stderr(diagnostics.output())
-                .spawn()
-                .unwrap();
-            f.status_reply(Message::StatusResponse(Status::Awaiting(ID)))
-                .await;
-            diagnostics.expect(b"peerunlock: passphrase not submitted: ");
-            let out = child.wait_with_output().await.unwrap();
-            assert_eq!(out.status.code(), Some(1));
-            assert!(out.stdout.is_empty());
-            assert!(input.remaining_output().is_empty());
-            assert_eq!(
-                diagnostics.remaining_output(),
-                b"standard error must use the same foreground terminal as standard input\r\n"
-            );
-            input.assert_restored();
-            diagnostics.assert_restored();
+            // An unrelated PTY and a different node aliasing stdin are both rejected.
+            for (stderr, output) in [
+                (diagnostics.open_slave(OFlags::WRONLY), &diagnostics),
+                (
+                    File::options().write(true).open("/dev/tty").unwrap().into(),
+                    &input,
+                ),
+            ] {
+                let child = f
+                    .unlock("home")
+                    .stdin(input.slave.try_clone().unwrap())
+                    .stderr(stderr)
+                    .spawn()
+                    .unwrap();
+                f.status_reply(Message::StatusResponse(Status::Awaiting(ID)))
+                    .await;
+                let out = child.wait_with_output().await.unwrap();
+                assert_eq!(out.status.code(), Some(1));
+                assert!(out.stdout.is_empty());
+                output.expect(b"peerunlock: passphrase not submitted: ");
+                output.expect(b"standard error must use the same foreground terminal node as standard input\r\n");
+                assert!(diagnostics.remaining_output().is_empty());
+                assert!(input.remaining_output().is_empty());
+                input.assert_restored();
+                diagnostics.assert_restored();
+            }
             f.no_submission().await;
         })
         .await
@@ -367,16 +387,12 @@ mod pty {
             return;
         }
         let f = Fixture::new().await;
-        let tty = Input::foreground();
+        let mut tty = Input::foreground();
+        tty.slave = tty.open_slave(OFlags::RDWR);
         let capture = f.home.join("diagnostics");
         timeout(CONNECT, async {
-            // The controlling-terminal alias and the PTY slave have different device nodes.
             for (stderr, to_file) in [
-                (Stdio::from(tty.output()), false),
-                (
-                    File::options().write(true).open("/dev/tty").unwrap().into(),
-                    false,
-                ),
+                (Stdio::from(tty.open_slave(OFlags::WRONLY)), false),
                 (File::create(&capture).unwrap().into(), true),
             ] {
                 let mut cmd = f.unlock("home");
@@ -434,11 +450,11 @@ mod pty {
             rejected(background, tty.slave.try_clone().unwrap(), foreground).await;
             rejected(
                 f.unlock("home"),
-                tty.output(),
+                tty.open_slave(OFlags::WRONLY),
                 "a readable input terminal is required",
             )
             .await;
-            let output_error = "cannot open and verify the input terminal for prompt output";
+            let output_error = "cannot open and verify the input terminal for reading and writing";
             // The master reports the slave's foreground group but cannot supply operator input.
             rejected(
                 f.unlock("home"),
@@ -490,7 +506,7 @@ mod pty {
                 let out = child.wait_with_output().await.unwrap();
                 assert_eq!(out.status.code(), Some(1));
                 tty.assert_restored();
-                assert!(tty.remaining_output() == b"\r\n");
+                tty.expect_completion();
                 let stderr = String::from_utf8(out.stderr).unwrap();
                 assert!(stderr.contains(diagnostic));
                 assert!(!stderr.contains("fixture-prefix"));
@@ -530,7 +546,7 @@ mod pty {
             assert!(diagnostic.contains("passphrase not submitted: unauthorized"));
             assert!(!diagnostic.contains("zzz"));
             tty.assert_restored();
-            assert!(tty.remaining_output() == b"\r\n");
+            tty.expect_completion();
 
             let child = prompt(&f, f.unlock("home"), &tty).await;
             drop(tty.master);
@@ -606,7 +622,7 @@ mod pty {
                 let out = child.wait_with_output().await.unwrap();
                 assert_eq!(out.status.code(), Some(exit_code));
                 tty.assert_restored();
-                assert!(tty.remaining_output() == b"\r\n");
+                tty.expect_completion();
                 let (result, empty) = if exit_code == 0 {
                     (out.stdout, out.stderr)
                 } else {

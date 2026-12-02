@@ -3,8 +3,6 @@
 pub mod identity;
 pub mod network;
 
-pub use peerunlock_protocol::ALPN;
-
 /// Call before loading an identity or starting threads. A piped Linux core
 /// handler can bypass RLIMIT_CORE, so Linux also disables process dumpability.
 pub fn protect_process() -> Result<(), &'static str> {

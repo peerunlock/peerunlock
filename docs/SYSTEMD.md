@@ -46,6 +46,12 @@ A completed entry records retirement before handoff. It can outlive the requeste
 
 The accepting worker owns the permit through the final checks, one send and the bounded mapping/request observation. Each poll takes the backend mutex briefly. Other authorized peers can ping, check status and see a fresh publication. The console can answer throughout. A final result, timeout or aborted worker releases the permit before any response drain. Retirement stays effective across these boundaries.
 
+The daemon dispatches to this backend when configured and returns unavailable
+otherwise. Loopback network tests use a test-only backend with an acceptance
+count, one permit and a controllable observation. Request recognition, durable
+retirement and exact local delivery are exercised against the systemd tracker
+and Unix datagram sockets. [Stage C review](../review/19-terminal-and-simulator.md)
+
 An interrupted append either wrote nothing (no send started), left a partial record (remote service fails closed), or completed (the request stays retired whether or not a send followed). Malformed, duplicate, oversized and old-format files, including an existing empty file, fail closed. At 128 entries (7,176 bytes including the header) use the local agent for the rest of this boot. The file contains no secret. Its sole writer holds the lock throughout the daemon lifetime. No other process may truncate, unlink, replace or restore the file. The format checks accidental damage and partial writes under those assumptions. It cannot protect against root rolling back tmpfs. The kernel retains completed writes across process death within this boot. Reboot starts a fresh runtime filesystem. Never delete the record to make a retry possible.
 
 Under the NixOS module's abnormal-failure restart policy, the next process locks the same inode, reloads the configured identity and allowlist, and issues a fresh ID for an eligible pending publication. A CLI waiting at its prompt can receive a stale rejection. A CLI that already began writing and loses the result exits 5 and does not resubmit. Use the independent console to establish the device state. Missing identity and corrupt history cause ordinary startup failure and leave remote unlocking unavailable. [Service limits and recovery](NIXOS.md#initrd-resource-qualification)

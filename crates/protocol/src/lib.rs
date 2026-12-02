@@ -7,7 +7,6 @@ pub const MAX_PUBLIC_PAYLOAD: usize = 20;
 pub const MAX_PASSPHRASE: usize = 255;
 // Array, discriminant, ID header, ID, bstr(256) header, length byte, padded slot.
 pub const UNLOCK_PAYLOAD_LEN: usize = 3 + 16 + 3 + 1 + MAX_PASSPHRASE;
-pub const MAX_PAYLOAD: usize = UNLOCK_PAYLOAD_LEN;
 pub const DENIED: u32 = 1;
 pub const INVALID_EXCHANGE: u32 = 2;
 

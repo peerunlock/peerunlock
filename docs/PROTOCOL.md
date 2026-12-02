@@ -106,9 +106,8 @@ a 1-second local scan/submission budget (a single nonblocking send), up to
 60 seconds to observe the local result, then 5 seconds to send the result and observe
 client closure. On the client the submission stream has 5 seconds to open,
 5 seconds to write through FIN and 70 seconds to receive the complete result.
-The simulator retains its 2-second deadline. A production observation timeout
-produces unknown if a reply can still be sent. Disconnect and timeout have no
-cancellation effect on cryptsetup. Earlier runtime VM checks passed within these deadlines. Timing margin for slower LUKS settings remains unmeasured. SIGINT or
+An observation timeout produces unknown if a reply can still be sent.
+Disconnect and timeout have no cancellation effect on cryptsetup. Earlier runtime VM checks passed within these deadlines. Timing margin for slower LUKS settings remains unmeasured. SIGINT or
 SIGTERM stops daemon admission, cancels workers and closes the endpoint.
 
 A valid Pong confirms that the authenticated server processed the Ping. It
@@ -140,7 +139,9 @@ server. An ID grants no authority.
 2. Validate the response and FIN, then close connection one. Only an awaiting
    status leads to a prompt. The CLI displays the authenticated peer ID and
    passphrase prompt on the verified input terminal after disabling and checking
-   echo. Human entry has no network deadline.
+   echo. That descriptor also reads the passphrase, restores and checks the
+   saved settings, and finishes the prompt before the next connection opens.
+   Human entry has no network deadline.
 3. Dial the retained ID on connection two. Complete a fresh authenticated
    handshake and obtain separately authorized stream credit. Write the complete
    282-byte padded frame in one application write, then send FIN. There is

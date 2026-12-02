@@ -72,7 +72,7 @@ be needed. No stored disk-unlocking credentials are required.
       status and revocation test.
 - [x] Connect status to a configured Linux systemd password request.
 - [x] Implement bounded request-bound submission and typed results. Exercise
-      serialized attempts, interruption and verified simulated outcomes on loopback.
+      serialized attempts, interruption and controlled observation results on loopback.
 - [x] Accept an interactive passphrase without logging, persisting or passing it
       through arguments or environment variables.
 - [x] The maintainer reported that `nix flake check` passed for Milestone 2.2
@@ -130,6 +130,9 @@ be needed. No stored disk-unlocking credentials are required.
       development gate. Native Darwin, published stable Nixpkgs, public
       production-network and physical-system qualification remain outstanding
       for release. [Stage B qualification](review/18-concurrency-and-protocol.md#maintainer-qualification-and-timing)
+- [ ] Review and comprehensively qualify the Stage C terminal and test-backend
+      changes. Capture the two smoke boot timings in the locked Linux run.
+      [Implementation and local evidence](review/19-terminal-and-simulator.md)
 - [ ] Qualify the published NixOS 26.11 release and requalify the locked
       development baseline at release time. [Baseline procedure](CONTRIBUTING.md#qualify-a-nixpkgs-baseline)
 - [ ] Document setup, pairing, key rotation, revocation, failure modes and
@@ -137,14 +140,6 @@ be needed. No stored disk-unlocking credentials are required.
 - [ ] Publish reproducible build instructions and the experimental limitations.
 - [ ] Complete the final security and regression assessment, review release
       readiness and prepare experimental v0.1.0.
-
-During the simplification and minimalism review, investigate how to reduce the
-terminal-management code the CLI maintains. Consider a simpler way to verify
-and use the foreground controlling terminal or a suitable established library.
-Any change must keep passphrase input bounded to 255 bytes and zeroize its buffer,
-verify that echo is off before displaying the authenticated server ID and prompt
-on the input terminal, and preserve the current guarantees for restoring and
-checking the saved terminal settings.
 
 Other planned work includes investigation of static Linux linking and improvements
 to build and qualification efficiency. LAN discovery and supplemental address

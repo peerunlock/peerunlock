@@ -11,62 +11,57 @@ use rustix::{
     fs::{Mode, OFlags, fcntl_getfl, fstat, open},
     process::getpgrp,
     termios::{
-        LocalModes, OptionalActions, SpecialCodeIndex, Termios, tcgetattr, tcgetpgrp, tcsetattr,
-        ttyname,
+        LocalModes, OptionalActions, QueueSelector, SpecialCodeIndex, Termios, tcflush, tcgetattr,
+        tcgetpgrp, tcsetattr, ttyname,
     },
 };
 use zeroize::{Zeroize, Zeroizing};
 
 struct Terminal {
-    input: io::Stdin,
-    output: File,
+    tty: File,
     original: Termios,
     restored: bool,
 }
 
-fn foreground_output(fd: BorrowedFd<'_>) -> Result<File, &'static str> {
+fn foreground_terminal() -> Result<File, &'static str> {
+    let input = io::stdin();
     let group = getpgrp();
-    if tcgetpgrp(fd) != Ok(group) {
-        return Err("standard input must be the foreground controlling terminal");
+    let foreground_node = |fd: BorrowedFd<'_>| {
+        let stat = fstat(fd).ok()?;
+        (tcgetpgrp(fd) == Ok(group)).then_some((stat.st_dev, stat.st_ino))
+    };
+    let input_node = foreground_node(input.as_fd())
+        .ok_or("standard input must be the foreground controlling terminal")?;
+    if !matches!(
+        fcntl_getfl(&input).map(|flags| flags & OFlags::RWMODE),
+        Ok(OFlags::RDONLY | OFlags::RDWR)
+    ) {
+        return Err("a readable input terminal is required");
     }
-    let error = "cannot open and verify the input terminal for prompt output";
-    let name = ttyname(fd, Vec::new()).map_err(|_| error)?;
-    let output = open(
+    let error = "cannot open and verify the input terminal for reading and writing";
+    let name = ttyname(&input, Vec::new()).map_err(|_| error)?;
+    let tty = open(
         name,
-        OFlags::WRONLY | OFlags::NOCTTY | OFlags::CLOEXEC | OFlags::NONBLOCK,
+        OFlags::RDWR | OFlags::NOCTTY | OFlags::CLOEXEC | OFlags::NONBLOCK,
         Mode::empty(),
     )
     .map_err(|_| error)?;
-    let original = fstat(fd).map_err(|_| error)?;
-    let opened = fstat(&output).map_err(|_| error)?;
-    // A reopened /dev/tty can resolve differently from an inherited descriptor.
-    // A PTY master can report its slave's group, but reopening the multiplexer
-    // creates another master. Require both the node and its live foreground group.
-    if (original.st_dev, original.st_ino) != (opened.st_dev, opened.st_ino)
-        || tcgetpgrp(&output) != Ok(group)
-    {
+    // A PTY master can report its slave's foreground group. Check both the
+    // opened node and its live group before trusting the read/write descriptor.
+    if foreground_node(tty.as_fd()) != Some(input_node) {
         return Err(error);
     }
-    Ok(output.into())
+    let stderr = io::stderr();
+    if stderr.is_terminal() && foreground_node(stderr.as_fd()) != Some(input_node) {
+        return Err("standard error must use the same foreground terminal node as standard input");
+    }
+    Ok(tty.into())
 }
 
 impl Terminal {
     fn hide() -> Result<Self, &'static str> {
-        let input = io::stdin();
-        let original =
-            tcgetattr(&input).map_err(|_| "an interactive input terminal is required")?;
-        if !matches!(
-            fcntl_getfl(&input).map(|flags| flags & OFlags::RWMODE),
-            Ok(OFlags::RDONLY | OFlags::RDWR)
-        ) {
-            return Err("a readable input terminal is required");
-        }
-        let output = foreground_output(input.as_fd())?;
-        if io::stderr().is_terminal() {
-            foreground_output(io::stderr().as_fd()).map_err(
-                |_| "standard error must use the same foreground terminal as standard input",
-            )?;
-        }
+        let tty = foreground_terminal()?;
+        let original = tcgetattr(&tty).map_err(|_| "cannot inspect terminal settings")?;
         let mut hidden = original.clone();
         hidden.make_raw();
         hidden.input_modes = rustix::termios::InputModes::empty();
@@ -74,16 +69,15 @@ impl Terminal {
         hidden.special_codes[SpecialCodeIndex::VMIN] = 0;
         hidden.special_codes[SpecialCodeIndex::VTIME] = 0;
         let terminal = Self {
-            input,
-            output,
+            tty,
             original,
             restored: false,
         };
         let error = "terminal refused hidden byte input";
-        tcsetattr(&terminal.input, OptionalActions::Flush, &hidden).map_err(|_| error)?;
+        tcsetattr(&terminal.tty, OptionalActions::Flush, &hidden).map_err(|_| error)?;
         // Some drivers can accept only part of a termios update. Fail closed
         // before displaying the prompt if echo or canonical editing survived.
-        let applied = tcgetattr(&terminal.input).map_err(|_| error)?;
+        let applied = tcgetattr(&terminal.tty).map_err(|_| error)?;
         if applied.local_modes.intersects(
             LocalModes::ECHO | LocalModes::ECHONL | LocalModes::ICANON | LocalModes::ISIG,
         ) || applied.input_modes != hidden.input_modes
@@ -99,8 +93,12 @@ impl Terminal {
         if !self.restored {
             let error = "cannot restore terminal settings";
             let saved = &self.original;
-            tcsetattr(&self.input, OptionalActions::Flush, saved).map_err(|_| error)?;
-            let applied = tcgetattr(&self.input).map_err(|_| error)?;
+            // On Linux TCSAFLUSH flushes the line discipline, but bytes written
+            // to a PTY master may still be queued for delivery to it. TCIFLUSH
+            // discards those bytes while echo is still off.
+            tcflush(&self.tty, QueueSelector::IFlush).map_err(|_| error)?;
+            tcsetattr(&self.tty, OptionalActions::Flush, saved).map_err(|_| error)?;
+            let applied = tcgetattr(&self.tty).map_err(|_| error)?;
             if applied.local_modes != saved.local_modes
                 || applied.input_modes != saved.input_modes
                 || applied.control_modes != saved.control_modes
@@ -112,7 +110,7 @@ impl Terminal {
                 return Err(error);
             }
             self.restored = true;
-            writeln!(self.output).map_err(|_| "cannot finish passphrase prompt")?;
+            writeln!(self.tty).map_err(|_| "cannot finish passphrase prompt")?;
         }
         Ok(())
     }
@@ -124,7 +122,7 @@ impl Terminal {
         loop {
             // Nonblocking terminal reads keep signal cancellation on this task.
             // Poll distinguishes idle input from a hangup returning zero bytes.
-            let mut fds = [PollFd::new(&self.input, PollFlags::IN)];
+            let mut fds = [PollFd::new(&self.tty, PollFlags::IN)];
             let ready =
                 poll(&mut fds, Some(&Timespec::default())).map_err(|_| "terminal poll failed")?;
             if ready == 0 {
@@ -137,8 +135,8 @@ impl Terminal {
             {
                 return Err("terminal input ended");
             }
-            let count = rustix::io::read(&self.input, &mut chunk[..])
-                .map_err(|_| "terminal read failed")?;
+            let count =
+                rustix::io::read(&self.tty, &mut chunk[..]).map_err(|_| "terminal read failed")?;
             if count == 0 {
                 return Err("terminal input ended");
             }
@@ -176,7 +174,7 @@ impl Drop for Terminal {
 pub(super) async fn prompt(server: iroh::EndpointId) -> Result<Passphrase, &'static str> {
     let mut terminal = Terminal::hide()?;
     write!(
-        terminal.output,
+        terminal.tty,
         "Authenticated server {server} is awaiting unlock.\nPassphrase: "
     )
     .map_err(|_| "cannot display passphrase prompt")?;

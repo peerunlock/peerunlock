@@ -24,6 +24,8 @@ in pkgs.testers.runNixOSTest {
     in {
       imports = [ module ];
       testing.initrdBackdoor = false;
+      # The driver reaches stage 2 over the test backdoor, including with both links down.
+      networking.useDHCP = false;
       virtualisation = {
         cores = 2;
         memorySize = 2048;
