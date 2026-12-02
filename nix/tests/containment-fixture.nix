@@ -18,6 +18,8 @@ in {
   boot.initrd.kernelModules = [ "unix_diag" ];
   boot.initrd.systemd = {
     extraBin = {
+      fixture-console-failure = toString (pkgs.writeShellScript "fixture-console-failure"
+        (builtins.readFile ./console-failure.sh));
       fixture-reserve-sample = toString (pkgs.writeShellScript "fixture-reserve-sample"
         (builtins.readFile ./reserve-sample.sh));
       ss = "${pkgs.iproute2}/bin/ss";

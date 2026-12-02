@@ -96,6 +96,7 @@
               fileset = pkgs.lib.fileset.unions [ ./nix/lab/lab.py ./nix/lab/install.py ];
             };
             OBSERVER = ./nix/tests/resource-observer.sh;
+            CONSOLE_FAILURE = ./nix/tests/console-failure.sh;
             PUBLISHER_QUEUE = ./nix/tests/publisher-queue.sh;
             FIXTURE_SS = "${pkgs.iproute2}/bin/ss";
             SUMMARY = ./nix/tests/resource-summary.py;

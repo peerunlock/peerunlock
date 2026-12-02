@@ -6,7 +6,7 @@ let
   source = (import ../source.nix lib).system ([
     ./encrypted-system.nix ./service-stop-evidence.sh ./resource-observer.sh
   ] ++ (if measure then [ ./resource-observer.nix ] else [
-    ./containment-fixture.nix ./publisher-queue.sh ./reserve-sample.sh ./restart-fixture.sh
+    ./containment-fixture.nix ./console-failure.sh ./publisher-queue.sh ./reserve-sample.sh ./restart-fixture.sh
   ]));
   # Warm the installer store with the inputs of the few derivations that
   # change on enrollment. No build closure is installed on the encrypted root.

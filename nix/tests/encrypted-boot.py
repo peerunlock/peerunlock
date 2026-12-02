@@ -108,7 +108,8 @@ marks = {}
 
 
 def wait_events(expected, limit):
-    # L = locked in initrd, C = local console ready, P = publisher stopped, R = request retired,
+    # L = locked, C/A/H = console ready (ordinary/absent identity/invalid history),
+    # P = publisher stopped, R = request retired,
     # U = root attach completed, B = installed stage-2 test service started.
     def matches(last):
         with event_log.open("rb") as stream:
@@ -131,7 +132,7 @@ def wait_status(state, key="client", timeout=short):
     client.wait_until_succeeds(status(key) + " | grep -Ex " + expected, timeout=timeout)
 
 
-def start_locked(scenario):
+def start_locked(scenario, console_events=b"LC"):
     client.succeed("truncate -s 0 /run/test-remote-{entries,prompts}", timeout=short)
     event_log.write_bytes(b"")
     start = time.monotonic()
@@ -148,7 +149,7 @@ def start_locked(scenario):
         print(f"{scenario}: startup to authenticated pending {time.monotonic() - start:.3f}s")
         wait_events(locked, short)
     else:
-        wait_events(b"LC", boot_limit)
+        wait_events(console_events, boot_limit)
 
 
 def job(unit, action, identity="client"):
@@ -308,15 +309,17 @@ console_cases = ("console", "console-repeat", "console-control") if measure else
     "invalid-identity", "absent-identity", "invalid-history", "offline")
 for scenario in (() if reserve else console_cases):
     with subtest(f"Local console recovery: {scenario}"):
+        case_start = time.monotonic()
         next_boot(scenario)
-        start_locked(scenario)
-        if not measure:
+        ready = {"absent-identity": b"LA", "invalid-history": b"LH"}.get(scenario, b"LC")
+        start_locked(scenario, ready)
+        if scenario in ("invalid-identity", "offline"):
             rc, observation = client.execute(status(), timeout=short)
             assert rc == 1 and observation.strip() in {
                 f"installed\t{reason}\t-" for reason in
                 ("unreachable", "connection or request timed out", "authenticated connection failed")
             }, f"unexpected status during {scenario}: {rc} {observation!r}"
-        wait_events(b"LC", short)
+        wait_events(ready, short)
         # Raw serial input is unlogged by the pinned driver. The installed
         # systemd console agent has disabled echo while reading this answer.
         secret = hashlib.sha256(b"peerunlock-vm-only/vault" + sid.encode()).hexdigest()
@@ -324,17 +327,14 @@ for scenario in (() if reserve else console_cases):
         marks["console_entry"] = start
         server.send_console(secret + "\n")
         del secret
-        reached = milestone(b"LCUB")
+        reached = milestone(ready + b"UB")
         delay = verify(0, 0, scenario, scenario=scenario)
         print(f"{scenario}: console entry to observed multi-user.target {reached - start:.3f}s; "
               "remote entries 0, retired requests 0, console entries 1")
-        diagnosis = {"invalid-identity": "invalid identity format",
-                     "absent-identity": "identity at /etc/peerunlock/identity: No such file or directory",
-                     "invalid-history": "cannot lock or validate the per-boot attempt record"}.get(scenario)
-        if diagnosis and diagnosis not in server.get_console_log():
-            server.succeed(f"journalctl -b -u peerunlock.service --grep={shlex.quote(diagnosis)} --quiet",
+        if scenario == "invalid-identity" and "invalid identity format" not in server.get_console_log():
+            server.succeed("journalctl -b -u peerunlock.service --grep='invalid identity format' --quiet",
                            timeout=short)
-        if diagnosis:
+        if scenario in ("invalid-identity", "absent-identity", "invalid-history"):
             server.succeed("python3 /root/qualification.py failed-start", timeout=short)
         if scenario == "offline":
             server.succeed("grep -x 0 /run/fixture-vlan-carrier", timeout=short)
@@ -342,5 +342,6 @@ for scenario in (() if reserve else console_cases):
         # decryption. Compare like-for-like guest milestones on this builder.
         if not measure:
             assert delay < max(baseline) + 10, f"inspect {scenario} post-unlock boot ordering ({delay:.3f}s)"
+            print(f"Installed recovery case {scenario}: {time.monotonic() - case_start:.3f}s")
 if measure:
     next_boot()

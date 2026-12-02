@@ -122,6 +122,15 @@ in import (nixpkgs.outPath + "/nixos") {
             serviceConfig = { Type = "oneshot"; TimeoutStartSec = "90s"; };
             script = ''
               set -eu
+              ready=C
+              case " $(</proc/cmdline) " in
+                *" rd.systemd.wants=fixture-absent-identity.service "*)
+                  ready=A
+                  diagnosis='identity at /etc/peerunlock/identity: No such file or directory' ;;
+                *" rd.systemd.wants=fixture-invalid-history.service "*)
+                  ready=H
+                  diagnosis='cannot lock or validate the per-boot attempt record' ;;
+              esac
               root_pending() {
                 for ask in /run/systemd/ask-password/ask.*; do
                   [[ -f "$ask" ]] || continue
@@ -133,10 +142,11 @@ in import (nixpkgs.outPath + "/nixos") {
               }
               until root_pending && systemctl is-active --quiet systemd-ask-password-console.service &&
                 modes=$(LC_ALL=C stty -F /dev/${serial} -a) &&
-                [[ $modes =~ [[:space:]]-echo([[:space:];]|$) && $modes =~ [[:space:]]-icanon([[:space:];]|$) ]]; do
+                [[ $modes =~ [[:space:]]-echo([[:space:];]|$) && $modes =~ [[:space:]]-icanon([[:space:];]|$) ]] &&
+                { [[ $ready == C ]] || fixture-console-failure "$diagnosis" /dev/mapper; }; do
                 sleep 0.1
               done
-              printf C > ${eventPort}
+              printf '%s' "$ready" > ${eventPort}
             '';
           };
           # Only the link-loss boot requests this unit. Hold the verified

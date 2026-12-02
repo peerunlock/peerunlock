@@ -22,6 +22,51 @@ summarize = reader["summarize"]
 
 
 class EvidenceTest(unittest.TestCase):
+    def test_locked_console_failure(self):
+        probe = os.environ.get("CONSOLE_FAILURE", Path(__file__).with_name("console-failure.sh"))
+        invocation = "a" * 32
+        state = ("ActiveState=failed\nSubState=failed\nResult=exit-code\nExecMainCode=1\n"
+                 f"ExecMainStatus=1\nMainPID=0\nNRestarts=0\nJob=\nInvocationID={invocation}")
+        diagnosis = "cannot lock or validate the per-boot attempt record"
+        # A single synthetic journal entry. An omitted filter would admit a
+        # matching message from the wrong boot, invocation or unit.
+        mocks = '''
+            systemctl() { [[ $1 == show && ${!#} == peerunlock.service ]] && echo "$state"; }
+            journalctl() {
+                local arg
+                for arg in "$@"; do
+                    case $arg in
+                        -b) [[ $boot == current ]] || return 1 ;;
+                        _SYSTEMD_UNIT=*) [[ $arg == "_SYSTEMD_UNIT=$log_unit" ]] || return 1 ;;
+                        _SYSTEMD_INVOCATION_ID=*) [[ $arg == "_SYSTEMD_INVOCATION_ID=$log_id" ]] || return 1 ;;
+                        --grep=*) [[ $message =~ ${arg#--grep=} ]] || return 1 ;;
+                    esac
+                done
+                return 0
+            }
+            ss() { [[ "$*" == "-Huan sport = :4477" ]] && echo "$listeners" && return "$ss_status"; }
+            source "$0"
+        '''
+        good = dict(state=state, boot="current", log_unit="peerunlock.service", log_id=invocation,
+                    message="peerunlockd: " + diagnosis, listeners="", ss_status="0")
+        cases = [
+            {}, dict(boot="previous"), dict(log_id="b" * 32), dict(log_unit="other.service"),
+            dict(message="peerunlockd: invalid identity format"), dict(listeners="0.0.0.0:4477"),
+            dict(ss_status="1"), dict(mapping="cryptroot"), dict(mapping="cryptswap"),
+        ]
+        for old, new in [("ActiveState=failed", "ActiveState=active"), ("MainPID=0", "MainPID=12"),
+                         ("Result=exit-code", "Result=signal"), ("ExecMainStatus=1", "ExecMainStatus=11"),
+                         ("SubState=failed", "SubState=auto-restart"), ("Job=", "Job=27"),
+                         ("NRestarts=0", "NRestarts=1")]:
+            cases.append(dict(state=state.replace(old, new)))
+        for case in cases:
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as mapper:
+                if "mapping" in case:
+                    Path(mapper, case["mapping"]).touch()
+                result = subprocess.run(["bash", "-c", mocks, probe, diagnosis, mapper],
+                                        env={**os.environ, **good, **case}, capture_output=True)
+                self.assertEqual(result.returncode == 0, not case, result.stderr)
+
     def test_publisher_queue_requires_netlink_for_the_stopped_pid(self):
         row = 'u_dgr ESTAB 0 0 /run/systemd/ask-password//sck.abc 2901 * 0 users:(("cryptsetup",pid=42,fd=6))'
         diag = " <-> ino:608 dev:0/22"
