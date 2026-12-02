@@ -1,9 +1,11 @@
-"""Exercise the qualifier against a disposable Git checkout and scripted command replies."""
+"""Exercise qualification orchestration and smoke evidence without running Nix or a VM."""
 
 import hashlib
 import json
 import os
 from pathlib import Path
+import runpy
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -17,6 +19,8 @@ SYSTEM = "x86_64-linux"
 CONFIG = {"system": {"value": SYSTEM}, "system-features": {"value": ["kvm", "nixos-test"]}}
 URL = "https://releases.nixos.org/nixos/26.11/nixos-26.11.123.a2a2a2a/git-revision"
 OVERRIDE = ["--no-write-lock-file", "--override-input", "nixpkgs", f"github:NixOS/nixpkgs/{REV}"]
+LOCKED = ["--no-write-lock-file", "--no-update-lock-file"]
+LOCKED_BUILD = ["nix", "build", *LOCKED, "--builders", "", "--no-link", "-L"]
 BUILD = ["nix", "build", *OVERRIDE, "--builders", "", "--no-link", "-L"]
 SUITE = ["nix", "flake", "check", *OVERRIDE, "--builders", "", "-L", "."]
 METADATA = ["nix", "flake", "metadata", "--no-write-lock-file", "--refresh", "--json",
@@ -29,11 +33,10 @@ KVM = ["stat", "-Lc", "%F", "/dev/kvm"]
 
 # Unexpected calls fail, including any extra baseline lookup, build or log request.
 MOCK = """
-import json, os, sys
+import json, os, signal, sys
 from pathlib import Path
 args = [Path(sys.argv[0]).name, *sys.argv[1:]]
-if args != ["uname", "-m"]:  # The native check list also works outside a checkout.
-    assert Path.cwd() == Path(os.environ["CHECKOUT"]), Path.cwd()
+assert Path.cwd() == Path(os.environ["CHECKOUT"]), Path.cwd()
 queue = Path(os.environ["REPLIES"])
 replies = json.loads(queue.read_text())
 expected, stdout, status = replies.pop(0)
@@ -48,6 +51,8 @@ if expected[-1:] == ["MEASUREMENT_OUTPUT"]:
 assert args == expected, (args, expected)
 queue.write_text(json.dumps(replies))
 print(stdout, end="")
+if status == "interrupt":
+    os.killpg(os.getpgrp(), signal.SIGINT)
 if status:
     print("mock command diagnostic", file=sys.stderr)
 sys.exit(status)
@@ -89,13 +94,20 @@ class QualifyTest(unittest.TestCase):
         self.env.update(PATH=f"{mock_bin}:{os.environ['PATH']}",
                         CHECKOUT=str(self.root), REPLIES=str(self.queue))
 
-    def invoke(self, args, replies=(), status=0, host=True, arch="x86_64"):
-        calls = [(["uname", "-m"], arch, 0)]
-        if host:
-            calls.append((["uname", "-s"], "Linux", 0))
+    def invoke(self, args, replies=(), status=0, host=True, arch="x86_64", kernel="Linux"):
+        calls = [(["uname", "-m"], arch, 0), (["uname", "-s"], kernel, 0)] if host else []
         self.queue.write_text(json.dumps([*calls, *replies]))
+        # Stand in for the packaged list of attrNames. The flake separately
+        # compares the actual native package output against the exported set.
+        inventory = ["peerunlock", "clippy", "formatting", "workspace-tests"]
+        if kernel == "Linux":
+            inventory.extend(["encrypted-boot", "initrd-recovery-reserve", "unlock", "smoke",
+                              "peerunlockd", "qualify", "future-check"])
+            if arch == "x86_64":
+                inventory.append("lab-installer")
         result = subprocess.run(["bash", str(SCRIPT), *args], cwd=self.root / "crates",
-                                env=self.env, capture_output=True, text=True)
+                                env={**self.env, "QUALIFY_CHECKS": " ".join(inventory)},
+                                capture_output=True, text=True, start_new_session=True)
         output = result.stdout + result.stderr
         self.assertEqual(result.returncode, status, output)
         self.assertEqual(json.loads(self.queue.read_text()), [], output)
@@ -105,6 +117,7 @@ class QualifyTest(unittest.TestCase):
         self.assertIn("Usage", self.invoke(["--help"], host=False))
         for args in ([], ["bogus"], ["list", "locked-unstable"], ["run"], ["run", "stable"],
                      ["run", REV[:39]], ["run", REV + "0"],
+                     ["quick", "--log-format", "bad"], ["quick", "stable-26.11"],
                      ["run", REV.upper()], ["check", "unknown", REV], ["check", "unlock"],
                      ["log", "unlock", "locked-unstable"], ["log", "unlock", REV, "extra"],
                      ["run", "stable-26.11"], ["run", "release-26.11", "--confirm-release"]):
@@ -131,13 +144,13 @@ class QualifyTest(unittest.TestCase):
         (self.root / "flake.nix").write_text("# local edit\n")
         output = self.invoke(["run", "locked-unstable"], [
             (NIX_CONFIG, json.dumps(CONFIG), 0), (KVM, "character special file", 0),
-            (SUITE, "suite diagnostic\n", 0),
+            (["nix", "flake", "check", *LOCKED, "--builders", "", "-L", "."], "suite diagnostic\n", 0),
         ])
         patch = subprocess.check_output(["git", "diff", "--no-ext-diff", "--no-textconv", "--binary", "HEAD", "--"],
                                         cwd=self.root, env=self.env)
         self.assertIn(f"Tracked patch SHA-256: {hashlib.sha256(patch).hexdigest()}", output)
         for expected in (str(self.root), self.head, "dirty", " M flake.nix", SYSTEM, REV,
-                         "Baseline: locked-unstable", "suite diagnostic", "Passed: flake check"):
+                         "Baseline: locked-unstable", "Comprehensive qualification", "suite diagnostic", "Passed: flake check"):
             self.assertIn(expected, output)
 
     def test_reject_unrelated_checkout(self):
@@ -187,7 +200,7 @@ class QualifyTest(unittest.TestCase):
                 target = f".#checks.{system}.{check}"
                 output = self.invoke(["check", check, *baseline], [
                     *resolution, (NIX_CONFIG, json.dumps(config), 0), (KVM, "character special file", 0),
-                    ([*BUILD, target], "", 0),
+                    ([*(LOCKED_BUILD if baseline == ["locked-unstable"] else BUILD), target], "", 0),
                 ], arch=arch)
                 self.assertIn(f"Passed: check {check}", output)
                 output = self.invoke(["log", check, REV], [
@@ -203,7 +216,7 @@ class QualifyTest(unittest.TestCase):
                 (self.root / "flake.nix").write_text("# measurement edit\n")
             output = self.invoke(["measure", "locked-unstable"], [
                 (NIX_CONFIG, json.dumps(CONFIG), 0), (KVM, "character special file", 0),
-                (["nix", "run", *OVERRIDE, "--builders", "", "-L", ".#initrd-measurements", "--",
+                (["nix", "run", *LOCKED, "--builders", "", "-L", ".#initrd-measurements", "--",
                   "-o", "MEASUREMENT_OUTPUT"], "", status),
             ], status=status)
             folder = Path(next(s.split(": ", 1)[1] for s in output.splitlines()
@@ -218,6 +231,47 @@ class QualifyTest(unittest.TestCase):
             self.assertFalse(Path((folder / "mock-scratch").read_text()).exists())
             results.append(folder)
         self.assertNotEqual(*results)
+
+    def test_quick_builds_native_check_outputs_together(self):
+        for kernel, arch, system in [("Linux", "x86_64", SYSTEM), ("Linux", "aarch64", "aarch64-linux"),
+                                     ("Darwin", "arm64", "aarch64-darwin"), ("Darwin", "x86_64", "x86_64-darwin")]:
+            with self.subTest(system=system):
+                names = ["peerunlock", "formatting", "clippy", "workspace-tests"]
+                replies = [(NIX_CONFIG, json.dumps(dict(CONFIG, system={"value": system})), 0)]
+                if kernel == "Linux":
+                    names += ["peerunlockd", "qualify", "smoke"]
+                    replies.append((KVM, "character special file", 0))
+                targets = [f".#checks.{system}.{name}" for name in names]
+                output = self.invoke(["quick"], [*replies, ([*LOCKED_BUILD, *targets], "built", 0)],
+                                     kernel=kernel, arch=arch)
+                for receipt in [self.head, REV, "Baseline: locked-unstable", "Quick qualification elapsed:",
+                                "Quick qualification checks: " + " ".join(names), "Passed: quick qualification"]:
+                    self.assertIn(receipt, output)
+                if kernel == "Darwin":
+                    self.assertEqual(set(names), set(self.invoke(["list"], host=False, kernel=kernel).splitlines()))
+                    self.invoke(["run", REV], [replies[0], (SUITE, "complete", 0)], kernel=kernel, arch=arch)
+                    self.invoke(["measure", REV], status=1, kernel=kernel, arch=arch)
+
+    def test_quick_failure_and_interrupt(self):
+        targets = [f".#checks.{SYSTEM}.{name}" for name in
+                   ("peerunlock", "formatting", "clippy", "workspace-tests", "peerunlockd", "qualify", "smoke")]
+        for result, expected in [(23, 23), ("interrupt", 130)]:
+            output = self.invoke(["quick", "--log-format", "internal-json", REV], [
+                (NIX_CONFIG, json.dumps(CONFIG), 0), (KVM, "character special file", 0),
+                ([*BUILD, "--log-format", "internal-json", *targets], "", result),
+            ], status=expected)
+            self.assertNotIn("Passed:", output)
+            self.assertIn("Quick qualification elapsed:", output)
+        output = self.invoke(["quick"], [(NIX_CONFIG, json.dumps(CONFIG), 0), (KVM, "", 1)], status=1)
+        self.assertIn("/dev/kvm", output)
+        self.assertNotIn("Passed:", output)
+
+    def test_smoke_check_and_log(self):
+        target = f".#checks.{SYSTEM}.smoke"
+        self.invoke(["check", "smoke", "locked-unstable"], [
+            (NIX_CONFIG, json.dumps(CONFIG), 0), (KVM, "character special file", 0), ([*LOCKED_BUILD, target], "", 0),
+        ])
+        self.invoke(["log", "smoke", REV], [(["nix", "log", *OVERRIDE, target], "", 0)])
 
     def test_bad_resolutions(self):
         for url in (URL.replace("26.11.123", "26.11beta123"), URL.replace("releases.", "channels."),
@@ -235,8 +289,8 @@ class QualifyTest(unittest.TestCase):
         self.invoke(["run", "locked-unstable"], status=1)
 
     def test_builder_requirements(self):
-        for kernel, arch in (("Darwin", "aarch64"), ("Linux", "i686")):
-            self.invoke(["run", REV], [(["uname", "-s"], kernel, 0)], status=1, host=False, arch=arch)
+        for kernel, arch in (("FreeBSD", "x86_64"), ("Linux", "i686")):
+            self.invoke(["run", REV], status=1, kernel=kernel, arch=arch)
         other = dict(CONFIG, system={"value": "aarch64-linux"})
         self.invoke(["run", REV], [(NIX_CONFIG, json.dumps(other), 0)], status=1)
         self.invoke(["check", "peerunlock", REV], [
@@ -247,7 +301,7 @@ class QualifyTest(unittest.TestCase):
         self.invoke(["run", REV], [(NIX_CONFIG, json.dumps(CONFIG), 0), (KVM, "", 1)], status=1)
         for features in (["kvm"], ["nixos-test"]):
             config = dict(CONFIG, **{"system-features": {"value": features}})
-            for check in ("encrypted-boot", "initrd-recovery-reserve"):
+            for check in ("smoke", "encrypted-boot", "initrd-recovery-reserve"):
                 with self.subTest(check=check, features=features):
                     self.invoke(["check", check, REV], [
                         (NIX_CONFIG, json.dumps(config), 0), (KVM, "character special file", 0),
@@ -260,6 +314,56 @@ class QualifyTest(unittest.TestCase):
         self.assertIn("Failed: flake check (exit 23)", output)
         self.assertIn("mock command diagnostic", output)
         self.assertNotIn("Passed:", output)
+
+
+class SmokeEvidenceTest(unittest.TestCase):
+    fixture = runpy.run_path(os.environ.get("SMOKE_GUEST", Path(__file__).with_name("smoke-guest.py")))
+
+    def test_smoke_retirement_evidence(self):
+        extent = self.fixture["retirement_extent"]
+        with tempfile.TemporaryDirectory() as tmp:
+            history = Path(tmp, "record")
+            self.assertEqual(extent(history, remote=False, started=False), "absent")
+            for remote in (False, True):
+                with self.assertRaises(FileNotFoundError):
+                    extent(history, remote=remote, started=True)
+            for remote, size in [(True, 64), (False, 8)]:
+                valid = b"PUHIST1\n" + bytes(size - 8)
+                history.write_bytes(valid)
+                self.assertEqual(extent(history, remote, True), str(size))
+                for invalid in (b"", valid[1:], valid + bytes(56), b"X" + valid[1:]):
+                    history.write_bytes(invalid)
+                    with self.assertRaises(AssertionError):
+                        extent(history, remote, True)
+
+    @unittest.skipUnless(shutil.which("cpio"), "requires GNU cpio (supplied by the Linux check)")
+    def test_enrollment_preserves_image_and_unit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            stage = work / "stage"
+            (stage / "smoke").mkdir(parents=True)
+            (stage / "smoke/identity").write_bytes(bytes(32))
+            (stage / "smoke/identity").chmod(0o600)
+            base = work / "base"
+            base.write_bytes(b"pristine!")
+            unit = work / "unit"
+            placeholder, cid = "0" * 64, "a" * 64
+            unit.write_text(f"[Service]\nExecStart=/daemon --authorized-peer {placeholder}\nMemoryMax=64M\n")
+            image = work / "private"
+            self.fixture["enroll"](stage, image, base, unit, placeholder, cid, "cpio")
+            data = image.read_bytes()
+            self.assertEqual(image.stat().st_mode & 0o777, 0o600)
+            self.assertTrue(data.startswith(base.read_bytes() + bytes(3)))
+            payload = data[(base.stat().st_size + 3) & ~3:]
+            reader = runpy.run_path(os.environ.get("ARCHIVE_READER", SCRIPT.parents[1] / "modules/check-initrd-contents.py"))
+            entries = {name.decode(): (fields, offset) for name, fields, offset in reader["members"](payload)}
+            path = "etc/systemd/system.control/peerunlock.service"
+            self.assertEqual(set(entries), {"smoke", "smoke/identity", str(Path(path).parent), path})
+            fields, pos = entries["smoke/identity"]
+            self.assertEqual(fields[1:4], (0o100600, 0, 0))
+            self.assertEqual(payload[pos:pos + fields[6]], bytes(32))
+            fields, pos = entries[path]
+            self.assertEqual(payload[pos:pos + fields[6]].decode(), unit.read_text().replace(placeholder, cid))
 
 
 if __name__ == "__main__":

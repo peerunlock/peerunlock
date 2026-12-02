@@ -24,6 +24,12 @@
           mkPackage = name: pkgs.callPackage ./nix/package.nix { inherit name craneSrc; };
         in
         {
+          qualify = pkgs.writeShellApplication {
+            name = "qualify";
+            runtimeInputs = with pkgs; [ coreutils curl gitMinimal jq nix ];
+            runtimeEnv.QUALIFY_CHECKS = pkgs.lib.concatStringsSep " " (builtins.attrNames self.checks.${system});
+            text = builtins.readFile ./nix/tools/qualify.sh;
+          };
           default = self.packages.${system}.peerunlock;
           peerunlock = mkPackage "peerunlock";
         } // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
@@ -36,18 +42,13 @@
               source = self.outPath;
             };
           }).driver;
-          qualify = pkgs.writeShellApplication {
-            name = "qualify";
-            runtimeInputs = with pkgs; [ coreutils curl gitMinimal jq nix ];
-            text = builtins.readFile ./nix/tools/qualify.sh;
-          };
         } // pkgs.lib.optionalAttrs (system == "x86_64-linux") {
           lab = import ./nix/lab/package.nix {
             inherit pkgs nixpkgs craneSrc;
             peerunlockRevision = self.rev or (self.dirtyRev or null);
           };
         });
-      apps = nixpkgs.lib.genAttrs linuxSystems (system: {
+      apps = forAll (system: {
         qualify = {
           type = "app";
           program = "${self.packages.${system}.qualify}/bin/qualify";
@@ -87,7 +88,7 @@
             assert packages.peerunlock.outPath != packages.peerunlockd.outPath;
             packages.peerunlockd;
           qualify = pkgs.runCommand "peerunlock-qualification-tests" {
-            nativeBuildInputs = with pkgs; [ bash coreutils gitMinimal jq python3 ];
+            nativeBuildInputs = with pkgs; [ bash coreutils cpio gitMinimal jq python3 ];
             QUALIFY_SCRIPT = ./nix/tools/qualify.sh;
             EXPORTED_CHECKS = pkgs.lib.concatStringsSep "\n" (builtins.attrNames self.checks.${system});
             LAB_SOURCE = pkgs.lib.fileset.toSource {
@@ -98,6 +99,8 @@
             PUBLISHER_QUEUE = ./nix/tests/publisher-queue.sh;
             FIXTURE_SS = "${pkgs.iproute2}/bin/ss";
             SUMMARY = ./nix/tests/resource-summary.py;
+            ARCHIVE_READER = ./nix/modules/check-initrd-contents.py;
+            SMOKE_GUEST = ./nix/tests/smoke-guest.py;
             ENCRYPTED_GUEST = ./nix/tests/encrypted-guest.py;
           } ''
             ${packages.qualify}/bin/qualify --help
@@ -111,6 +114,10 @@
           initrd-module = import ./nix/tests/initrd-module.nix {
             inherit pkgs nixpkgs;
             inherit (packages) peerunlockd;
+            module = self.nixosModules.default;
+          };
+          smoke = import ./nix/tests/smoke.nix {
+            inherit pkgs packages;
             module = self.nixosModules.default;
           };
           connectivity = import ./nix/tests/connectivity.nix { inherit pkgs packages; };

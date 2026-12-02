@@ -2,15 +2,15 @@
 set -euo pipefail
 export LC_ALL=C
 
-vm_checks=(connectivity unlock unlock-cache encrypted-boot initrd-recovery-reserve)
-checks=(peerunlock peerunlockd qualify formatting clippy workspace-tests initrd-module "${vm_checks[@]}")
-arch=$(uname -m)
-if [[ $arch == x86_64 ]]; then checks+=(lab-installer); fi
+# The packaged app receives the names of the native flake check attributes.
+read -r -a checks <<< "${QUALIFY_CHECKS:?missing packaged check inventory}"
+vm_checks=(smoke connectivity unlock unlock-cache encrypted-boot initrd-recovery-reserve)
 
 usage() {
   cat <<'HELP'
 Usage (from the PeerUnlock checkout):
   qualify list
+  qualify quick [--log-format internal-json] [BASELINE|REV [--confirm-release]]
   qualify run BASELINE|REV [--confirm-release]
   qualify check NAME BASELINE|REV [--confirm-release]
   qualify log NAME REV
@@ -21,12 +21,13 @@ Baselines: locked-unstable, release-26.11, stable-26.11, current-unstable.
 REV is a full 40-character lowercase hexadecimal Nixpkgs commit.
 For stable-26.11, verify the official NixOS release announcement first,
 then pass --confirm-release. The numbered channel can carry beta artifacts.
-run executes the complete native Linux flake check, including both packages.
+quick builds the everyday native subset (default: locked-unstable).
+run executes comprehensive qualification through the complete native flake check.
 log prints an existing build log for the selected check and exact revision.
 measure runs fresh installed boots and prints a private evidence directory.
 Use a disk-backed TMPDIR with space for the disposable VM disks.
 HELP
-  printf '\nAvailable Linux checks\n'
+  printf '\nAvailable native checks\n'
   printf '  %s\n' "${checks[@]}"
 }
 
@@ -62,13 +63,26 @@ case "$mode" in
     [[ $# == 1 ]] || bad_args "unexpected arguments after $mode"
     printf '%s\n' "${checks[@]}"
     exit 0 ;;
+  quick)
+    shift
+    build_log=()
+    if [[ ${1:-} == --log-format ]]; then
+      [[ ${2:-} == internal-json ]] || bad_args "expected --log-format internal-json"
+      build_log=(--log-format internal-json)
+      shift 2
+    fi
+    if [[ $# == 0 ]]; then set -- locked-unstable; fi
+    SECONDS=0
+    trap 'printf "Quick qualification elapsed: %ds\n" "$SECONDS" >&2' EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM ;;
   run|measure) shift ;;
   check|log)
     shift
     check=${1:-}
     contains_check "$check" "${checks[@]}" || bad_args "expected a named check, got '$check'"
     shift ;;
-  *) bad_args "expected list, run, check, log or measure, got '$mode'" ;;
+  *) bad_args "expected list, quick, run, check, log or measure, got '$mode'" ;;
 esac
 
 selection=${1:-}
@@ -97,11 +111,15 @@ cd -- "$root"
   fail "expected the PeerUnlock root flake in $root"
 head=$(git rev-parse --verify HEAD)
 state=$(git status --porcelain=v1 --untracked-files=normal)
+arch=$(uname -m)
 kernel=$(uname -s)
 case "$kernel/$arch" in
   Linux/x86_64|Linux/aarch64) system="$arch-linux" ;;
-  *) fail "use a native x86_64-linux or aarch64-linux builder (found $kernel/$arch)" ;;
+  Darwin/arm64|Darwin/aarch64) system=aarch64-darwin ;;
+  Darwin/x86_64) system=x86_64-darwin ;;
+  *) fail "unsupported native builder $kernel/$arch" ;;
 esac
+if [[ $mode == measure && $kernel != Linux ]]; then fail "measure requires native Linux with KVM"; fi
 printf 'Checkout: %s\nPeerUnlock revision: %s\n' "$root" "$head" >&2
 if [[ -n $state ]]; then
   printf 'Working tree: dirty\n%s\n' "$state" >&2
@@ -134,7 +152,12 @@ case "$baseline" in
 esac
 is_revision "$rev" || fail "$baseline did not resolve to a full lowercase Nixpkgs commit"
 printf 'Nixpkgs revision: %s\n' "$rev" >&2
-input=(--no-write-lock-file --override-input nixpkgs "github:NixOS/nixpkgs/$rev")
+input=(--no-write-lock-file)
+if [[ $baseline == locked-unstable ]]; then
+  input+=(--no-update-lock-file)
+else
+  input+=(--override-input nixpkgs "github:NixOS/nixpkgs/$rev")
+fi
 
 step() {
   local label=$1 status
@@ -153,13 +176,22 @@ if [[ $mode == log ]]; then
   exec nix log "${input[@]}" ".#checks.$system.$check"
 fi
 
+if [[ $mode == quick ]]; then
+  quick=(peerunlock formatting clippy workspace-tests)
+  if [[ $kernel == Linux ]]; then quick+=(peerunlockd qualify smoke); fi
+  printf 'Quick qualification checks: %s\n' "${quick[*]}"
+  targets=()
+  for name in "${quick[@]}"; do targets+=(".#checks.$system.$name"); done
+fi
+
 # Keep the reported builder local, and ensure flake check selects our native system.
 config=$(nix config show --json)
 configured_system=$(jq -er '.system.value' <<< "$config")
 [[ $configured_system == "$system" ]] || fail "Nix system $configured_system must match native $system"
 eval_system=$(jq -r '."eval-system".value // ""' <<< "$config")
 [[ -z $eval_system || $eval_system == "$system" ]] || fail "Nix eval-system $eval_system must match native $system"
-if [[ $mode == run || $mode == measure ]] || contains_check "$check" "${vm_checks[@]}"; then
+if [[ $kernel == Linux ]] && { [[ $mode == run || $mode == quick || $mode == measure ]] ||
+    contains_check "$check" "${vm_checks[@]}"; }; then
   [[ $(stat -Lc %F /dev/kvm) == 'character special file' ]] ||
     fail "provide /dev/kvm and grant the Nix build user access"
   jq -e '."system-features".value | (index("kvm") != null and index("nixos-test") != null)' \
@@ -180,8 +212,11 @@ if [[ $mode == measure ]]; then
   fi >> "$evidence/checkout"
   XDG_RUNTIME_DIR="$scratch" TMPDIR="$scratch" step 'fresh initrd measurements' \
     nix run "${input[@]}" --builders '' -L .#initrd-measurements -- -o "$evidence"
+elif [[ $mode == quick ]]; then
+  step 'quick qualification' nix build "${input[@]}" --builders '' --no-link -L "${build_log[@]}" "${targets[@]}"
 elif [[ $mode == check ]]; then
   step "check $check" nix build "${input[@]}" --builders '' --no-link -L ".#checks.$system.$check"
 else
+  printf 'Comprehensive qualification: all native flake checks\n'
   step 'flake check' nix flake check "${input[@]}" --builders '' -L .
 fi

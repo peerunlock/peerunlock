@@ -119,6 +119,10 @@ be needed. No stored disk-unlocking credentials are required.
       `a8782f5802d4560fbac4c8065b7b8849fa6a76bf`. The previously reported
       root `nix flake check` passed and satisfies locked-baseline qualification
       for this remediation. Native macOS remains unqualified. [Remediation and qualification](review/11-sec-004-005-remediation.md)
+- [x] Qualified the A4.2 direct-boot smoke and quick workflow on x86_64-linux.
+      Quick passed both smoke boots in an overall 86.28 s wall time.
+      The subsequent comprehensive `nix flake check -L` passed in 43.68 s.
+      [A4.2 qualification](review/16-quick-qualification.md)
 - [ ] Qualify the published NixOS 26.11 release and requalify the locked
       development baseline at release time. [Baseline procedure](CONTRIBUTING.md#qualify-a-nixpkgs-baseline)
 - [ ] Document setup, pairing, key rotation, revocation, failure modes and

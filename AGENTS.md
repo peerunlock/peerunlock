@@ -78,13 +78,24 @@ cleverness or premature optimization.
 
 ## Validation
 
-Root `nix flake check` is the single authoritative automated qualification
-gate. Include all mandatory deterministic functional, integration and security
-regressions in that gate on their applicable platforms. Keep each check
-independently executable for development and failure diagnosis. Integrate new
-mandatory checks into the existing `qualify` app for each applicable NixOS
-baseline. An additional mandatory qualification command outside the root gate
-requires explicit maintainer approval.
+Run `nix run .#qualify -- quick` for ordinary implementation changes and routine
+acceptance. On Linux this builds both production packages, deterministic workspace
+and host checks, and a two-boot encrypted-root smoke check. Native Darwin runs
+the client, workspace tests, formatting and Clippy.
+
+Run the comprehensive root gate, `nix flake check -L`, at milestone completion,
+before release, and after material changes to protocol, authentication, daemon
+admission or transactions, retirement or duplicate delivery, systemd request
+recognition or local delivery, identity provisioning, initrd or boot integration,
+resource containment or restart policy. Kernel, systemd, Nixpkgs or transport
+dependency changes, significant packaging or toolchain changes, and changes to
+comprehensive qualification fixtures also require this gate.
+
+Include every mandatory deterministic regression in the applicable root checks.
+Keep each check independently executable and select the quick subset deliberately
+from those same outputs. An additional mandatory command outside the two levels
+requires maintainer approval. Report which level ran. Targeted checks supplement diagnosis. Release uses comprehensive
+qualification on the required baselines and applicable native platforms.
 
 Prefer extending the existing qualification infrastructure. Reuse derivations,
 compiled artifacts, VM installations and test fixtures wherever security isolation
@@ -98,14 +109,14 @@ automation is impractical. Keep optional benchmarks, resource characterization
 and exploratory measurements separately invokable.
 
 The human maintainer executes authoritative Nix builds and privileged VM
-qualification outside the agent jail, running the root gate with the Nixpkgs
-revision in `flake.lock`. Agents run relevant Cargo checks and `git diff --check`
+qualification outside the agent jail. Both levels default to the revision
+in `flake.lock`. Agents run relevant Cargo checks and `git diff --check`
 in their available environment. Report a check as passing only after it has run
 successfully. For Nix changes, report the root command and relevant package
 build commands for diagnosis. Follow the [contributor workflow](CONTRIBUTING.md)
 for development checks and reporting.
 
-The optional `qualify` app supplements the locked gate for alternative
+The `qualify` app also supports alternative
 baselines, exact-revision runs, individual checks and log retrieval. Keep its
 deterministic behavioral tests in the Linux flake checks. Mock Nix commands
 and channel requests so those tests run offline and never launch a nested build.

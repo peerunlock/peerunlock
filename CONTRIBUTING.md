@@ -20,12 +20,13 @@ cargo test --locked --workspace
 git diff --check
 ```
 
-On macOS, add `--exclude peerunlockd` after `--workspace` for build, Clippy and tests. This qualifies the CLI, core and protocol crates. Run the same workspace-wide formatting check on both platforms.
+On macOS, add `--exclude peerunlockd` after `--workspace` for build, Clippy and tests. These development commands exercise the CLI, core and protocol crates. Run the same workspace-wide formatting check on both platforms.
 
 For qualification script changes, run `bash -n nix/tools/qualify.sh`,
 `shellcheck -s bash nix/tools/qualify.sh` (when available), and
 `python3 nix/tests/qualify.py`. The Python tests mock Nix, channel responses
-and host capability probes in a disposable Git checkout.
+and host capability probes in a disposable Git checkout. GNU cpio enables the
+smoke enrollment archive test and is supplied by the Linux flake check.
 
 For lab changes, run `python3 -B nix/tests/lab.py`. These offline tests exercise
 the lifecycle with temporary files, mocked builds and a local QMP stand-in.
@@ -54,13 +55,37 @@ database fetch or missing scanner leaves the audit pending.
 
 ## Maintainer qualification
 
-The human maintainer runs the single authoritative automated qualification gate
-from the repository root, outside the agent jail. It uses the Nixpkgs revision
-in the project's `flake.lock`.
+Use **quick qualification** for ordinary implementation changes and routine
+acceptance. Run it from the checkout on the native builder.
+
+```sh
+nix run .#qualify -- quick
+```
+
+On Linux this selects `peerunlock`, `peerunlockd`, `formatting`, `clippy`,
+`workspace-tests`, `qualify` and `smoke` in one build. The smoke boots a real
+encrypted root and separate swap twice, first from the packaged interactive CLI
+and then from the stock offline console. Linux quick requires KVM. Native
+Darwin selects the client package, workspace tests, formatting and Clippy.
+
+Use **comprehensive qualification** at milestone completion, before release and
+after changes material to security or integration. Triggers include protocol and
+authentication, daemon admission and transactions, retirement and duplicate
+delivery, systemd request recognition and local delivery, identity provisioning,
+initrd and boot integration, containment and restart policy, kernel, systemd,
+Nixpkgs or transport dependencies, significant packaging or toolchain changes,
+and changes to comprehensive fixtures. Run the authoritative locked gate once
+for acceptance of the quick workflow itself.
 
 ```sh
 nix flake check -L
 ```
+
+Both levels use the exported native checks and default to the project lock. An
+unchanged successful smoke can be reused by the comprehensive gate. Record the
+level that passed. Targeted checks are for diagnosis. Release uses the
+comprehensive level on each required baseline and applicable native platform.
+[Inventories, evidence and timing procedure](review/16-quick-qualification.md)
 
 For full Linux qualification, use a native x86_64-linux or aarch64-linux builder
 with KVM accessible to the Nix build user, the `kvm` and `nixos-test` system
@@ -90,9 +115,9 @@ maintainer approval. [Build and qualification policy](AGENTS.md#validation)
 
 ### Qualify a Nixpkgs baseline
 
-The optional `qualify` app supplements the ordinary gate when selecting another
+The `qualify` app also supports selecting another
 baseline, reproducing an exact revision, isolating a check or retrieving its log.
-Run it from the checkout under test on the same native Linux builder. These
+Run it from the checkout under test on the native builder. These
 commands work in Fish and Bash.
 
 ```sh
@@ -100,9 +125,10 @@ nix build --no-write-lock-file --no-link -L .#qualify
 nix run .#qualify -- --help
 nix run .#qualify -- list
 nix run .#qualify -- run release-26.11
+nix run .#qualify -- run stable-26.11 --confirm-release
 ```
 
-`qualify run` invokes the full local `nix flake check -L`, including the client and daemon
+`qualify run` invokes the full local `nix flake check -L`, including the applicable production
 package checks, with one resolved Nixpkgs SHA and `--no-write-lock-file`. Both
 installed checks run through that gate for `locked-unstable` and for a verified
 published release selected with `stable-26.11 --confirm-release`.

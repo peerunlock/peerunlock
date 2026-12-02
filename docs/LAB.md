@@ -23,10 +23,10 @@ Defaults are two vCPUs, 4096 MiB RAM and one sparse 24 GiB qcow2 disk. Allow add
 
    For an existing disposable key use `pu id`. Compare the printed **public** ID over a trusted channel with the value used on the host. Keep the private file on its originating laptop. Re-establish the variable and function when opening another Fish session.
 
-2. On the **KVM host**, from the Git flake checkout, build the lab and both production packages. The primary locked development gate is still `nix flake check`.
+2. On the **KVM host**, from the Git flake checkout, build the lab and both production packages. Use comprehensive qualification for this boot and production-network work.
 
    ```fish
-   nix flake check
+   nix flake check -L
    nix build --no-link -L .#lab .#peerunlockd .#peerunlock
    nix run .#lab -- --help
    nix run .#lab -- create --authorized-peer VERIFIED_CLIENT_HEX

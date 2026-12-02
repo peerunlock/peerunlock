@@ -168,10 +168,12 @@ git diff --check
 
 On macOS, add `--exclude peerunlockd` after `--workspace` in the build, test and Clippy commands. Formatting covers the whole workspace on both platforms.
 
-The human maintainer runs `nix flake check -L` from the repository root for
-authoritative automated qualification of the packages, workspace tests,
-formatting and Clippy. Linux also checks the initrd module and image,
-connectivity, secondary-device unlocking and systemd cache reuse. Two installed
+Run `nix run .#qualify -- quick` for routine acceptance. Linux uses KVM to
+boot an encrypted root and swap through remote unlock and independent offline
+console recovery. Native macOS runs the client package, workspace tests,
+formatting and Clippy. Run the comprehensive `nix flake check -L` at milestones,
+before release and after material security or integration changes. Linux also checks
+the initrd module and image, connectivity, secondary-device unlocking and systemd cache reuse. Two installed
 EFI checks exercise encrypted boot and containment on a 2 GiB guest and focused
 recovery under pressure on a 4 GiB guest with 1 GiB Argon2id keyslots. The
 committed `flake.lock` pins the Nix tools and dependencies.
