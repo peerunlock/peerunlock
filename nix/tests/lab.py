@@ -201,6 +201,19 @@ class LabTests(unittest.TestCase):
         self.assertIn(info["uuid"], boot)
         self.assertEqual(self.calls, ["nix", "qemu-img", "qemu-system-x86_64"])
 
+    def test_disconnected_boot(self):
+        self.invoke(*self.create_args, "--measure-resources")
+        # Inspect the installed boot command at the process boundary.
+        with patch.object(lab.subprocess, "Popen", side_effect=OSError("mock launch")) as launch:
+            with self.assertRaisesRegex(OSError, "mock launch"):
+                self.invoke("start", "--offline")
+            command = launch.call_args.args[0]
+            self.assertEqual(command[command.index("-nic") + 1], "none")
+            self.assertNotIn("-netdev", command)
+            with self.assertRaisesRegex(OSError, "mock launch"):
+                self.invoke("start")
+            self.assertIn("user,id=labnet", launch.call_args.args[0])
+
     def test_install_failure_and_incomplete(self):
         self.build_error = True
         with self.assertRaises(subprocess.CalledProcessError) as failure:

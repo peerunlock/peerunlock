@@ -184,9 +184,16 @@ with the daemon packaged only on Linux. Windows CI is disabled because identity
 permissions, safe file opening and daemon signal handling use Unix APIs.
 
 `nix build .#peerunlock` selects the CLI, also the default package.
-On Linux, one release build compiles both executables and installs them into
-separate outputs. `nix build .#peerunlockd` selects just the daemon output.
-Darwin builds only the CLI. The root gate runs Cargo tests in its dedicated
+On x86_64-linux and aarch64-linux, one musl release build produces two
+self-contained static executables. `nix build .#peerunlockd` selects the daemon
+output. The CLI can be copied to a matching Linux system without its Nix store.
+The maintainer used the x86_64 CLI on Linux Mint 22.3 for interactive remote
+unlocking. Server deployment still requires a compatible systemd initrd,
+cryptsetup and identity provisioning. The project integrates with NixOS.
+Darwin builds only the native CLI. Native aarch64 and macOS qualification remain
+outstanding. [Static packaging decision and evidence](review/20-static-linux-linking.md)
+
+The root gate runs Cargo tests in its dedicated
 `workspace-tests` check.
 The [qualification instructions](CONTRIBUTING.md#maintainer-qualification) cover the individual VM checks and KVM requirements. The [milestone review](review/01-authenticated-connectivity.md) records observed paths and outstanding tests.
 

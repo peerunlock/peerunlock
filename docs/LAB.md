@@ -23,6 +23,8 @@ Defaults are two vCPUs, 4096 MiB RAM and one sparse 24 GiB qcow2 disk. Allow add
 
    For an existing disposable key use `pu id`. Compare the printed **public** ID over a trusted channel with the value used on the host. Keep the private file on its originating laptop. Re-establish the variable and function when opening another Fish session.
 
+   On a Linux laptop without Nix, copy `bin/peerunlock` from the builder's CLI output for the laptop's architecture. Compare its SHA-256 with the builder's digest before pairing. Use the copy's absolute path in the `pu` function and run the interactive commands in a foreground terminal.
+
 2. On the **KVM host**, from the Git flake checkout, build the lab and both production packages. Use comprehensive qualification for this boot and production-network work.
 
    ```fish
@@ -42,7 +44,7 @@ Defaults are two vCPUs, 4096 MiB RAM and one sparse 24 GiB qcow2 disk. Allow add
 
 3. Keep the creation session attached while the ISO builds and boots. Wait for the **PeerUnlock lab installer** banner and the **New disposable LUKS passphrase** prompt before typing. The installer discards queued input before each prompt. Enter 1–255 UTF-8 bytes without NUL and wait for the confirmation prompt before typing the passphrase again. Both entries are hidden. The installer prompts again on invalid or empty input. A mismatch restarts both entries. Ctrl-C or Ctrl-D during entry cancels installation before partitioning. After confirmation the installer feeds cryptsetup through stdin, then releases its in-memory copy. Remember the passphrase for later boots.
 
-   The offline ISO contains the prebuilt system and the packaged daemon. It has no NIC or host filesystem share. The guest installer checks the serial-numbered virtio disk, size, blank signatures, holders and mounts before partitioning. It creates a 512 MiB ESP, ext4 on LUKS2 root and a separate 1 GiB LUKS2 swap partition sharing the passphrase. It generates the identity directly on encrypted root in `/etc/peerunlock/identity`. Stock `nixos-install --system` uses the installed generation’s PeerUnlock appender. Inside the target root it validates the single protected 32-byte file before adding it to the boot copy of the initrd. A rejected installation stops before the public-ID receipt. The ESP uses root-only VFAT masks. Only the public ID crosses the installer's completion port after unmount and cryptsetup close. Creation prints the ID and pairing command. [Installation contract and older lab images](NIXOS.md#upgrading-from-the-historical-appender)
+   The offline ISO contains the prebuilt NixOS system and the same static musl daemon selected by the normal Linux package. It has no NIC or host filesystem share. The guest installer checks the serial-numbered virtio disk, size, blank signatures, holders and mounts before partitioning. It creates a 512 MiB ESP, ext4 on LUKS2 root and a separate 1 GiB LUKS2 swap partition sharing the passphrase. It generates the identity directly on encrypted root in `/etc/peerunlock/identity`. Stock `nixos-install --system` uses the installed generation’s PeerUnlock appender. Inside the target root it validates the single protected 32-byte file before adding it to the boot copy of the initrd. A rejected installation stops before the public-ID receipt. The ESP uses root-only VFAT masks. Only the public ID crosses the installer's completion port after unmount and cryptsetup close. Creation prints the ID and pairing command. [Installation contract and older lab images](NIXOS.md#upgrading-from-the-historical-appender)
 
    The maintainer qualified the corrected appender on a fresh lab installation with separate local console and production-network unlocks. [SEC-001 qualification](../review/08-sec-001-provisioning.md)
 
@@ -70,6 +72,7 @@ Defaults are two vCPUs, 4096 MiB RAM and one sparse 24 GiB qcow2 disk. Allow add
 | Host command after `nix run .#lab --` | Behavior |
 | --- | --- |
 | `start` | Start a detached KVM process. OVMF loads the installed systemd-boot entry from disk. The installer and host store are absent. |
+| `start --offline` | Cold-boot the same installed disk without a virtual NIC for independent console recovery. The next ordinary start restores networking. |
 | `console` | Attach to the private serial socket. Ctrl-] detaches. Reconnect over a new SSH terminal. Use one attachment at a time. Serial output has no saved transcript. |
 | `status` | Show the directory, lab UUID, incomplete/ready state, QEMU state and installed public ID when ready. |
 | `status --network` | On a running guest, also show the current QEMU user-mode NAT flow table without payloads. |

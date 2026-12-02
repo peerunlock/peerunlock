@@ -138,6 +138,12 @@ be needed. No stored disk-unlocking credentials are required.
       seconds less than in Stage B. Simplification also uncovered and corrected
       a cancellation-related passphrase exposure as additional SEC-005 hardening.
       Native macOS qualification remains outstanding. [Stage C qualification](review/19-terminal-and-simulator.md#smoke-fixture-and-maintainer-qualification)
+- [x] **Simplification Stage D qualification** passed on native x86_64 Linux.
+      The maintainer’s authoritative `nix flake check -L` passed with the
+      static musl defaults in 555.38 seconds. [D6 qualification](review/20-static-linux-linking.md#d6-maintainer-qualification)
+- [ ] Complete independent review of the committed Stage D source before
+      marking the stage accepted. Native aarch64 Linux, macOS, published stable
+      Nixpkgs and physical-system release qualification remain outstanding.
 - [ ] Qualify the published NixOS 26.11 release and requalify the locked
       development baseline at release time. [Baseline procedure](CONTRIBUTING.md#qualify-a-nixpkgs-baseline)
 - [ ] Document setup, pairing, key rotation, revocation, failure modes and
@@ -146,8 +152,7 @@ be needed. No stored disk-unlocking credentials are required.
 - [ ] Complete the final security and regression assessment, review release
       readiness and prepare experimental v0.1.0.
 
-Other planned work includes investigation of static Linux linking and improvements
-to build and qualification efficiency. LAN discovery and supplemental address
+Other planned work includes improvements to build and qualification efficiency. LAN discovery and supplemental address
 hints are planned follow-ups.
 
 The maintainer also plans to deploy and qualify PeerUnlock on the physical Hmac
@@ -159,11 +164,11 @@ above.
 | Platform | Priority |
 | --- | --- |
 | NixOS (systemd initrd) | Initial server target |
-| Linux CLI | Initial client target |
+| Linux CLI | Static x86_64 and aarch64 packages. Native aarch64 qualification pending. |
 | macOS and Windows CLI | Secondary targets |
 | Android via Termux | Possible best-effort use case |
 | Native Android and iOS clients | Future work |
-| Other Linux distributions | Future work |
+| Other Linux initramfs integrations | Future work |
 
 Termux compatibility is not an MVP requirement. Keep shared code portable where
 practical, but do not let additional platforms delay a working Linux release.

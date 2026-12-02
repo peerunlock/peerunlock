@@ -1,4 +1,4 @@
-{ pkgs, nixpkgs, module, peerunlockd }:
+{ pkgs, nixpkgs, module, peerunlockd, daemonOverride ? null }:
 
 let
   inherit (pkgs) lib;
@@ -15,7 +15,7 @@ let
     target = "cryptroot";
     authorizedPeers = clients;
     runtimeIdentityFile = runtime;
-  };
+  } // lib.optionalAttrs (daemonOverride != null) { package = daemonOverride; };
   system = peer: extra: (nixpkgs.lib.nixosSystem {
     modules = [
       module
@@ -141,7 +141,7 @@ assert builtins.elem (builtins.toJSON "127.0.0.1:4477") overrideArgs;
 assert lib.attrsets.matchAttrs adminPolicy override.boot.initrd.systemd.services.peerunlock;
 assert bindValue "[::1]:4477" == "[::1]:4477";
 assert !(builtins.tryEval (bindValue "::1:4477")).success;
-assert cfg.package.outPath == peerunlockd.outPath;
+assert cfg.package.outPath == (if daemonOverride == null then peerunlockd else daemonOverride).outPath;
 assert !(enabled.system.preSwitchChecks ? peerunlockIdentity);
 assert service.unitConfig.DefaultDependencies == false;
 assert builtins.elem "systemd-networkd.service" service.after && builtins.elem "systemd-resolved.service" service.after;
@@ -159,7 +159,7 @@ assert service.serviceConfig.MemorySwapMax == 0 && service.serviceConfig.OOMPoli
 assert lib.all (k: !(builtins.hasAttr k service.serviceConfig))
   [ "StartupMemoryMax" "StartupMemorySwapMax" "StartupMemoryHigh" "MemoryHigh" "RuntimeDirectory" ];
 pkgs.runCommand "peerunlock-initrd-module" {
-  nativeBuildInputs = [ pkgs.cpio pkgs.gzip pkgs.patchelf pkgs.python3 ];
+  nativeBuildInputs = [ pkgs.binutils pkgs.cpio pkgs.gzip pkgs.patchelf pkgs.python3 ];
   APPEND_IDENTITY = ../modules/append-identity.py;
   CHECK_INITRD_CONTENTS = ../modules/check-initrd-contents.py;
   passthru = { inherit enabledImage disabledImage; };
@@ -174,6 +174,9 @@ pkgs.runCommand "peerunlock-initrd-module" {
   ${initrd.package}/lib/systemd/system-generators/systemd-cryptsetup-generator "$PWD/normal" "$PWD/early" "$PWD/late"
 
   gzip -dc ${enabledImage}/initrd | cpio --quiet -it > members
+  gzip -dc ${enabledImage}/initrd | cpio --quiet -i --to-stdout \
+    '${lib.removePrefix "/" daemon}' '.${daemon}' > packed-daemon
+  cmp packed-daemon ${daemon}
   python3 - <<'PY'
   from pathlib import Path
   import shlex
@@ -200,13 +203,20 @@ pkgs.runCommand "peerunlock-initrd-module" {
                "${initrd.package}/lib/systemd/systemd-resolved",
                "${initrd.package}/lib/systemd/systemd-networkd"]:
       assert path in files, path
-  loader = subprocess.check_output(["patchelf", "--print-interpreter", "${daemon}"], text=True).strip()
-  assert loader in files
-  libraries = subprocess.check_output([loader, "--list", "${daemon}"], text=True)
-  for line in libraries.splitlines():
-      if " => " in line:
-          library = line.split(" => ", 1)[1].split()[0]
-          assert library in files and str(Path(library).resolve()) in files, library
+  headers = subprocess.check_output(["readelf", "-lW", "packed-daemon"], text=True)
+  dynamic = subprocess.check_output(["readelf", "-dW", "packed-daemon"], text=True)
+  interp = any(line.split()[:1] == ["INTERP"] for line in headers.splitlines())
+  if ${if daemonOverride == null then "True" else "False"}:
+      assert not interp and "(NEEDED)" not in dynamic, (headers, dynamic)
+  elif interp or "(NEEDED)" in dynamic:
+      assert interp and "(NEEDED)" in dynamic, (headers, dynamic)
+      loader = subprocess.check_output(["patchelf", "--print-interpreter", "${daemon}"], text=True).strip()
+      assert loader in files
+      libraries = subprocess.check_output([loader, "--list", "${daemon}"], text=True)
+      for line in libraries.splitlines():
+          if " => " in line:
+              library = line.split(" => ", 1)[1].split()[0]
+              assert library in files and str(Path(library).resolve()) in files, library
   assert "${runtime}" not in files
   PY
 

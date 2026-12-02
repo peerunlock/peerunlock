@@ -22,7 +22,10 @@ struct Fixture {
 }
 
 fn cli(home: &Path) -> Command {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_peerunlock"));
+    // Packaging experiments can run the PTY regressions against the installed release binary.
+    let mut cmd = Command::new(
+        option_env!("PEERUNLOCK_TEST_CLI").unwrap_or(env!("CARGO_BIN_EXE_peerunlock")),
+    );
     cmd.env("HOME", home)
         .env_remove("XDG_CONFIG_HOME")
         .env("TOKIO_WORKER_THREADS", "2")

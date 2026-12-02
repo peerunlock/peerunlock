@@ -45,9 +45,9 @@ def arguments(argv):
     for flag, default, low, high in [("cpus", 2, 1, 64), ("memory-mib", 4096, 4096, 65536),
                                      ("disk-gib", 24, 16, 128)]:
         create.add_argument("--" + flag, type=int, default=default, help=f"{low}–{high}, default {default}")
-    for name, help_text in [("start", "cold boot the installed disk in the background"),
-                            ("console", "attach to serial console (Ctrl-] detaches)")]:
-        commands.add_parser(name, help=help_text)
+    start = commands.add_parser("start", help="cold boot the installed disk in the background")
+    start.add_argument("--offline", action="store_true", help="boot without a virtual network interface")
+    commands.add_parser("console", help="attach to serial console (Ctrl-] detaches)")
     commands.add_parser("status", help="show installation and QEMU state").add_argument(
         "--network", action="store_true", help="show QEMU's current NAT flow metadata")
     commands.add_parser("interrupt-link", help="briefly disconnect one measurement guest's virtual NIC")
@@ -156,7 +156,7 @@ def disk_lock(file):
     return True
 
 
-def qemu(info, fd, iso=None):
+def qemu(info, fd, iso=None, *, offline=False):
     cfg = info["settings"]
     args = ["qemu-system-x86_64", "-machine", "q35,accel=kvm,dump-guest-core=off", "-cpu", "host", "-display", "none",
             "-no-reboot", "-monitor", "none", "-uuid", info["uuid"], "-rtc", "base=utc,clock=host",
@@ -174,8 +174,12 @@ def qemu(info, fd, iso=None):
                        "-device", "virtio-serial-pci",
                        "-chardev", "file,id=result,path=install-id",
                        "-device", "virtserialport,chardev=result,name=org.peerunlock.install-id"]
-    nic = (["-netdev", "user,id=labnet", "-device", "virtio-net-pci,id=lab-nic,netdev=labnet"]
-           if cfg.get("measureResources") else ["-nic", "user,model=virtio-net-pci"])
+    if offline:
+        nic = ["-nic", "none"]
+    elif cfg.get("measureResources"):
+        nic = ["-netdev", "user,id=labnet", "-device", "virtio-net-pci,id=lab-nic,netdev=labnet"]
+    else:
+        nic = ["-nic", "user,model=virtio-net-pci"]
     return args + ["-boot", "order=c", *nic,
                    "-serial", "unix:serial.sock,server=on,wait=off"]
 
@@ -275,7 +279,7 @@ def monitor(info):
             yield mon
 
 
-def start(info, disk):
+def start(info, disk, offline):
     # The image was created standalone. Reject external data files or backing
     # references before QEMU can interpret filenames from a changed header.
     header = disk.read(80)
@@ -296,7 +300,7 @@ def start(info, disk):
                 QEMU_LOG.unlink()
                 raise
     with QEMU_LOG.open("wb") as log:
-        process = subprocess.Popen(qemu(info, fd), pass_fds=(fd,), start_new_session=True,
+        process = subprocess.Popen(qemu(info, fd, offline=offline), pass_fds=(fd,), start_new_session=True,
                                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=log)
     try:
         for _ in range(100):
@@ -348,7 +352,7 @@ def operate(args, info, disk):
     if args.command == "start":
         if not idle:
             raise LabError("lab disk is already in use")
-        start(info, disk)
+        start(info, disk, args.offline)
         return
     if idle:
         raise LabError("guest is stopped")

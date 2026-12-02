@@ -91,12 +91,21 @@ For full Linux qualification, use a native x86_64-linux or aarch64-linux builder
 with KVM accessible to the Nix build user, the `kvm` and `nixos-test` system
 features enabled, and QEMU EFI support for that architecture.
 
-Linux compiles both binaries in one release Cargo invocation. The CLI and
-daemon have separate runtime outputs. The production build restores compiled
-dependencies from an immutable release artifact. Workspace tests and Clippy
-restore a second artifact built with the development features and both Cargo
-modes. The A3 review records the build times, storage costs and procedure for
-repeating the comparison. [Measured A3 results](review/14-compiled-dependency-reuse.md#maintainer-build-results-on-x86_64-linux)
+On Linux the shared Crane recipe selects Nixpkgs' static musl target for both
+release binaries, workspace tests and Clippy. Build scripts, proc macros and
+inspection tools run on the build machine. One Cargo release invocation installs
+the CLI and daemon into separate outputs. Each output admits only its own store
+reference. The build checks both stripped ELF files for target architecture,
+absence of an interpreter and shared libraries, and decodable Cargo audit
+metadata. Ordinary symbol tables are permitted. The release build restores one
+immutable compiled dependency archive. Workspace tests and Clippy share a
+separate development archive. The Linux terminal regression runs the installed
+release CLI. Direct Cargo commands use the developer's toolchain.
+
+After fixes to musl, the Rust standard library, linked C or assembly, Cargo
+dependencies or embedded trust roots, rebuild and redistribute affected Linux
+executables and redeploy affected initrds. Track the Nixpkgs and Cargo inputs
+alongside the decoded audit inventory. [Package inspection and D6 acceptance](review/20-static-linux-linking.md#d6-maintainer-qualification)
 
 On every supported platform, `workspace-tests` owns Cargo unit, integration
 and documentation tests and uses the ordinary test profile. Formatting and Clippy remain separate checks.
