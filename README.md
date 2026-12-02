@@ -6,7 +6,7 @@ Peer-to-peer remote disk unlocking without SSH, VPNs, port forwarding, or dedica
 
 PeerUnlock is experimental. Stage B qualified the 64 MiB initrd service limit, abnormal restart and independent console recovery. SEC-002 is mitigated for experimental v0.1.0. The maintainer accepted the residual risk that a reachable adversary can still deny remote unlocking. [SEC-002 qualification](review/10-sec-002-containment.md)
 
-SEC-001 is closed for the corrected installation-time identity provisioning path with stock systemd-boot. External runtime identity provisioning has module and image checks only, and published NixOS 26.11 still needs qualification. [SEC-001 qualification](review/08-sec-001-provisioning.md) · [NixOS guide](docs/NIXOS.md) · [Release roadmap](ROADMAP.md#4-first-experimental-release)
+SEC-001 is closed for the corrected installation-time identity provisioning path with stock systemd-boot. The x86_64 Linux smoke test also booted with a disposable runtime identity delivered by systemd. An actual deployment's external credential producer and the published NixOS 26.11 baseline still need independent qualification. [SEC-001 qualification](review/08-sec-001-provisioning.md) · [NixOS guide](docs/NIXOS.md#provision-and-enroll) · [Release roadmap](ROADMAP.md#4-first-experimental-release)
 
 PeerUnlock aims to let an administrator manually unlock a LUKS-encrypted Linux server from a laptop or phone. Iroh provides authenticated, end-to-end encrypted connections, directly or through a relay. The qualified production-network workflow depends on public discovery and relay availability.
 

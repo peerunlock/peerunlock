@@ -118,7 +118,7 @@ be needed. No stored disk-unlocking credentials are required.
       and terminal binding corrections after source review of
       `a8782f5802d4560fbac4c8065b7b8849fa6a76bf`. The previously reported
       root `nix flake check` passed and satisfies locked-baseline qualification
-      for this remediation. Native macOS remains unqualified. [Remediation and qualification](review/11-sec-004-005-remediation.md)
+      for this remediation. [Remediation and qualification](review/11-sec-004-005-remediation.md)
 - [x] Qualified the A4.2 direct-boot smoke and quick workflow on x86_64-linux.
       Quick passed both smoke boots in an overall 86.28 s wall time.
       The subsequent comprehensive `nix flake check -L` passed in 43.68 s.
@@ -127,9 +127,7 @@ be needed. No stored disk-unlocking credentials are required.
       `09f5eccdcd3369e0a6f4ea5206cd191e8e18f6de`. The maintainer qualified
       the implementation working tree before commit. All 14 applicable checks
       passed on locked x86_64 Linux in 548 seconds. Quick remains the ordinary
-      development gate. Native Darwin, published stable Nixpkgs, public
-      production-network and physical-system qualification remain outstanding
-      for release. [Stage B qualification](review/18-concurrency-and-protocol.md#maintainer-qualification-and-timing)
+      development gate. [Stage B qualification](review/18-concurrency-and-protocol.md#maintainer-qualification-and-timing)
 - [x] **Simplification Stage C accepted** after independent source review of
       `697f7171735a42693c4fac66e6a42c26d79b2e8b`. The maintainer qualified
       the implementation working tree before commit. The locked x86_64 Linux
@@ -137,27 +135,33 @@ be needed. No stored disk-unlocking credentials are required.
       Both smoke boots passed. Manual unlock through verified boot took 29.514
       seconds less than in Stage B. Simplification also uncovered and corrected
       a cancellation-related passphrase exposure as additional SEC-005 hardening.
-      Native macOS qualification remains outstanding. [Stage C qualification](review/19-terminal-and-simulator.md#smoke-fixture-and-maintainer-qualification)
-- [x] **Simplification Stage D qualification** passed on native x86_64 Linux.
-      The maintainer’s authoritative `nix flake check -L` passed with the
-      static musl defaults in 555.38 seconds. [D6 qualification](review/20-static-linux-linking.md#d6-maintainer-qualification)
-- [ ] Complete independent review of the committed Stage D source before
-      marking the stage accepted. Native aarch64 Linux, macOS, published stable
-      Nixpkgs and physical-system release qualification remain outstanding.
+      [Stage C qualification](review/19-terminal-and-simulator.md#smoke-fixture-and-maintainer-qualification)
+- [x] **Simplification Stage D accepted** after independent review of
+      `cbd49e18bad916becfa5fea61e9cdf22efc3adbc`. The maintainer's
+      comprehensive gate passed with the static musl defaults on locked
+      x86_64 Linux in 555.38 seconds. [D6 qualification](review/20-static-linux-linking.md#d6-maintainer-qualification)
+- [x] **Simplification milestone complete.** Stage E records the final
+      inventory, accepted changes, macOS CI remediation and qualification
+      limits. [Closure assessment](review/21-simplification-closure.md)
+- [ ] **Next implementation milestone — local discovery and supplemental
+      address hints.** Investigate and define local-network discovery,
+      including operation without public internet access. Keep the existing
+      DNS, HTTPS/Pkarr and relay configuration.
+- [ ] Complete applicable native macOS and aarch64 Linux qualification and
+      the remaining public-network coverage. [Qualification boundary](review/21-simplification-closure.md#qualification-boundary)
 - [ ] Qualify the published NixOS 26.11 release and requalify the locked
       development baseline at release time. [Baseline procedure](CONTRIBUTING.md#qualify-a-nixpkgs-baseline)
 - [ ] Document setup, pairing, key rotation, revocation, failure modes and
       local recovery.
-- [ ] Publish reproducible build instructions and the experimental limitations.
+- [ ] Publish reproducible build instructions and the experimental limitations,
+      establish the public compatibility policy and include the applicable
+      third-party licenses and notices with release artifacts.
 - [ ] Complete the final security and regression assessment, review release
       readiness and prepare experimental v0.1.0.
 
-Other planned work includes improvements to build and qualification efficiency. LAN discovery and supplemental address
-hints are planned follow-ups.
-
-The maintainer also plans to deploy and qualify PeerUnlock on the physical Hmac
-server for deployment confidence. This is separate from the formal release gates
-above.
+The maintainer also plans to qualify deployment and independent local recovery
+on the physical Hmac server for deployment confidence, separately from the
+formal release gates.
 
 ## Platform scope
 
@@ -179,11 +183,11 @@ Possible directions, not commitments:
 
 - Optional post-boot presence service for authenticated online status
   and boot completion confirmation.
-- Additional address lookup options: DNS, mDNS and static addresses.
 - User-configurable or self-hosted discovery and relays, potentially under
   `peerunlock.org`.
-- Native mobile clients, QR-code pairing and OS-protected credentials with
-  explicit user authorization.
+- Shared client-library extraction and mobile bindings after the initial release.
+  Future mobile clients may add QR-code pairing and OS-protected credentials
+  with explicit user authorization.
 - Multiple encrypted volumes and other storage or initramfs integrations.
 - Document and test TPM-backed server identity protection using systemd
   encrypted credentials and an appropriate measured boot policy.
