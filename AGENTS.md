@@ -20,6 +20,23 @@ protocol messages, secret handling or unlocking.
   platform requirements without a concrete use case. Follow the existing Rust
   workspace and Nix development conventions.
 
+## Pre-release compatibility
+
+Until the first public v0.1.0 release, PeerUnlock does not maintain
+compatibility with historical development revisions. Prefer clean protocol
+assignments, CLI interfaces, configuration and internal APIs over retaining
+unpublished legacy behavior.
+
+Do not introduce reserved wire codes, compatibility shims, deprecated options,
+historical configuration migrations or protocol version increments solely to
+accommodate pre-release development revisions. Require matching client and
+daemon builds. Do not imply interoperability between incompatible historical
+builds.
+
+Preserve security invariants, safe deployment behavior and independent local
+recovery regardless of backward compatibility policy. At release time,
+establish an explicit public compatibility policy and revisit this instruction.
+
 ## Security rules
 
 - Do not implement custom cryptography. Use established transport authentication

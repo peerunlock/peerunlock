@@ -1,6 +1,6 @@
 # Stage B — One remote unlock transaction and the initial public protocol
 
-The checkout started clean on `main` at `264ff9ca722b473a089fef23451c6fcdc5f8531f`. One remote worker can now own a handoff and its outcome observation. Other authorized peers can query the daemon during that interval. The implementation and local Linux regressions are ready for maintainer review. The locked comprehensive gate and its representative changed-Rust timing are pending.
+Stage B is accepted after independent source review of `09f5eccdcd3369e0a6f4ea5206cd191e8e18f6de` and authoritative locked x86_64 Linux qualification of the implementation working tree before commit. One remote worker owns a handoff through outcome observation. Other authorized peers can query the daemon during that interval.
 
 ## Transaction ownership
 
@@ -45,7 +45,7 @@ Pre-release development protocols are unstable. Historical binaries must never b
 - Disconnect after acceptance preserves the bounded observer. Tests check a competing rejection, timeout, preservation of the replacement, fresh submission, and explicit unknown to a connected peer on timeout. Shutdown tests cover the cutoff with a partially sent request, grace-period completion and forced worker termination. [Worker lifecycle tests](../crates/daemon/src/network/tests.rs)
 - The real tracker, temporary history file, synthetic publisher files and real nonblocking Unix datagrams establish one delivery and byte-for-byte preserved retirement on stale, unsupported and competing eligible submissions. Tests hold a permit across renewal and a supplied mapping observation, reintroduce a retired publication after a later handoff and reopen the history. A failed final recheck releases ownership. A production observation future with an unavailable fixture target is polled into its wait, aborted and joined. The next eligible handoff can deliver once. These tests exercise local ownership and datagram delivery with disposable inputs. [Tracker fixtures](../crates/daemon/src/systemd/tests.rs)
 - Codec tests pin each result to its exact frame, reject every result byte from 8 through 255, and verify a 282-byte frame for every supported length. A loopback daemon rejects an unrelated ALPN during handshake, then serves an authenticated request on `peerunlock/1`. Invalid or missing results never trigger another submission. The PTY fixture sends literal result codes, checks the exit and diagnostic for each, distinguishes explicit Unknown from an invalid code or interruption, and reauthentication to the retained pin after entry. [Codec](../crates/protocol/src/lib.rs) · [Client exchange](../crates/cli/src/network/tests.rs) · [CLI/PTY](../crates/cli/tests/unlock.rs)
-- The runtime VM fixture adds a case to the existing cache-disabled secondary-disk check. With the verified publisher stopped, the stock console agent queues the correct answer first. The remote client submits incorrect disposable bytes. One additional retirement and a subsequent authenticated status snapshot order the handoff before the publisher resumes. The case requires observed-unlocked exit 0 with unknown cause, independent verification of the mapped volume's plaintext, and exactly one added retirement. The existing console-only race, timeout, lost-result, cache and installed-boot cases remain in the gate. Execution of the new case is pending. [Runtime driver](../nix/tests/unlock.nix) · [Guest expectations](../nix/tests/unlock-fixture.py)
+- The new `observe-console` runtime regression passed in 3.94 seconds in the cache-disabled secondary-disk VM check. With the verified publisher stopped, the stock console agent queues the correct answer first. The remote client submits incorrect disposable bytes. One additional retirement and a subsequent authenticated status snapshot order the handoff before the publisher resumes. The case requires observed-unlocked exit 0 with unknown cause, independent verification of the mapped volume's plaintext, and exactly one added retirement. The existing console-only race, timeout, lost-result, cache and installed-boot cases remain in the gate. [Runtime driver](../nix/tests/unlock.nix) · [Guest expectations](../nix/tests/unlock-fixture.py)
 
 ## Local Linux validation
 
@@ -66,8 +66,6 @@ The revised protocol was validated on 2026-12-02 in the x86_64 Linux agent envir
 
 The audit used RustSec revision `8b46c1ad6c00f8bf237b4b12a64652364eb3b2e8`. It reported the previously investigated unmaintained `chrono 0.4.45` (RUSTSEC-2026-0543) and yanked `sha2 0.11.2`. Neither lockfile changed. The initial development build flagged unused must-use permit values in three tracker tests. The final tests explicitly hold or drop those values and Clippy passed with warnings denied. The complete tracked diff was inspected and `git diff --check` passed. [Prior advisory disposition](10-sec-002-containment.md)
 
-Neither Nix qualification level ran in the jail. Real systemd, encrypted devices, initrd behavior, switch-root and performance on this revision require the maintainer's Linux gate. Native Darwin, published stable Nixpkgs, public production networking and physical-machine acceptance remain separate release evidence.
-
 ## Source size
 
 Physical lines include comments and blanks. Integration tests, test files/modules and individually gated simulator arms/items count as test Rust. API documentation, including its compile-fail examples, counts as production. The baseline is the specified starting revision. The new VM scenario adds 21 net Nix/Python fixture lines outside these Rust counts.
@@ -82,7 +80,23 @@ Physical lines include comments and blanks. Integration tests, test files/module
 
 ## Maintainer qualification and timing
 
-On the native Linux KVM builder, keep this checkout fixed. Run the comprehensive gate **before realizing the quick subset** on this source. Use the existing Fish activity capture with the locked baseline. Keep the evidence directory outside the checkout. The evaluations below identify the check and dependency derivations without building them. Stop on command failure. [A4 timing procedure](15-qualification-efficiency.md#one-maintainer-run-fish-native-linux-with-kvm)
+The maintainer ran the authoritative locked `nix flake check -L` on x86_64 Linux against the implementation working tree before commit. All 14 applicable checks passed. The timing capture reported `nix=0 logger=0 wall_seconds=548`.
+
+| Qualification provenance | Value |
+| --- | --- |
+| Qualified starting revision | `264ff9ca722b473a089fef23451c6fcdc5f8531f` |
+| Qualified tracked patch SHA-256 | `dedd449bf51df13bc5afad3da2bc62c8c4205c92094c7617eee8cbed6e6127ba` |
+| Accepted committed implementation | `09f5eccdcd3369e0a6f4ea5206cd191e8e18f6de` |
+
+Both smoke boots, the complete installed qualification and both pressure profiles passed. Compiled dependency reuse remained effective. The 548-second comprehensive run on changed Rust source supports retaining the two-level cadence. Use `nix run .#qualify -- quick` for ordinary development acceptance and `nix flake check -L` for milestones, release and material changes listed in the [validation guidance](../AGENTS.md#validation).
+
+Offline smoke recovery incurred an unnecessary stage-2 DHCP wait of approximately 30 seconds. Removing that wait is a small future fixture improvement.
+
+Native Darwin, published stable Nixpkgs, public production-network and physical-system release qualification remain outstanding.
+
+### Timing capture procedure
+
+For a comparable measurement on a native Linux KVM builder, run the comprehensive gate before realizing the quick subset on the same source. Use the Fish activity capture with the locked baseline and keep the evidence directory outside the checkout. The evaluations below identify the check and dependency derivations without building them. Stop on command failure. [A4 timing procedure](15-qualification-efficiency.md#one-maintainer-run-fish-native-linux-with-kvm)
 
 ```fish
 set e (mktemp -d)
