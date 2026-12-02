@@ -12,7 +12,7 @@ use rustix::{
     process::getpgrp,
     termios::{
         LocalModes, OptionalActions, QueueSelector, SpecialCodeIndex, Termios, tcflush, tcgetattr,
-        tcgetpgrp, tcsetattr, ttyname,
+        tcgetpgrp, tcsetattr,
     },
 };
 use zeroize::{Zeroize, Zeroizing};
@@ -39,9 +39,14 @@ fn foreground_terminal() -> Result<File, &'static str> {
         return Err("a readable input terminal is required");
     }
     let error = "cannot open and verify the input terminal for reading and writing";
-    let name = ttyname(&input, Vec::new()).map_err(|_| error)?;
+    // Darwin's ttyname_r can return ERANGE for an unnamed PTY master at any
+    // buffer size. F_GETPATH uses a fixed buffer and also works on PTY slaves.
+    #[cfg(target_os = "macos")]
+    let name = rustix::fs::getpath(&input);
+    #[cfg(not(target_os = "macos"))]
+    let name = rustix::termios::ttyname(&input, Vec::new());
     let tty = open(
-        name,
+        name.map_err(|_| error)?,
         OFlags::RDWR | OFlags::NOCTTY | OFlags::CLOEXEC | OFlags::NONBLOCK,
         Mode::empty(),
     )

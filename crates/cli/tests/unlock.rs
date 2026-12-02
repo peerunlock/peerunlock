@@ -189,7 +189,7 @@ mod pty {
         fs::{Mode, OFlags, open},
         process::{Pid, Signal, ioctl_tiocsctty, kill_process, setsid},
         pty::{grantpt, ptsname, unlockpt},
-        termios::{LocalModes, SpecialCodeIndex, Termios, ioctl_tiocexcl, tcgetattr},
+        termios::{LocalModes, SpecialCodeIndex, Termios, tcgetattr},
     };
     use std::{
         fs::File,
@@ -430,15 +430,16 @@ mod pty {
         }
         let f = Fixture::new().await;
         let tty = Input::new();
-        let rejected = async |mut cmd: Command, stdin: OwnedFd, reason: &str| {
+        let rejected = async |case: &str, mut cmd: Command, stdin: OwnedFd, reason: &str| {
             let child = cmd.stdin(stdin).spawn().unwrap();
             f.status_reply(Message::StatusResponse(Status::Awaiting(ID)))
                 .await;
             let out = child.wait_with_output().await.unwrap();
-            assert_eq!(out.status.code(), Some(1));
+            assert_eq!(out.status.code(), Some(1), "{case}: {}", out.status);
             assert_eq!(
                 out.stderr,
-                format!("peerunlock: passphrase not submitted: {reason}\n").as_bytes()
+                format!("peerunlock: passphrase not submitted: {reason}\n").as_bytes(),
+                "{case}"
             );
             assert!(out.stdout.is_empty() && tty.remaining_output().is_empty());
             tty.assert_restored();
@@ -446,12 +447,25 @@ mod pty {
         };
         timeout(CONNECT, async {
             let foreground = "standard input must be the foreground controlling terminal";
-            rejected(f.unlock("home"), tty.slave.try_clone().unwrap(), foreground).await;
+            rejected(
+                "detached",
+                f.unlock("home"),
+                tty.slave.try_clone().unwrap(),
+                foreground,
+            )
+            .await;
             ioctl_tiocsctty(&tty.slave).unwrap();
             let mut background = f.unlock("home");
             background.process_group(0);
-            rejected(background, tty.slave.try_clone().unwrap(), foreground).await;
             rejected(
+                "background",
+                background,
+                tty.slave.try_clone().unwrap(),
+                foreground,
+            )
+            .await;
+            rejected(
+                "write-only stdin",
                 f.unlock("home"),
                 tty.open_slave(OFlags::WRONLY),
                 "a readable input terminal is required",
@@ -460,14 +474,20 @@ mod pty {
             let output_error = "cannot open and verify the input terminal for reading and writing";
             // The master reports the slave's foreground group but cannot supply operator input.
             rejected(
+                "PTY master",
                 f.unlock("home"),
                 tty.master.try_clone().unwrap().into(),
                 output_error,
             )
             .await;
             // Existing input still works, but an unprivileged open for output must fail.
-            ioctl_tiocexcl(&tty.slave).unwrap();
+            #[cfg(not(target_os = "macos"))]
+            rustix::termios::ioctl_tiocexcl(&tty.slave).unwrap();
+            // Darwin's PTY slave permits an unprivileged reopen after TIOCEXCL.
+            #[cfg(target_os = "macos")]
+            rustix::fs::fchmod(&tty.slave, Mode::RUSR).unwrap();
             rejected(
+                "read/write reopen denied",
                 f.unlock("home"),
                 tty.slave.try_clone().unwrap(),
                 output_error,
