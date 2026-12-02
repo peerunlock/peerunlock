@@ -84,7 +84,7 @@ The client retains the out-of-band pin across two independently authenticated
 connections. It closes the status connection before accepting input. Revoking
 the client between exchanges denies stream credit on submission. A request ID
 is public to authorized peers and confers no authority. One accepted attempt
-consumes the ID, even on a confirmed incorrect passphrase. The server requires
+consumes the ID regardless of the eventual outcome. The server requires
 the entire bounded frame and FIN before passing bytes to its local backend.
 
 The CLI requires readable stdin on its foreground controlling terminal.
@@ -149,6 +149,12 @@ agent can win, a process can exit or a device can close just after observation.
 The protocol reports only verified state and preserves a per-boot consumed
 request history across disconnection and daemon restart. A bounded append-only file in trusted /run prevents torn overwrites or revival of an earlier handoff. Local actors can deny
 service by exhausting scan limits. See [backend assumptions and bounds](SYSTEMD.md).
+
+One authorized submission can occupy the transaction from retirement through observation,
+including after a disconnect, for the bounded local handoff and observation budgets.
+Other peers share the 32-worker admission limit and can still ping and query status.
+A competing eligible submission fails immediately without retirement or queued plaintext.
+An abort releases the permit. The durable per-boot history still excludes the publication.
 
 The validated network frame lends a slice to local acceptance. NUL-containing
 input fails before local encoding. For a supported passphrase, one bounded

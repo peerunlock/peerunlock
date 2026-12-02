@@ -106,6 +106,8 @@ terminal with echo disabled, then reauthenticates to the same ID. It sends the
 observed request ID and 1–255 passphrase bytes once in a fixed 282-byte frame. A lost result is reported
 as unknown. Systemd can report a verified open mapping or a fresh prompt. It cannot identify which agent supplied the winning password. See [input controls and exit codes](docs/USER-FLOWS.md#2-unlocking).
 
+The initial public protocol uses `peerunlock/1`. Pre-release development protocols are unstable. Use a client and daemon from the same revision, including the daemon in the booted initrd. Historical development binaries can negotiate the same ALPN and interpret the result differently. [Boot generation compatibility](docs/NIXOS.md)
+
 ## Ping between two machines
 
 Run these commands as ordinary users with the binaries on PATH. On the client
@@ -193,7 +195,7 @@ The [qualification instructions](CONTRIBUTING.md#maintainer-qualification) cover
 - `crates/protocol`: shared wire protocol definitions.
 - `crates/core`: shared identity storage, endpoint setup and stream framing.
 - `crates/cli`: `peerunlock` CLI, authenticated dialing, queries and interactive submission.
-- `crates/daemon`: `peerunlockd` CLI, connection admission, client authorization and serialized local submission.
+- `crates/daemon`: `peerunlockd` CLI, connection admission, client authorization and one remote transaction through outcome observation.
 
 The MVP target is a manually authorized unlock of an encrypted NixOS VM from a client on another network. See [threat model](docs/THREAT-MODEL.md) and [protocol](docs/PROTOCOL.md).
 

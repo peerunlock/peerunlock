@@ -147,7 +147,7 @@ in pkgs.testers.runNixOSTest {
         # process still owns the descriptors and the kernel queues one datagram.
         # No daemon hook or shortened production deadline is involved.
         command_limit = timedelta(seconds=40)
-        for case in ("timeout", "service-failed", "lost-result"):
+        for case in ("observe-console", "timeout", "service-failed", "lost-result"):
             with subtest(f"Accepted local handoff: {case}"):
                 unit = "test-last-try" if case == "service-failed" else "test-vault"
                 server.succeed("systemctl --no-ask-password stop test-vault",
@@ -166,6 +166,24 @@ in pkgs.testers.runNixOSTest {
                 server.succeed(f"test /proc/{pid}/exe -ef ${requester}", f"kill -STOP {pid}", timeout=command_limit)
                 try:
                     assert server.succeed(receive_queue, timeout=command_limit).strip() == "0", "expected one empty requester queue"
+                    if case == "observe-console":
+                        # Queue the console's correct answer first. The publisher can consume
+                        # it only after the remote transaction with incorrect bytes is active.
+                        server.succeed(f"{fixture} local vault", timeout=command_limit)
+                        assert int(server.succeed(receive_queue, timeout=command_limit)) > 0
+                        client.succeed(f'systemd-run --setenv=PATH="$PATH" --unit={case} {fixture} interact {case}',
+                                       timeout=command_limit)
+                        server.wait_until_succeeds(f'test "$({extent})" -eq {before + 56}', timeout=timedelta(seconds=30))
+                        # A status snapshot after retirement acquires the mutex after the send.
+                        client.wait_until_succeeds(
+                            f"peerunlock --identity-file /run/client.key {status} | grep -F 'not awaiting unlock'",
+                            timeout=timedelta(seconds=30))
+                        server.succeed(f"kill -CONT {pid}", timeout=command_limit)
+                        client.wait_for_file(f"/run/{case}-verified", timeout=timedelta(seconds=90))
+                        server.wait_for_unit("test-vault.service", timeout=timedelta(seconds=90))
+                        server.succeed(f"{fixture} verify vault /dev/disk/by-id/virtio-peerunlock-vault", timeout=command_limit)
+                        assert int(server.succeed(extent, timeout=command_limit)) == before + 56
+                        continue
                     client.succeed("rm -f /run/held-no-pending-{ready,continue,verified}",
                                    'systemd-run --setenv=PATH="$PATH" '
                                    f"--unit=held-{case} {fixture} interact held-no-pending", timeout=command_limit)

@@ -6,6 +6,7 @@ use std::{
     sync::{Arc, Mutex},
     time::Duration,
 };
+use tokio::sync::OwnedSemaphorePermit;
 
 #[derive(Clone)]
 pub(super) enum Backend {
@@ -26,13 +27,7 @@ impl Backend {
             #[cfg(test)]
             Self::Simulated(source) => source
                 .lock()
-                .map(|s| {
-                    if s.active {
-                        Status::NotAwaiting
-                    } else {
-                        s.current
-                    }
-                })
+                .map(|s| s.status())
                 .unwrap_or(Status::Unavailable),
         }
     }
@@ -51,24 +46,22 @@ impl Backend {
                 let Ok(mut state) = source.lock() else {
                     return Submission::Immediate(UnlockResult::Unavailable);
                 };
-                if state.active {
-                    return Submission::Immediate(UnlockResult::Busy);
-                }
-                let rejection = match state.current {
+                let rejection = match state.status() {
                     Status::Unavailable => Some(UnlockResult::Unavailable),
                     Status::NotAwaiting => Some(UnlockResult::NoPending),
                     Status::Awaiting(current) if current != id => Some(UnlockResult::Stale),
+                    Status::Awaiting(_) if state.active.is_some() => Some(UnlockResult::Busy),
                     Status::Awaiting(_) => None,
                 };
                 if let Some(reason) = rejection {
                     return Submission::Immediate(reason);
                 }
-                state.active = true;
+                state.active = Some(id);
                 state.accepted += 1;
                 let outcome = if passphrase == DISPOSABLE {
-                    UnlockResult::Unlocked
+                    UnlockResult::ObservedUnlocked
                 } else {
-                    UnlockResult::Incorrect
+                    UnlockResult::NewRequest
                 };
                 Submission::Active(Attempt {
                     source: source.clone(),
@@ -84,7 +77,7 @@ impl Backend {
 
 pub(super) enum Submission {
     Immediate(UnlockResult),
-    Observe(Arc<Mutex<Systemd>>, [u8; 16]),
+    Observe(Arc<Mutex<Systemd>>, OwnedSemaphorePermit),
     #[cfg(test)]
     Active(Attempt),
 }
@@ -101,7 +94,7 @@ impl Submission {
     pub(super) async fn result(self) -> UnlockResult {
         match self {
             Self::Immediate(result) => result,
-            Self::Observe(source, id) => Systemd::observe(source, id).await,
+            Self::Observe(source, transaction) => Systemd::observe(source, transaction).await,
             #[cfg(test)]
             Self::Active(mut attempt) => {
                 if let Some(release) = attempt.release.take()
@@ -112,18 +105,20 @@ impl Submission {
                 let Ok(mut state) = attempt.source.lock() else {
                     return UnlockResult::Unknown;
                 };
-                // A local event while waiting defeats attribution. Preserve the new state.
+                // Preserve an independently published replacement or withdrawal.
                 let result = if state.current == Status::Awaiting(attempt.id) {
                     match attempt.outcome {
-                        UnlockResult::Unlocked => state.withdraw(),
-                        UnlockResult::Incorrect => state.replace(),
+                        UnlockResult::ObservedUnlocked => state.withdraw(),
+                        UnlockResult::NewRequest => state.replace(),
                         _ => state.fail(),
                     }
                     attempt.outcome
+                } else if matches!(state.current, Status::Awaiting(_)) {
+                    UnlockResult::NewRequest
                 } else {
                     UnlockResult::Unknown
                 };
-                state.active = false;
+                state.active = None;
                 attempt.finished = true;
                 result
             }
@@ -149,7 +144,7 @@ impl Drop for Attempt {
         if !self.finished
             && let Ok(mut state) = self.source.lock()
         {
-            state.active = false;
+            state.active = None;
             if state.current == Status::Awaiting(self.id) {
                 state.fail();
             }
@@ -163,7 +158,7 @@ pub(super) struct Simulation {
     namespace: [u8; 8],
     generation: u64,
     current: Status,
-    active: bool,
+    active: Option<[u8; 16]>,
     pub(super) accepted: usize,
     pub(super) next_result: Option<UnlockResult>,
     pub(super) release: Option<tokio::sync::oneshot::Receiver<()>>,
@@ -175,11 +170,18 @@ impl Simulation {
         Self {
             namespace,
             generation: 0,
-            active: false,
+            active: None,
             accepted: 0,
             next_result: None,
             release: None,
             current: Status::NotAwaiting,
+        }
+    }
+
+    fn status(&self) -> Status {
+        match self.current {
+            Status::Awaiting(id) if Some(id) == self.active => Status::NotAwaiting,
+            status => status,
         }
     }
 

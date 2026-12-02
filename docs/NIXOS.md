@@ -6,6 +6,8 @@ The maintainer qualified runtime secondary volumes, the module/image check and i
 
 Those boot results predate the SEC-001 provisioning change. The maintainer qualified the corrected `identityFile` appender on the locked baseline with a fresh lab installation, an independent local console unlock and a production-network unlock. [SEC-001 closure record](../review/08-sec-001-provisioning.md)
 
+Pre-release development protocols are unstable. Deploy the client and rebuild the intended boot generation from the same PeerUnlock revision. Updating the client leaves older initrds on disk. Use the independent console when booting a generation with a historical daemon, even if both binaries advertise `peerunlock/1`. The installed qualification fixture builds its prior and current generations with the same daemon, boots the retained entry after a failed publication, then boots the repaired generation.
+
 ## Configure one target
 
 Add PeerUnlock as a pinned input of your system flake and include `inputs.peerunlock.nixosModules.default` in the host's `nixosSystem.modules`. The service is disabled by default. For example, on an **ordinary separate initrd installed by NixOS systemd-boot**:

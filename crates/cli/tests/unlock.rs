@@ -180,7 +180,7 @@ async fn unlock_requires_authorized_pending_status_and_terminal_input() {
 mod pty {
     use super::*;
     use peerunlock_core::network::receive_request;
-    use peerunlock_protocol::{UnlockRequest, UnlockResult};
+    use peerunlock_protocol::UnlockRequest;
     use rustix::{
         event::{PollFd, PollFlags, Timespec, poll},
         fs::{Mode, OFlags, open},
@@ -549,28 +549,23 @@ mod pty {
 
     #[tokio::test]
     async fn retained_pin_exact_bytes_results_and_interruption() {
-        use UnlockResult::*;
         if !private_session().await {
             return;
         }
         let f = Fixture::new().await;
         let tty = Input::foreground();
         let explicit = f.server.id().to_string();
-        for (i, (result, code, diagnostic)) in [
-            (Some(Unlocked), 0, "Disk unlocked."),
-            (Some(Incorrect), 3, "Incorrect passphrase."),
-            (Some(Stale), 4, "Stale unlock request."),
-            (Some(NoPending), 4, "No eligible remote unlock request."),
-            (Some(Busy), 4, "Local backend temporarily busy."),
-            (Some(Unavailable), 4, "backend unavailable"),
-            (
-                Some(ObservedUnlocked),
-                0,
-                "Which attempt unlocked it is unknown.",
-            ),
-            (Some(NewRequest), 7, "new password request"),
-            (Some(UnsupportedPassphrase), 4, "NUL byte"),
-            (Some(Unknown), 5, "could not verify"),
+        // Send literal wire codes so the CLI interpretation is independent of the encoder.
+        for (i, (wire_code, exit_code, diagnostic)) in [
+            (Some(0), 0, "Which attempt unlocked it is unknown."),
+            (Some(1), 7, "new password request"),
+            (Some(2), 4, "Stale unlock request."),
+            (Some(3), 4, "No eligible remote unlock request."),
+            (Some(4), 4, "Local backend temporarily busy."),
+            (Some(5), 4, "backend unavailable"),
+            (Some(6), 4, "NUL byte"),
+            (Some(7), 5, "could not verify"),
+            (Some(8), 5, "interrupted before a valid result"),
             (None, 5, "interrupted"),
         ]
         .into_iter()
@@ -597,10 +592,8 @@ mod pty {
                 let request = UnlockRequest::decode_payload(frame.bytes()).unwrap();
                 assert_eq!(request.id, ID);
                 assert!(request.passphrase() == SAMPLE);
-                if let Some(result) = result {
-                    send.write_all(&Message::UnlockResult(result).frame())
-                        .await
-                        .unwrap();
+                if let Some(byte) = wire_code {
+                    send.write_all(&[0, 0, 0, 3, 0x82, 5, byte]).await.unwrap();
                     send.finish().unwrap();
                 } else {
                     // External cancellation after delivery cannot undo acceptance.
@@ -611,10 +604,10 @@ mod pty {
                     .unwrap();
                 }
                 let out = child.wait_with_output().await.unwrap();
-                assert_eq!(out.status.code(), Some(code));
+                assert_eq!(out.status.code(), Some(exit_code));
                 tty.assert_restored();
                 assert!(tty.remaining_output() == b"\r\n");
-                let (result, empty) = if code == 0 {
+                let (result, empty) = if exit_code == 0 {
                     (out.stdout, out.stderr)
                 } else {
                     (out.stderr, out.stdout)

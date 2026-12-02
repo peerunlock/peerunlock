@@ -21,33 +21,29 @@ pub enum Status {
 #[derive(Debug, PartialEq, Eq, Copy, Clone)]
 #[repr(u8)]
 pub enum UnlockResult {
-    Unlocked = 0,
-    Incorrect = 1,
+    ObservedUnlocked = 0,
+    NewRequest = 1,
     Stale = 2,
     /// No eligible remote unlock request exists for the target.
     NoPending = 3,
     /// The backend is temporarily busy and rejected this submission.
     Busy = 4,
     Unavailable = 5,
-    Unknown = 6,
-    ObservedUnlocked = 7,
-    NewRequest = 8,
-    UnsupportedPassphrase = 9,
+    UnsupportedPassphrase = 6,
+    Unknown = 7,
 }
 
 impl UnlockResult {
     fn decode(code: u8) -> Option<Self> {
         Some(match code {
-            0 => Self::Unlocked,
-            1 => Self::Incorrect,
+            0 => Self::ObservedUnlocked,
+            1 => Self::NewRequest,
             2 => Self::Stale,
             3 => Self::NoPending,
             4 => Self::Busy,
             5 => Self::Unavailable,
-            6 => Self::Unknown,
-            7 => Self::ObservedUnlocked,
-            8 => Self::NewRequest,
-            9 => Self::UnsupportedPassphrase,
+            6 => Self::UnsupportedPassphrase,
+            7 => Self::Unknown,
             _ => return None,
         })
     }
@@ -267,28 +263,38 @@ mod tests {
         empty[22..].fill(0);
         assert!(UnlockRequest::decode_payload(&empty).is_none());
 
-        // Earlier development builds used a variable-size byte string.
-        let mut legacy = valid[..19].to_vec();
-        legacy.extend_from_slice(b"\x44demo");
-        assert!(UnlockRequest::decode_payload(&legacy).is_none());
+        // The passphrase must occupy the full padded field.
+        let mut unpadded = valid[..19].to_vec();
+        unpadded.extend_from_slice(b"\x44demo");
+        assert!(UnlockRequest::decode_payload(&unpadded).is_none());
     }
 
     #[test]
     fn unlock_result_vectors() {
-        for code in 0..=255 {
+        use UnlockResult::*;
+        for (code, result) in [
+            (0, ObservedUnlocked),
+            (1, NewRequest),
+            (2, Stale),
+            (3, NoPending),
+            (4, Busy),
+            (5, Unavailable),
+            (6, UnsupportedPassphrase),
+            (7, Unknown),
+        ] {
             let frame = [0, 0, 0, 3, 0x82, 5, code];
-            if code <= 9 {
-                let result = Message::decode_payload(&frame[4..]).unwrap();
-                assert_eq!(result.frame(), frame);
-            } else {
-                assert!(Message::decode_payload(&frame[4..]).is_none());
-            }
+            let message = Message::UnlockResult(result);
+            assert_eq!(message.frame(), frame);
+            assert_eq!(Message::decode_payload(&frame[4..]), Some(message));
+        }
+        for code in 8..=255 {
+            assert!(Message::decode_payload(&[0x82, 5, code]).is_none());
         }
         for payload in [
             &[0x82, 5][..],
-            &[0x82, 5, 0, 0],
-            &[0x83, 5, 0, 0],
-            &[0x82, 5, 0x18, 0],
+            &[0x82, 5, 7, 0],
+            &[0x83, 5, 7, 0],
+            &[0x82, 5, 0x18, 7],
         ] {
             assert!(Message::decode_payload(payload).is_none());
         }

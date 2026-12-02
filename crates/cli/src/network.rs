@@ -128,7 +128,7 @@ pub fn current_path(conn: &Connection) -> Option<&'static str> {
 
 async fn open_stream(conn: &Connection) -> Result<(SendStream, RecvStream), QueryError> {
     conn.open_bi().await.map_err(|error| match error {
-        // Old servers also used code 1 for malformed traffic AFTER admitting a stream.
+        // Denial closes the connection before the daemon grants stream credit.
         ConnectionError::ApplicationClosed(close)
             if close.error_code == DENIED.into() && close.reason.is_empty() =>
         {

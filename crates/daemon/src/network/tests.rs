@@ -119,6 +119,27 @@ async fn correct_address_cannot_replace_expected_identity() {
 }
 
 #[tokio::test]
+async fn unsupported_alpn_is_rejected_during_handshake() {
+    let (client, server) = tokio::join!(local(false), local(true));
+    let (stop, task) = start(&server, &[client.id()]);
+    let error = timeout(
+        REQUEST,
+        client.connect(address(&server), b"unrelated-protocol"),
+    )
+    .await
+    .unwrap()
+    .unwrap_err();
+    assert!(matches!(error, ConnectError::Connecting {
+        source: ConnectingError::ConnectionError {
+            source: ConnectionError::ConnectionClosed(close), ..
+        }, ..
+    } if close.error_code == TransportErrorCode::crypto(120)));
+    exchange(&client, &server).await;
+    stop.send(()).unwrap();
+    task.await.unwrap();
+}
+
+#[tokio::test]
 async fn incomplete_request_expires_without_pong() {
     let (client, server) = tokio::join!(local(false), local(true));
     let (stop, task) = start(&server, &[client.id()]);
@@ -340,22 +361,38 @@ async fn one_use_ids_competing_clients_and_verified_results() {
     let id = pending(&a, &server).await;
     assert_eq!(
         submit(&a, &server, id, b"incorrect fixture").await,
-        Incorrect
+        NewRequest
     );
     assert_eq!(submit(&b, &server, id, DISPOSABLE).await, Stale);
     let id = pending(&a, &server).await;
     assert_eq!(id, pending(&b, &server).await);
     let (release, gate) = oneshot::channel();
     source.lock().unwrap().release = Some(gate);
-    let (first, ()) = tokio::join!(submit(&a, &server, id, DISPOSABLE), async {
-        wait_for_acceptance(&source, 2).await;
-        assert_eq!(observe(&b, &server).await, Ok(Status::NotAwaiting));
-        assert_eq!(submit(&b, &server, id, DISPOSABLE).await, Busy);
-        release.send(()).unwrap();
-    });
-    assert_eq!(first, Unlocked);
-    assert_eq!(submit(&a, &server, id, DISPOSABLE).await, NoPending);
+    let left = submit(&a, &server, id, DISPOSABLE);
+    let right = submit(&b, &server, id, DISPOSABLE);
+    tokio::pin!(left, right);
+    let (rejected, observing) = tokio::select! {
+        result = &mut left => (result, right),
+        result = &mut right => (result, left),
+    };
+    assert_eq!(rejected, NoPending);
+    assert_eq!(observe(&b, &server).await, Ok(Status::NotAwaiting));
+    exchange(&b, &server).await;
+    source.lock().unwrap().replace();
+    let next = pending(&b, &server).await;
+    assert_ne!(id, next);
+    assert_eq!(submit(&b, &server, id, DISPOSABLE).await, Stale);
+    assert_eq!(submit(&b, &server, next, DISPOSABLE).await, Busy);
     assert_eq!(source.lock().unwrap().accepted, 2);
+    release.send(()).unwrap();
+    assert_eq!(observing.await, NewRequest);
+    let next = pending(&b, &server).await;
+    assert_eq!(
+        submit(&b, &server, next, DISPOSABLE).await,
+        ObservedUnlocked
+    );
+    assert_eq!(submit(&a, &server, next, DISPOSABLE).await, NoPending);
+    assert_eq!(source.lock().unwrap().accepted, 3);
     for failure in [Unavailable, Unknown] {
         source.lock().unwrap().replace();
         let id = pending(&a, &server).await;
@@ -368,34 +405,84 @@ async fn one_use_ids_competing_clients_and_verified_results() {
 }
 
 #[tokio::test]
-async fn expired_attempt_and_external_replacement_cannot_claim_success() {
+async fn disconnect_keeps_observation_until_timeout_and_releases_the_next_publication() {
     let (client, server) = tokio::join!(local(false), local(true));
     let source = Arc::new(std::sync::Mutex::new(Simulation::new([3; 8])));
     let (stop, task) =
         start_with_backend(&server, &[client.id()], Backend::Simulated(source.clone()));
-    for count in 1..=2 {
-        source.lock().unwrap().replace();
-        let id = pending(&client, &server).await;
-        let (release, gate) = oneshot::channel();
-        source.lock().unwrap().release = Some(gate);
-        let (result, ()) = tokio::join!(submit(&client, &server, id, DISPOSABLE), async {
-            wait_for_acceptance(&source, count).await;
-            if count == 1 {
-                source.lock().unwrap().replace();
-                release.send(()).unwrap();
-            } else {
-                // Keep the gate closed until the backend deadline drops the attempt.
-                let mut release = release;
-                timeout(REQUEST, release.closed()).await.unwrap();
-            }
-        });
-        assert_eq!(result, UnlockResult::Unknown);
-        if count == 1 {
-            assert_ne!(id, pending(&client, &server).await);
-        } else {
-            assert_eq!(observe(&client, &server).await, Ok(Status::Unavailable));
-        }
-    }
+    source.lock().unwrap().replace();
+    let id = pending(&client, &server).await;
+    let (mut release, gate) = oneshot::channel();
+    source.lock().unwrap().release = Some(gate);
+    let conn = connect(&client, address(&server), CONNECT).await.unwrap();
+    let (mut send, _recv) = conn.open_bi().await.unwrap();
+    send.write_all(UnlockRequest::new(id, DISPOSABLE).unwrap().frame().bytes())
+        .await
+        .unwrap();
+    send.finish().unwrap();
+    wait_for_acceptance(&source, 1).await;
+    conn.close(0u32.into(), b"");
+    source.lock().unwrap().replace();
+    let next = pending(&client, &server).await;
+    assert_eq!(
+        submit(&client, &server, next, DISPOSABLE).await,
+        UnlockResult::Busy
+    );
+    // With no release signal the worker keeps observing until its deadline.
+    timeout(REQUEST, release.closed()).await.unwrap();
+    assert_eq!(
+        submit(&client, &server, id, DISPOSABLE).await,
+        UnlockResult::Stale
+    );
+    assert_eq!(
+        submit(&client, &server, next, DISPOSABLE).await,
+        UnlockResult::ObservedUnlocked
+    );
+    assert_eq!(source.lock().unwrap().accepted, 2);
+    // A still-connected peer receives explicit Unknown on the same timeout.
+    source.lock().unwrap().replace();
+    let next = pending(&client, &server).await;
+    let (_held, gate) = oneshot::channel();
+    source.lock().unwrap().release = Some(gate);
+    assert_eq!(
+        submit(&client, &server, next, DISPOSABLE).await,
+        UnlockResult::Unknown
+    );
+    assert_eq!(observe(&client, &server).await, Ok(Status::Unavailable));
+    stop.send(()).unwrap();
+    task.await.unwrap();
+}
+
+#[tokio::test]
+async fn response_drain_does_not_reserve_the_next_publication() {
+    let (a, b, server) = tokio::join!(local(false), local(false), local(true));
+    let source = Arc::new(std::sync::Mutex::new(Simulation::new([4; 8])));
+    source.lock().unwrap().replace();
+    let (stop, task) = start_with_backend(
+        &server,
+        &[a.id(), b.id()],
+        Backend::Simulated(source.clone()),
+    );
+    let id = pending(&a, &server).await;
+    let held = connect(&a, address(&server), CONNECT).await.unwrap();
+    let (mut send, mut recv) = held.open_bi().await.unwrap();
+    let frame = UnlockRequest::new(id, b"renew fixture").unwrap().frame();
+    send.write_all(frame.bytes()).await.unwrap();
+    send.finish().unwrap();
+    assert_eq!(
+        timeout(REQUEST, receive(&mut recv)).await.unwrap().unwrap(),
+        Message::UnlockResult(UnlockResult::NewRequest)
+    );
+    // The first worker waits for peer close after FIN. Keep its connection open.
+    let next = pending(&b, &server).await;
+    assert_ne!(next, id);
+    assert_eq!(
+        submit(&b, &server, next, DISPOSABLE).await,
+        UnlockResult::ObservedUnlocked
+    );
+    assert!(held.close_reason().is_none());
+    assert_eq!(source.lock().unwrap().accepted, 2);
+    held.close(0u32.into(), b"");
     stop.send(()).unwrap();
     task.await.unwrap();
 }
@@ -422,7 +509,7 @@ async fn malformed_padding_is_rejected_before_local_acceptance() {
     assert_eq!(source.lock().unwrap().accepted, 0);
     assert_eq!(
         submit(&client, &server, id, DISPOSABLE).await,
-        UnlockResult::Unlocked
+        UnlockResult::ObservedUnlocked
     );
     stop.send(()).unwrap();
     task.await.unwrap();
@@ -559,7 +646,7 @@ async fn shutdown_closes_admission_and_allows_an_accepted_result_to_finish() {
         timeout(SHUTDOWN_GRACE, idle.closed()).await.unwrap();
         release.send(()).unwrap();
     });
-    assert_eq!(result, UnlockResult::Unlocked);
+    assert_eq!(result, UnlockResult::ObservedUnlocked);
     task.await.unwrap();
     assert_eq!(source.lock().unwrap().accepted, 1);
 }

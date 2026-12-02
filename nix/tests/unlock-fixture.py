@@ -152,6 +152,9 @@ def interact(action, identity="client"):
                    else b"The server could not verify the attempt.")
         answer(child, "incorrect" if action == "service-failed" else "vault", message, 5)
         Path(f"/run/{action}-verified").touch()
+    elif action == "observe-console":
+        answer(child, "incorrect", b"Target observed unlocked. Which attempt unlocked it is unknown.", 0)
+        Path("/run/observe-console-verified").touch()
     elif action == "correct":
         answer(child, "vault", b"Target observed unlocked.", 0)
     else:

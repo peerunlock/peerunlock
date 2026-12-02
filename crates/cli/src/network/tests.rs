@@ -31,11 +31,14 @@ async fn inconclusive_submission_response_is_unknown_and_never_retried() {
     for (response, fin) in [
         (vec![], true),
         (Message::Pong.frame(), true),
-        (vec![0, 0, 0, 3, 0x82, 5, 10], true),
-        (vec![0, 0, 0, 3, 0x82, 5, 0, 0], true),
+        (vec![0, 0, 0, 3, 0x82, 5, 8], true),
+        (vec![0, 0, 0, 3, 0x82, 5, 7, 0], true),
         (vec![0, 0, 0, 3, 0x82, 5], true),
         (vec![0xff; 4], true),
-        (Message::UnlockResult(UnlockResult::Unlocked).frame(), false),
+        (
+            Message::UnlockResult(UnlockResult::ObservedUnlocked).frame(),
+            false,
+        ),
     ] {
         let (result, ()) = tokio::join!(
             async {

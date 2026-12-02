@@ -8,7 +8,11 @@ implementation scope.
 ## Transport and trust
 
 - The transport uses Iroh authenticated QUIC streams with ALPN
-  `peerunlock/1`.
+  `peerunlock/1` for the initial public protocol. An unsupported ALPN fails
+  negotiation before application stream credit.
+- Pre-release development protocols are unstable. Historical builds can
+  negotiate the same ALPN and interpret result bytes differently. Never mix a
+  historical development binary with the current client or daemon.
 - Pairing is an explicit out-of-band exchange of public endpoint identities.
   The client pins the server identity and the server maintains an explicit
   allowlist of client identities. No trust on first use or remote enrollment.
@@ -57,7 +61,7 @@ through 0f. All hex vectors include the length prefix. In the unlock vector,
 | StatusResponse, not awaiting | Server → client | `[3, 1]` | `00 00 00 03 82 03 01` |
 | StatusResponse, awaiting | Server → client | `[3, 2, id]` | `00 00 00 14 83 03 02 50 00 01 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e 0f` |
 | UnlockRequest | Client → server | `[4, id, secret_field]` | `00 00 01 16 83 04 50 00 01 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e 0f 59 01 00 04 64 65 6d 6f` followed by `00 × 251` |
-| UnlockResult | Server → client | `[5, code]` | `00 00 00 03 82 05 00` (simulated success) |
+| UnlockResult | Server → client | `[5, code]` | `00 00 00 03 82 05 00` (observed target activation) |
 
 The ID is a definite 16-byte string. The secret field is a definite 256-byte
 string with the canonical CBOR header `59 01 00`. Its first byte gives the
@@ -65,9 +69,7 @@ passphrase length N (1–255). The next N bytes are the exact passphrase,
 including any embedded or trailing NUL. The remaining 255 − N bytes must all
 be zero. The vector encodes the four disposable bytes of `demo`. A zero
 inner length, a nonzero padding byte or any other field size fails validation
-before backend acceptance. The earlier, unreleased variable-size submission
-encoding is rejected. The public messages from Milestone 2.1 retain their
-`peerunlock/1` encodings.
+before backend acceptance.
 
 Every field is required in the specified order. Only definite arrays, byte
 strings and shortest integer and length encodings are accepted. IDs are present
@@ -80,9 +82,7 @@ bytes to the backend.
 Dispatch requires both a valid request and its FIN. Likewise the client accepts
 only the matching response followed by FIN. A reset, truncated header or
 payload, trailing byte or missing FIN fails the exchange. A second request
-requires a fresh connection. A Ping-only daemon can close an admitted stream
-on StatusRequest. The client reports the failed exchange without a disk-state
-inference or fallback to Ping.
+requires a fresh connection.
 
 ## Admission and deadlines
 
@@ -101,19 +101,19 @@ workers can deny service. Local acceptance has one slot and no secret queue.
 
 Endpoint binding and each dial/handshake have 20-second deadlines. Ping and
 status retain one 5-second exchange budget. The daemon allows 5 seconds from
-stream admission through request FIN. After accepting a submission it allows
+stream admission through request FIN. For an unlock frame it allows
 a 1-second local scan/submission budget (a single nonblocking send), up to
 60 seconds to observe the local result, then 5 seconds to send the result and observe
 client closure. On the client the submission stream has 5 seconds to open,
 5 seconds to write through FIN and 70 seconds to receive the complete result.
 The simulator retains its 2-second deadline. A production observation timeout
 produces unknown if a reply can still be sent. Disconnect and timeout have no
-cancellation effect on cryptsetup. Both runtime VM checks passed within these deadlines. Timing margin for slower LUKS settings remains unmeasured. SIGINT or
+cancellation effect on cryptsetup. Earlier runtime VM checks passed within these deadlines. Timing margin for slower LUKS settings remains unmeasured. SIGINT or
 SIGTERM stops daemon admission, cancels workers and closes the endpoint.
 
 A valid Pong confirms that the authenticated server processed the Ping. It
 conveys no disk or boot state. Direct and relay paths use the same wire format
-and trust checks. Incompatible wire changes require a new ALPN.
+and trust checks. After public release, incompatible wire changes require a new ALPN.
 
 ## Status and local request lifetime
 
@@ -149,37 +149,36 @@ server. An ID grants no authority.
    matching response bind the result to the attempt without a result-side ID.
 
 An authorized client may submit directly if it knows the current ID. Status
-observation grants neither a reservation nor authorization. A legacy peer may
-close on an unsupported message. Once writing starts, an unexpected response,
+observation grants neither a reservation nor authorization. Once writing starts, an unexpected response,
 reset, timeout or lost result leaves the outcome unknown.
 
 ## Acceptance, duplicates and results
 
-The simulator validates the ID, consumes its right to submit and marks the
-target active under one mutex shared with request lifecycle events. It models
-the local handoff there. No secret is held during the subsequent completion
-wait. While active, status reports no submittable request and any submission
-receives busy. After completion, the consumed ID can never be accepted again.
-Neither an additional attempt identifier nor a replay database is needed.
+Status can expose a new eligible publication while the preceding submission
+is still being observed. Under the target mutex the daemon checks eligibility,
+ID and supported bytes, then tries to acquire the one transaction permit.
+A competing eligible submission receives `Busy` immediately. The daemon
+holds the permit through retirement, local handoff and bounded observation.
+It releases the permit before writing the result. There is no submission queue.
 
-| Code | Meaning | Effect on request |
+Each complete UnlockResult frame is `00 00 00 03 82 05` followed by its one-byte code.
+
+| Code | Result | Meaning |
 | --- | --- | --- |
-| 0 | Confirmed unlock attributable to this attempt | Complete and remove request. Boot completion is separate. |
-| 1 | Backend confirmed incorrect passphrase | Retire the ID. A still-pending request gets a fresh ID for a fresh interactive attempt. |
-| 2 | The ID differs from the current eligible request | Leave the current request intact. |
-| 3 | No eligible remote unlock request | Reject without local delivery. This includes an already mapped target and a still-visible retired publication. |
-| 4 | Local backend temporarily busy | Reject immediately. A status check or outcome observation can hold the same lock as acceptance. |
-| 5 | Backend unavailable or a known local operation failure | No success or incorrect-passphrase inference. The simulator invalidates continuity on local failure. |
-| 6 | Backend cannot verify this attempt's outcome | Invalidate uncertain state. Preserve a separately observed replacement or withdrawal. |
-| 7 | Configured target observed unlocked, cause unverified | Point-in-time mapping observation. CLI exit 0 with unknown cause (previously exit 6). Complete frame `00 00 00 03 82 05 07`. |
-| 8 | A fresh, independently validated password request exists | A fresh interaction may submit. Complete frame `00 00 00 03 82 05 08`. |
-| 9 | Passphrase representation unsupported by backend | No local handoff or retirement. Complete frame `00 00 00 03 82 05 09`. |
+| 0 | ObservedUnlocked | The configured mapping was observed open. Its cause and boot completion are unknown. |
+| 1 | NewRequest | A fresh, independently validated request exists. The operator can start a new interaction. |
+| 2 | Stale | The ID differs from the current eligible request. That request remains eligible. |
+| 3 | NoPending | No eligible remote request exists. This includes an already mapped target and a still-visible retired publication. |
+| 4 | Busy | The acceptance mutex is held, or an eligible submission found an active transaction. Rejected immediately without retirement or delivery. |
+| 5 | Unavailable | The backend is unavailable or a local operation failed. The request may already be retired after a failed final check or send. |
+| 6 | UnsupportedPassphrase | The backend cannot represent these bytes. Rejected before local handoff or retirement. |
+| 7 | Unknown | The backend could not verify the outcome. Retirement stands. Inspect the target independently. |
 
-The systemd backend issues a fresh 128-bit ID using Linux getrandom for each newly recognized request and after daemon restart. Randomness failure prevents submission. Its continuity check covers publisher PID/start ticks, request and socket names and inodes, request change time and expiry. Loss of observed continuity invalidates the pending ID. Production codes 7 and 8 report local observations. Systemd cannot establish the causal evidence required for codes 0 and 1. Older decoders reject the new codes as unknown outcomes after submission. The 282-byte secret-bearing frame and every earlier encoding are unchanged.
+The systemd backend issues a fresh 128-bit ID using Linux getrandom for each newly recognized request and after daemon restart. Randomness failure prevents submission. Its continuity check covers publisher PID/start ticks, request and socket names and inodes, request change time and expiry. Loss of observed continuity invalidates the pending ID.
 
 An interrupted client before writing reports that the passphrase was not
 submitted. After writing may have begun, cancellation stops waiting. It cannot
-recall bytes or stop a local operation. An explicit code 6 and an interrupted
+recall bytes or stop a local operation. An explicit code 7 and an interrupted
 exchange have distinct diagnostics and both exit unknown. Never automatically
 retry. For a new attempt the operator starts a new command, observes current
 status and enters a passphrase again. See [CLI exit codes](USER-FLOWS.md#2-unlocking).

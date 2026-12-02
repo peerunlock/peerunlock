@@ -120,21 +120,22 @@ or an uncatchable kill can prevent restoration.
 The client dials the same verified ID again. Changes to enrollment during
 entry cannot redirect it. The daemon independently checks authorization and
 the current request. Multiple clients may have seen the same ID. At most one
-can submit an accepted attempt for it. An incorrect passphrase requires a new
+can submit an accepted attempt for it. Status and passphrase entry reserve
+nothing. Another eligible submission can receive a busy rejection while the
+daemon observes an earlier handoff. A fresh password request requires a new
 invocation and fresh input. Cancellation after submission cannot recall an
 attempt. If an outcome is unknown, check locally before deciding what to do.
 
 | Unlock exit | Meaning |
 | --- | --- |
-| 0 | Target verified open. The message distinguishes attributed success from observed unlock with unknown cause. Boot completion is separate. |
+| 0 | The daemon observed the configured target open. The cause and boot completion are unknown. |
 | 1 | Before submission, status, authorization, input, setup or connection failed, or there was no eligible remote unlock request. |
 | 2 | Invalid command syntax. |
-| 3 | Server confirmed an incorrect passphrase. |
 | 4 | The server rejected the submission. Its message distinguishes a stale ID, no eligible remote request, temporary backend contention, local failure and a NUL byte unsupported by systemd. |
 | 5 | Outcome unknown, either reported by the server or because a valid result was lost after writing may have started. |
 | 7 | A new password request is pending. Start a fresh interaction if appropriate. |
 
-Milestone 3.1 changed the experimental observed-unlocked exit from 6 to 0. Wire result 7 and its lack of causal attribution are unchanged.
+Exit 3 belongs to aggregate `status` when some queries succeed and others fail.
 
 A copied server identity can impersonate the enrolled peer. Authentication alone
 cannot establish physical safety or boot integrity. Keep local console recovery
@@ -186,13 +187,13 @@ An authenticated `status unavailable` counts as a valid response.
 
 | Situation | Expected behavior |
 | --- | --- |
-| Incorrect passphrase | Systemd may issue a fresh prompt. Report renewal or unknown unless a backend can confirm the cause. |
+| Incorrect passphrase | Systemd may issue a fresh prompt. The daemon reports the new request or an inconclusive outcome if the target remains locked. |
 | Unreachable server | Report failure to reach the server; do not prompt for a secret. |
 | Unauthorized client | Reject the request without accepting a secret. |
 | Wrong server identity | Abort; never silently accept the new identity. |
 | No eligible remote unlock request | Exit before prompting if seen at status, or report rejection if eligibility changed during entry. A retired publication can still be visible locally. |
 | Direct connection unavailable | Use encrypted relay fallback when available. |
-| Local or concurrent remote unlock | Recheck the target/request; do not claim this attempt unlocked it without evidence. |
+| Local or concurrent remote unlock | Report the observed target or request state. A verified mapping can result from an independent console answer. |
 | Disconnect after submission | Report unlock result unknown; do not automatically resend the passphrase. |
 | Already online (presence enabled) | Report no remote unlock available; do not prompt for a secret. |
 | Remote unlocking unavailable | Preserve normal local console unlocking and recovery. |

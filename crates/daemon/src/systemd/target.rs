@@ -188,6 +188,21 @@ pub(super) fn verify_dm(sys: &Path, name: &str, uuid: &str, source: &str) -> io:
 }
 
 #[cfg(test)]
+impl Target {
+    // The missing source path makes a real observation inconclusive without accessing a device.
+    pub(super) fn unavailable_fixture() -> Self {
+        Self {
+            source: PathBuf::new(),
+            name: String::new(),
+            executable: tempfile::tempfile().unwrap(),
+            id: String::new(),
+            uuid: String::new(),
+            source_node: tempfile::tempfile().unwrap(),
+        }
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -203,15 +218,10 @@ mod tests {
         let record = dir.path().join("record");
         let state = Tracker::open(&record, rustix::process::geteuid().as_raw()).unwrap();
         // Neither lock error should reach target validation or start a handoff.
-        let target = Target {
-            source: PathBuf::new(),
-            name: String::new(),
-            executable: tempfile::tempfile().unwrap(),
-            id: String::new(),
-            uuid: String::new(),
-            source_node: tempfile::tempfile().unwrap(),
-        };
-        let backend = Arc::new(Mutex::new(Systemd { target, state }));
+        let backend = Arc::new(Mutex::new(Systemd {
+            target: Target::unavailable_fixture(),
+            state,
+        }));
         let history = fs::read(&record).unwrap();
         let held = backend.lock().unwrap();
         assert!(matches!(

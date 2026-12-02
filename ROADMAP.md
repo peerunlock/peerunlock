@@ -123,6 +123,10 @@ be needed. No stored disk-unlocking credentials are required.
       Quick passed both smoke boots in an overall 86.28 s wall time.
       The subsequent comprehensive `nix flake check -L` passed in 43.68 s.
       [A4.2 qualification](review/16-quick-qualification.md)
+- [ ] Review and qualify simplification Stage B. The daemon now holds one transaction
+      through observation and both endpoints use the initial `peerunlock/1` wire format. Run the locked
+      comprehensive gate first on this changed Rust source and record its timing.
+      [Implementation and qualification handoff](review/18-concurrency-and-protocol.md)
 - [ ] Qualify the published NixOS 26.11 release and requalify the locked
       development baseline at release time. [Baseline procedure](CONTRIBUTING.md#qualify-a-nixpkgs-baseline)
 - [ ] Document setup, pairing, key rotation, revocation, failure modes and

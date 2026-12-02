@@ -22,6 +22,7 @@ use std::{
     time::{Duration, Instant},
 };
 use target::Target;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use zeroize::Zeroizing;
 
 fn invalid() -> io::Error {
@@ -119,7 +120,7 @@ struct Tracker {
     record: File,
     consumed: Vec<Consumed>,
     pending: Option<([u8; 16], Request)>,
-    last_attempt: Option<[u8; 16]>,
+    transaction: Arc<Semaphore>,
     broken: bool,
 }
 
@@ -151,7 +152,7 @@ impl Tracker {
             consumed,
             record,
             pending: None,
-            last_attempt: None,
+            transaction: Arc::new(Semaphore::new(1)),
             broken: false,
         })
     }
@@ -195,27 +196,28 @@ impl Tracker {
         snapshot: io::Result<Snapshot>,
         proc_root: &Path,
         recheck: impl FnOnce() -> io::Result<Snapshot>,
-    ) -> Result<(), UnlockResult> {
-        let result = match self.refresh(snapshot, proc_root) {
-            Ok(Status::Awaiting(current)) if current != id => UnlockResult::Stale,
+    ) -> Result<OwnedSemaphorePermit, UnlockResult> {
+        match self.refresh(snapshot, proc_root) {
+            Ok(Status::Awaiting(current)) if current != id => return Err(UnlockResult::Stale),
             Ok(Status::Awaiting(_)) if passphrase.contains(&0) => {
-                UnlockResult::UnsupportedPassphrase
+                return Err(UnlockResult::UnsupportedPassphrase);
             }
-            Ok(Status::Awaiting(_)) => {
-                if self.submit(id, passphrase, deadline, recheck).is_ok() {
-                    return Ok(());
-                }
-                UnlockResult::Unavailable
-            }
-            Ok(Status::NotAwaiting) => UnlockResult::NoPending,
-            _ => UnlockResult::Unavailable,
-        };
-        Err(result)
+            Ok(Status::Awaiting(_)) => {}
+            Ok(Status::NotAwaiting) => return Err(UnlockResult::NoPending),
+            _ => return Err(UnlockResult::Unavailable),
+        }
+        let transaction = self
+            .transaction
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| UnlockResult::Busy)?;
+        self.submit(passphrase, deadline, recheck)
+            .map_err(|_| UnlockResult::Unavailable)?;
+        Ok(transaction)
     }
 
     fn submit(
         &mut self,
-        id: [u8; 16],
         passphrase: &[u8],
         deadline: Instant,
         recheck: impl FnOnce() -> io::Result<Snapshot>,
@@ -230,7 +232,6 @@ impl Tracker {
         self.broken = true;
         self.record.write_all(&used.bytes())?;
         self.consumed.push(used);
-        self.last_attempt = Some(id);
         self.broken = false;
         // Rescan after retiring the ID. Never substitute a newer request's peer.
         let Snapshot::Pending(current) = recheck()? else {
@@ -248,13 +249,9 @@ impl Tracker {
 
     fn observation(
         &mut self,
-        id: [u8; 16],
         snapshot: io::Result<Snapshot>,
         proc_root: &Path,
     ) -> Option<UnlockResult> {
-        if self.last_attempt != Some(id) {
-            return Some(UnlockResult::Unknown);
-        }
         let mapped = matches!(snapshot, Ok(Snapshot::Mapped));
         match self.refresh(snapshot, proc_root) {
             Ok(_) if mapped => Some(UnlockResult::ObservedUnlocked),
@@ -332,16 +329,19 @@ impl Systemd {
             Path::new("/proc"),
             || Self::snapshot(target, deadline),
         ) {
-            Ok(()) => Submission::Observe(source.clone(), id),
+            Ok(transaction) => Submission::Observe(source.clone(), transaction),
             Err(result) => Submission::Immediate(result),
         }
     }
 
-    pub async fn observe(source: Arc<Mutex<Self>>, id: [u8; 16]) -> UnlockResult {
+    pub async fn observe(
+        source: Arc<Mutex<Self>>,
+        _transaction: OwnedSemaphorePermit,
+    ) -> UnlockResult {
         loop {
             if let Ok(mut locked) = source.try_lock() {
                 let snapshot = Self::snapshot(&locked.target, Instant::now() + LOCAL_SUBMISSION);
-                if let Some(result) = locked.state.observation(id, snapshot, Path::new("/proc")) {
+                if let Some(result) = locked.state.observation(snapshot, Path::new("/proc")) {
                     return result;
                 }
             }

@@ -335,8 +335,6 @@ async fn run_unlock(ep: &Endpoint, addr: iroh::EndpointAddr) -> Result<ExitCode,
         _ = cancelled => Err(network::OutcomeUnknown),
     };
     let (code, message) = match outcome {
-        Ok(UnlockResult::Unlocked) => (0, "Disk unlocked."),
-        Ok(UnlockResult::Incorrect) => (3, "Incorrect passphrase."),
         Ok(UnlockResult::Stale) => (4, "Stale unlock request."),
         Ok(UnlockResult::NoPending) => (4, "No eligible remote unlock request."),
         Ok(UnlockResult::Busy) => (4, "Local backend temporarily busy."),
