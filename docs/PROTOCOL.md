@@ -34,6 +34,8 @@ and its limitations are described in the threat model. Externally managed
 identity credentials are part of the MVP; TPM-specific provisioning and remote
 attestation are not protocol requirements for the MVP.
 
+The daemon configures direct UDP sockets independently of the Iroh preset. N0 retains public lookup, publication and relay transport. Minimal uses direct IP transport. The daemon accepts handshakes as soon as the local endpoint binds. A client using `--direct-addr` supplies a numeric route to its expected ID with Minimal on both status and submission connections. [Listener architecture and pinned source](../review/22-network-listeners.md)
+
 Relay-backed operation is expected in production. The manual lab qualified production discovery and encrypted boot with external peer UDP blocked. The status path describes the sampled connection. During `unlock` the client closes its status connection before prompting and authenticates a fresh connection for submission. The two paths can differ. Direct production NAT traversal remains unverified. [Production-network qualification](../review/06-production-network.md)
 
 ## Implemented frames

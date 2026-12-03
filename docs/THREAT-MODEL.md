@@ -14,6 +14,14 @@ Secure Boot verifies only the components covered by the configured trust chain; 
 
 Peer authentication does not prove physical location, boot integrity or possession of the original hardware. Do not approve unexpected unlocks. Remote attestation is out of scope for the MVP.
 
+## Listener exposure
+
+A predictable UDP port makes a reachable initrd easier to locate and target. The client still authenticates its expected server, and the daemon checks the authenticated client against its allowlist before granting application stream credit. SEC-002's transport resource-exhaustion risk and the 64 MiB containment and restart policy still apply.
+
+Binding a specific local IP selects a destination address for incoming UDP. An OS can deliver packets addressed to that IP through another NIC. Physical-interface binding, filtering ingress with OS firewall rules and selecting outbound routes are separate controls. Administrators manage those controls. Restricting direct listeners leaves DNS, HTTPS and relay TCP connections subject to the host's routing policy.
+
+In the default mode, the signed public record associates the endpoint identity with relay URLs. The publisher's default filter omits direct IP candidates. Providers can observe source addresses, identifiers and timing. Transport peers can receive direct connection candidates. With `directOnly = true`, peers with a reachable UDP route can still exchange QUIC packets and path probes across a LAN, VPN or the public internet and observe addressing metadata. Egress filtering, interface restrictions and anonymity require separate controls. [Pinned transport findings](../review/22-network-listeners.md)
+
 ## Requirements
 
 - Never place a disk secret or client private key in the initramfs or Nix store.

@@ -75,12 +75,12 @@ let
       RestartSec = "8s";
     };
   };
-  override = system (valid // { package = pkgs.hello; directBind = "127.0.0.1:4477"; }) {
+  override = system (valid // { package = pkgs.hello; listenPort = 0; listenAddresses = [ "127.0.0.1" "::1" ]; directOnly = true; }) {
     boot.initrd.systemd.package = otherSystemd;
     boot.initrd.systemd.services.peerunlock = adminPolicy;
   };
   overrideArgs = lib.splitString " " override.boot.initrd.systemd.services.peerunlock.serviceConfig.ExecStart;
-  bindValue = directBind: (system (valid // { inherit directBind; }) {}).boot.initrd.services.peerunlock.directBind;
+  withAddresses = listenAddresses: system (valid // { inherit listenAddresses; }) {};
 in
 assert !(disabled.boot.initrd.systemd.services ? peerunlock);
 assert !(enabled.systemd.services ? peerunlock);
@@ -103,6 +103,9 @@ assert !(builtins.tryEval (system (valid // {
   authorizedPeers.laptop = "malformed";
 }) {}).boot.initrd.services.peerunlock.authorizedPeers.laptop).success;
 assert lib.all rejected [
+  (withAddresses [])
+  (withAddresses [ "::1" "::1" ])
+  (withAddresses [ "0.0.0.0" "127.0.0.1" ])
   (system (valid // { target = null; }) {})
   (system (valid // { target = "unknown"; }) {})
   (system (valid // { authorizedPeers = {}; }) {})
@@ -137,10 +140,14 @@ assert lib.all (dest: rejected (system appended { boot.initrd.secrets.${dest} = 
     "/elsewhere/../etc/peerunlock/identity" "/.initrd-secrets/etc/peerunlock" ];
 assert builtins.elem (builtins.toJSON "${pkgs.hello}/bin/peerunlockd") overrideArgs;
 assert builtins.elem (builtins.toJSON "${otherSystemd}/bin/.systemd-cryptsetup-wrapped") overrideArgs;
-assert builtins.elem (builtins.toJSON "127.0.0.1:4477") overrideArgs;
+assert lib.hasSuffix (lib.concatStringsSep " " (map builtins.toJSON
+  [ "--listen-port" "0" "--listen-address" "127.0.0.1" "--listen-address" "::1" "--direct-only" ]))
+  override.boot.initrd.systemd.services.peerunlock.serviceConfig.ExecStart;
 assert lib.attrsets.matchAttrs adminPolicy override.boot.initrd.systemd.services.peerunlock;
-assert bindValue "[::1]:4477" == "[::1]:4477";
-assert !(builtins.tryEval (bindValue "::1:4477")).success;
+assert lib.all (ip: !(builtins.tryEval (builtins.deepSeq
+  (withAddresses [ ip ]).boot.initrd.services.peerunlock.listenAddresses true)).success)
+  [ "host" "[::1]" "fe80::1%eth0" "192.0.2.1/24" ];
+assert cfg.listenPort == 61212 && cfg.listenAddresses == [ "0.0.0.0" "::" ] && !cfg.directOnly;
 assert cfg.package.outPath == (if daemonOverride == null then peerunlockd else daemonOverride).outPath;
 assert !(enabled.system.preSwitchChecks ? peerunlockIdentity);
 assert service.unitConfig.DefaultDependencies == false;
@@ -197,7 +204,8 @@ pkgs.runCommand "peerunlock-initrd-module" {
   assert command(units / "peerunlock.service") == [
       "${daemon}", "--identity-file", "${runtime}", "serve", "--luks-uuid", "${uuid}",
       "--mapping", "cryptroot", "--systemd-cryptsetup", "${requester}",
-      "--authorized-peer", "${clients.laptop}", "--authorized-peer", "${clients.spare}"]
+      "--authorized-peer", "${clients.laptop}", "--authorized-peer", "${clients.spare}",
+      "--listen-port", "61212", "--listen-address", "0.0.0.0", "--listen-address", "::"]
   files = {"/" + str(Path(p)) for p in Path("members").read_text().splitlines()}
   for path in ["${daemon}", "${launcher}", "${requester}",
                "${initrd.package}/lib/systemd/systemd-resolved",

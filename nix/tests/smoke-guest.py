@@ -85,11 +85,15 @@ def verify(sid, volumes, remote):
     assert Path(swap.split()[0]).samefile("/dev/mapper/cryptswap") and int(swap.split()[2]) > 0
     run("systemctl", "is-active", "--quiet", "multi-user.target")
     assert subprocess.run(["pgrep", "-x", "peerunlockd"]).returncode == 1
-    assert not run("ss", "-Haun", "sport = :4477").strip()
+    assert not run("ss", "-Haun", "sport = :61212").strip()
     assert not Path("/run/credentials/peerunlock.service/identity").exists()
     started = bool(run("journalctl", "-q", "-b", "-o", "cat", "UNIT=peerunlock.service",
                        "MESSAGE_ID=39f53479d3a045ac8e11786248231fbf").strip())
     assert not remote or started, "missing initrd peerunlock.service start"
+    if remote:
+        journal = run("journalctl", "-q", "-b", "-u", "peerunlock", "-o", "cat").splitlines()
+        assert b"UDP listen addresses [0.0.0.0, ::], port 61212, mode direct and relay" in journal
+        assert b"Bound UDP sockets: [0.0.0.0:61212, [::]:61212]" in journal
     extent = retirement_extent(Path("/run/peerunlockd.attempt"), remote, started)
     print(boot_id, extent)
 

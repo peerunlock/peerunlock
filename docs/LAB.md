@@ -88,6 +88,30 @@ The private state directory holds `disk.qcow2`, `code.fd`, `vars.fd`, the guest 
 
 Operations lock the directory. QEMU inherits the locked disk descriptor and opens that file as a standalone qcow2 image with backing disabled. The serial and QMP sockets are local. Management checks the QMP peer UID and VM UUID. Creation failure leaves an incomplete lab for explicit disposal. A concurrent foreground install reports a busy operation. Destruction checks the directory, manifest, file identities, types, links, private modes and complete filename inventory before unlinking fixed names. Leave evidence files **outside** the lab directory. A moved, copied, damaged or mixed directory requires manual inspection. A stray socket after an emulator crash blocks start and destruction. Check its owner and confirm it has no listener with `ss -xlpn` before removing that specific stale socket. For disposal, run `nix run .#lab -- destroy --confirm LAB_UUID` on the host and `pu unpair lab` on the laptop. Destruction unlinks the VM files. Copies, snapshots and backups retain extractable identities.
 
+## Listener milestone acceptance
+
+Use one unrestricted boot and one enforced relay-only boot from a separate internet-connected client. Reuse enrolled installations that contain the **daemon and initrd from the checkout under test**. Starting an older lab boots its saved disk. If needed, use the existing creation and verified enrollment procedure above with separate state directories.
+
+On the KVM host, start the appropriate installation. On the laptop, substitute its verified alias for `lab` or `relay-lab`. Keep the root console prompt unanswered.
+
+```fish
+# KVM host, first installation
+nix run .#lab -- start
+# Client laptop
+pu status lab
+pu unlock lab
+echo $status
+
+# KVM host, second installation
+nix run .#lab -- --state "$HOME/.local/state/peerunlock/relay-lab" start
+# Client laptop
+pu status relay-lab
+pu unlock relay-lab
+echo $status
+```
+
+Require authenticated pending status, one interactive submission and independent stage-2 root, swap, retirement and service-cleanup evidence on each boot. Collect the stage-1 `Bound UDP sockets` journal line and confirm port 61212. On the enforced boot require relay status, filter-before-daemon journal ordering, installed dual-stack rules and counters. The detailed evidence commands are in steps 3 and 4 below. Record the exact outcome, revisions, pins, boot IDs and sampled path. An unrestricted status may report relay. This milestone requires two public boots in total.
+
 ## Manual network qualification
 
 1. Keep the host on the home network. Start the installed guest. Record UTC time on the host immediately before `start` and on the laptop when authenticated pending first appears. Account for clock skew and polling delay. On the console observe the root cryptsetup prompt and leave it unanswered. Run these commands from the laptop on home Wi-Fi.
@@ -107,7 +131,7 @@ Operations lock the directory. QEMU inherits the locked disk descriptor and open
 
 3. For the relay run use the `--relay-only` installation and its verified alias. The locked Iroh 1.5.0 N0 preset publishes/resolves via HTTPS and DNS and selects n0's production relays. Native direct paths carry QUIC over UDP on IPv4 or IPv6. The native relay client tunnels packets over a TLS WebSocket/TCP connection. UDP QUIC address discovery at the relay can be blocked while relay data still uses TCP. [N0 preset](https://github.com/n0-computer/iroh/blob/v1.5.0/iroh/src/endpoint/presets.rs) · [Endpoint transports](https://github.com/n0-computer/iroh/blob/v1.5.0/iroh/src/endpoint.rs) · [Relay client](https://github.com/n0-computer/iroh/blob/v1.5.0/iroh-relay/src/client.rs) · [Relay and address discovery](https://docs.rs/iroh-relay/1.5.0/iroh_relay/)
 
-   The restricted initrd applies its nftables `inet` input and output chains before PeerUnlock can start. Filter failure prevents remote service startup and preserves console unlock. On non-loopback interfaces both families drop peer UDP. Only IPv4 DHCP to the configured SLIRP gateway/broadcast and DNS to its resolver, plus their replies, are exempt. TCP remains available. The guest uses DHCPv4, the NAT-provided route and DNS, loaded virtio Ethernet driver and host-backed UTC RTC. The restriction persists through root handoff and applies to every cold boot of that lab. The normal lab has no relay filter. Neither mode sets `directBind`, forwards ports or changes host networking.
+   The restricted initrd applies its nftables `inet` input and output chains before PeerUnlock can start. Filter failure prevents remote service startup and preserves console unlock. On non-loopback interfaces both families drop peer UDP. Only IPv4 DHCP to the configured SLIRP gateway/broadcast and DNS to its resolver, plus their replies, are exempt. TCP remains available. The guest uses DHCPv4, the NAT-provided route and DNS, loaded virtio Ethernet driver and host-backed UTC RTC. The restriction persists through root handoff and applies to every cold boot of that lab. The normal lab has no relay filter. Both modes use the default UDP listeners and public discovery. The lab forwards no ports and leaves host networking untouched.
 
    Save `lab status --network` from the host while locked and while the laptop waits at the unlock prompt. If practical sample around submission too. Save the same boot's filter journal, installed rules and counters at the console. Check that the journal shows the rules **before** daemon startup, and verify the only UDP exceptions against the actual gateway/resolver. Require a real interactive submission, independent encrypted-root and swap verification, and no console entry on that boot. Record the client result separately. The reported path belongs to the sampled status connection. The unlock command closes its own status connection before prompting and opens a fresh authenticated connection for submission. In an unrestricted lab, record the submission path as unmeasured unless independently observed. NAT flow snapshots can miss short connections. A status path label, NAT alone or a drop counter alone cannot establish the submission path. The inference comes from the enforced dual-stack policy across the exchange and successful delivery using the locked transport. If the rules, ordering or delivery cannot be established, record relay submission as unverified.
 

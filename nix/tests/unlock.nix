@@ -43,7 +43,7 @@ in pkgs.testers.runNixOSTest {
     systemd.services.peerunlock-test.serviceConfig = {
       LimitCORE = 0;
       EnvironmentFile = "/run/test-allowlist";
-      ExecStart = "${packages.peerunlockd}/bin/peerunlockd --identity-file /run/server.key serve --direct-bind ${config.networking.primaryIPAddress}:4477 --authorized-peer $CLIENT_ID --luks-uuid ${vault} --mapping vault --systemd-cryptsetup ${requester}";
+      ExecStart = "${packages.peerunlockd}/bin/peerunlockd --identity-file /run/server.key serve --listen-address ${config.networking.primaryIPAddress} --listen-port 4477 --direct-only --authorized-peer $CLIENT_ID --luks-uuid ${vault} --mapping vault --systemd-cryptsetup ${requester}";
     };
   };
 

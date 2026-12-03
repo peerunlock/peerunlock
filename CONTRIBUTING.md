@@ -192,12 +192,13 @@ The initrd-module check evaluates positive and negative configurations, runs the
 
 The connectivity check supports x86_64-linux and aarch64-linux. It boots two
 QEMU guests on the test VLAN and runs the packaged executables as ordinary
-users. The harness exchanges only runtime-generated public IDs. The daemon's
-`serve --direct-bind IP:PORT` and the client's `ping`, `status` and `unlock` with `--direct-addr IP:PORT`
-use Iroh's Minimal preset for deterministic reachability without public DNS,
-discovery or relays. The IP is a routing hint. The expected cryptographic
-identity, full handshake, allowlist and protocol limits still apply. Omitting
-these options selects the normal N0 preset. The test exercises success by
+users. The harness exchanges only runtime-generated public IDs. The server uses N0 and the
+default UDP port with IPv6 sockets disabled for its service, first with a specific address and
+then with the default wildcard configuration. The client's `--direct-addr IP:PORT`
+uses Minimal and authenticates its expected ID over the isolated VLAN.
+The smoke uses an N0 initrd on that LAN for remote unlock and a separate
+disconnected boot for console recovery. Installed and runtime encrypted-device
+fixtures explicitly select direct-only service. The test exercises success by
 alias and ID, backend-unavailable status, unlock exiting before input, rejection, selective revocation
 after daemon restart and local removal.
 

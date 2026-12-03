@@ -1,6 +1,6 @@
-//! Real QUIC endpoints on loopback. No relay or address lookup services.
+//! Real QUIC exchanges on loopback. Preset inspection needs no reachable public service.
 use super::*;
-use crate::backend::simulator::Simulation;
+use crate::{backend::simulator::Simulation, listeners::Listeners};
 use iroh::{
     EndpointAddr, SecretKey,
     endpoint::{ConnectError, ConnectingError, ConnectionError, TransportErrorCode, presets},
@@ -19,16 +19,22 @@ const FIRST: [u8; 16] = [1; 16];
 const NEXT: [u8; 16] = [2; 16];
 
 async fn local(server: bool) -> Endpoint {
+    if server {
+        return local_server(SecretKey::generate()).await;
+    }
     let builder = Endpoint::builder(presets::Minimal)
         .clear_ip_transports()
         .bind_addr("127.0.0.1:0")
         .unwrap();
-    let builder = if server {
-        builder.alpns(vec![ALPN.to_vec()])
-    } else {
-        builder
-    };
     bind(builder, SecretKey::generate()).await.unwrap()
+}
+
+async fn local_server(key: SecretKey) -> Endpoint {
+    Listeners::new(0, vec!["127.0.0.1".parse().unwrap()], true)
+        .unwrap()
+        .bind(key)
+        .await
+        .unwrap()
 }
 
 fn address(server: &Endpoint) -> EndpointAddr {
@@ -532,12 +538,7 @@ async fn restart_invalidates_observation_and_rechecks_authorization() {
     for boot in [1, 2] {
         // Keep the pinned identity across restarts. Let the OS allocate each
         // listener's port so startup doesn't depend on reuse of the old socket.
-        let builder = Endpoint::builder(presets::Minimal)
-            .clear_ip_transports()
-            .bind_addr("127.0.0.1:0")
-            .unwrap()
-            .alpns(vec![ALPN.to_vec()]);
-        let server = bind(builder, key.clone()).await.unwrap();
+        let server = local_server(key.clone()).await;
         let source = Simulation::with_status(Status::Awaiting([boot; 16]));
         let peers = if boot == 1 {
             vec![retained.id(), revoked.id()]
@@ -600,4 +601,166 @@ async fn shutdown_closes_admission_and_allows_an_accepted_result_to_finish() {
     assert_eq!(result, UnlockResult::ObservedUnlocked);
     task.await.unwrap();
     assert_eq!(source.lock().unwrap().accepted, 1);
+}
+
+#[tokio::test]
+async fn restricted_ip_sockets_and_connectivity_mode_are_independent() {
+    use std::net::{Ipv4Addr, UdpSocket};
+    let ip = Ipv4Addr::LOCALHOST;
+    let peer = SecretKey::generate().public().to_string();
+    for direct_only in [true, false] {
+        let mut args = vec![
+            "serve",
+            "--authorized-peer",
+            &peer,
+            "--listen-address",
+            "127.0.0.1",
+            "--listen-port",
+            "0",
+        ];
+        if direct_only {
+            args.push("--direct-only");
+        }
+        let options = crate::serve_command().try_get_matches_from(args).unwrap();
+        let server = crate::listeners_from_args(&options)
+            .unwrap()
+            .bind(SecretKey::generate())
+            .await
+            .unwrap();
+        let bound = server.bound_sockets();
+        assert_eq!(bound.len(), 1);
+        assert_eq!(bound[0].ip(), ip);
+        assert_ne!(bound[0].port(), 0);
+        assert_eq!(
+            UdpSocket::bind(bound[0]).unwrap_err().kind(),
+            std::io::ErrorKind::AddrInUse
+        );
+        // The same port is still available on another local IPv4 address.
+        UdpSocket::bind((Ipv4Addr::new(127, 0, 0, 2), bound[0].port())).unwrap();
+        assert_eq!(
+            server.address_lookup().unwrap().len(),
+            if direct_only { 0 } else { 3 }
+        );
+        // Inspect the preset's actual relay map before closing this disposable endpoint.
+        for url in iroh::endpoint::default_relay_mode()
+            .relay_map()
+            .urls::<Vec<_>>()
+        {
+            assert_eq!(server.remove_relay(&url).await.is_some(), !direct_only);
+        }
+        if direct_only {
+            use iroh::Watcher;
+            let mut watcher = server.watch_addr();
+            let info = timeout(REQUEST, async {
+                let mut info = watcher.get();
+                while info.ip_addrs().next().is_none() {
+                    info = watcher.updated().await.unwrap();
+                }
+                info
+            })
+            .await
+            .unwrap();
+            assert_eq!(info.ip_addrs().copied().collect::<Vec<_>>(), bound);
+            assert_eq!(info.relay_urls().count(), 0);
+        }
+        server.close().await;
+    }
+}
+
+#[tokio::test]
+async fn required_bind_errors_fail_startup() {
+    use std::net::{Ipv4Addr, UdpSocket};
+    let occupied = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let port = occupied.local_addr().unwrap().port();
+    let config = Listeners::new(port, vec![Ipv4Addr::LOCALHOST.into()], false).unwrap();
+    let error = config.bind(SecretKey::generate()).await.unwrap_err();
+    assert!(
+        error.contains("cannot bind UDP") && error.contains(&port.to_string()),
+        "{error}"
+    );
+
+    let ip = "192.0.2.254".parse().unwrap();
+    let error = Listeners::new(0, vec![ip], true)
+        .unwrap()
+        .bind(SecretKey::generate())
+        .await
+        .unwrap_err();
+    assert!(
+        error.contains("cannot bind UDP") && error.contains("192.0.2.254"),
+        "{error}"
+    );
+}
+
+#[tokio::test]
+async fn ipv6_only_and_same_port_across_families() {
+    use rustix::io::Errno;
+    use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket};
+    let v6 = Ipv6Addr::LOCALHOST;
+    let probe = match UdpSocket::bind((v6, 0)) {
+        Ok(socket) => socket,
+        Err(e)
+            if matches!(
+                Errno::from_io_error(&e),
+                Some(Errno::AFNOSUPPORT | Errno::PROTONOSUPPORT | Errno::ADDRNOTAVAIL)
+            ) =>
+        {
+            assert!(
+                Listeners::new(0, vec![v6.into()], true)
+                    .unwrap()
+                    .bind(SecretKey::generate())
+                    .await
+                    .is_err()
+            );
+            eprintln!("Skipping IPv6 success cases: {e}");
+            return;
+        }
+        Err(e) => panic!("IPv6 loopback probe: {e}"),
+    };
+    let port = probe.local_addr().unwrap().port();
+    // A collision on IPv6 is fatal even for the default dual-wildcard policy.
+    let defaults = vec![Ipv4Addr::UNSPECIFIED.into(), Ipv6Addr::UNSPECIFIED.into()];
+    assert!(
+        Listeners::new(port, defaults, true)
+            .unwrap()
+            .bind(SecretKey::generate())
+            .await
+            .is_err()
+    );
+    drop(probe);
+    for ips in [vec![v6.into()], vec![Ipv4Addr::LOCALHOST.into(), v6.into()]] {
+        let server = Listeners::new(port, ips.clone(), true)
+            .unwrap()
+            .bind(SecretKey::generate())
+            .await
+            .unwrap();
+        let mut bound = server.bound_sockets();
+        bound.sort();
+        assert_eq!(
+            bound,
+            ips.into_iter()
+                .map(|ip| SocketAddr::new(ip, port))
+                .collect::<Vec<_>>()
+        );
+        server.close().await;
+        drop(server);
+    }
+}
+
+#[test]
+fn rejects_unsupported_listeners() {
+    for ips in [
+        vec![],
+        vec!["::1", "::1"],
+        vec!["127.0.0.1", "0.0.0.0"],
+        vec!["::1", "2001:db8::1"],
+        vec!["224.0.0.1"],
+        vec!["ff02::1"],
+        vec!["255.255.255.255"],
+        vec!["fe80::1"],
+        vec!["::ffff:192.0.2.1"],
+        vec!["::ffff:c000:201"],
+    ] {
+        let addresses = ips.iter().map(|ip| ip.parse().unwrap()).collect();
+        assert!(Listeners::new(0, addresses, true).is_err(), "{ips:?}");
+    }
 }

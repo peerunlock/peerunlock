@@ -10,6 +10,8 @@ SEC-001 is closed for the corrected installation-time identity provisioning path
 
 PeerUnlock aims to let an administrator manually unlock a LUKS-encrypted Linux server from a laptop or phone. Iroh provides authenticated, end-to-end encrypted connections, directly or through a relay. The qualified production-network workflow depends on public discovery and relay availability.
 
+The daemon listens on UDP **61212** by default. For a server enrolled as `hmac`, use `peerunlock unlock hmac` for internet operation. On a functioning LAN without internet access, use the same server and run `peerunlock unlock hmac --direct-addr 192.168.1.20:61212`, substituting its stage-1 address. The alias still pins the expected server. Administrators can select the listening addresses and port independently of direct-only mode. [Listener configuration and routed-network examples](docs/NIXOS.md#configure-udp-listeners)
+
 ## Goals
 
 - Explicit human authorization; no unattended release of disk secrets.
@@ -84,8 +86,7 @@ The first two commands query one pinned alias or explicitly trusted endpoint ID.
 With no target, the client queries every enrollment in alias order, keeping up
 to four queries in flight. It prints tab-separated target, status and current
 path (`direct`, `relay` or `-` when unavailable). Each dial has a 20-second
-deadline and each exchange has a 5-second deadline. For isolated direct tests,
-`status --direct-addr IP:PORT` supplies the same routing hint to each target.
+deadline and each exchange has a 5-second deadline. With `--direct-addr IP:PORT`, the client uses direct UDP and supplies the same numeric address to each target.
 
 `awaiting unlock` means the authenticated daemon observed a pending local
 request. `not awaiting unlock` means its backend observed no submittable request. An unconfigured daemon reports `status unavailable`. Connection failures leave the machine's state unknown.
@@ -99,7 +100,7 @@ parser. **3** means some queries received a valid status and others failed.
 ## Submit an unlock attempt
 
 `peerunlock unlock homeserver` accepts one enrolled name or explicit verified ID
-and the optional `--direct-addr IP:PORT` routing hint. The optional [systemd backend](docs/SYSTEMD.md) requires an explicitly configured local LUKS2 target. Without one the client exits before prompting.
+and the optional direct-only route `--direct-addr IP:PORT`. The optional [systemd backend](docs/SYSTEMD.md) requires an explicitly configured local LUKS2 target. Without one the client exits before prompting.
 
 For a pending request the client closes the status connection, prompts on a
 terminal with echo disabled, then reauthenticates to the same ID. It sends the

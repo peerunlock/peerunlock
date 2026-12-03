@@ -55,9 +55,36 @@ boot.initrd.systemd.services."systemd-cryptsetup@cryptswap" = {
 
 This keeps the console on the root prompt across incorrect attempts. After root opens, systemd can reuse the cached passphrase for swap. The installed-boot result covers this root-first ordering. The separate `unlock-cache` runtime test exercises concurrent requests on secondary disks. The client submits to root only and reports only the state of that mapping.
 
-Configure the intended NIC, driver, routes and addressing through the host's existing `boot.initrd.systemd.network` settings. Enable stage-1 networkd explicitly. Production mode uses stage-1 resolved (the pinned networkd default), working DNS, a clock suitable for TLS, and outbound reachability to Iroh's discovery and relay services. At startup the service applies the existing resolved tmpfiles rule for `/etc/resolv.conf` without waiting for all local filesystems. PeerUnlock does not configure DHCP, interfaces, firewall rules or port forwarding. The default N0 preset uses the embedded WebPKI trust roots in the locked Iroh relay library for its TLS configuration, including the HTTPS publisher and resolver. No separately copied OS CA bundle is needed for that preset.
+Configure the intended NIC, driver, routes and addressing through the host's existing `boot.initrd.systemd.network` settings. Enable stage-1 networkd explicitly. Public discovery uses stage-1 resolved (the pinned networkd default). Public discovery and relay operation need working DNS, a clock suitable for TLS and outbound reachability to the public services. In that mode the service applies the existing resolved tmpfiles rule for `/etc/resolv.conf` without waiting for all local filesystems. PeerUnlock does not configure DHCP, interfaces, firewall rules or port forwarding. The default N0 preset uses the embedded WebPKI trust roots in the locked Iroh relay library for its TLS configuration, including the HTTPS publisher and resolver. No separately copied OS CA bundle is needed for that preset.
 
-For an isolated test network, optional `directBind = "192.0.2.1:4477";` selects direct-only service. Provide the address before binding, or explicitly choose an IPv4 wildcard bind on the isolated guest and dial its assigned address with `--direct-addr`. Full handshakes, pins and independent authorization on both exchanges apply in either mode.
+### Configure UDP listeners
+
+After configuring the target, identity and authorized peers, choose the listeners independently of the connectivity mode. This enables the service with its networking defaults.
+
+```nix
+boot.initrd.services.peerunlock = {
+  enable = true;
+  listenPort = 61212;
+  listenAddresses = [ "0.0.0.0" "::" ];
+  directOnly = false;
+};
+```
+
+The default mode uses N0 for direct authenticated QUIC, public discovery, publication and relay access. With `directOnly = true`, the daemon uses Minimal for direct authenticated QUIC. Clients can reach that listener over a LAN, a routed VPN or the public internet when a UDP route exists.
+
+| Deployment | Server configuration | Enrolled client's command |
+| --- | --- | --- |
+| Ordinary internet | Use the defaults | `peerunlock unlock homeserver` |
+| Working LAN during an internet outage | Use the same defaults. Obtain the current stage-1 IP locally. | `peerunlock unlock homeserver --direct-addr 192.0.2.10:61212` |
+| Management address with public discovery | `listenAddresses = [ "192.0.2.10" ];` | `peerunlock status homeserver` |
+| Isolated IPv6 network | `directOnly = true; listenAddresses = [ "fd12:3456::10" ]; listenPort = 62001;` | `peerunlock unlock homeserver --direct-addr '[fd12:3456::10]:62001'` |
+| Existing VPN or subnet router | Use defaults or listen on the guest's routed management address. The initrd needs a working return route. | `peerunlock unlock homeserver --direct-addr 192.0.2.10:61212` from the connected client |
+
+The corresponding `peerunlockd serve` options are `--listen-port PORT`, repeatable `--listen-address IP` and `--direct-only`. The first explicit address replaces both wildcard defaults. Supply one or two bare IP literals, at most one per family. Brackets belong around IPv6 in the **client** socket address only. Hostnames, interfaces, CIDR prefixes, zones, IPv6 link-local addresses, multicast, IPv4-mapped IPv6 and the IPv4 limited broadcast address are rejected. Port 0 lets the OS allocate each socket's port independently. The startup journal gives the actual sockets.
+
+Wildcards can bind before DHCP. For a specific local address, have its stage-1 provider configure it before the daemon starts. An existing subnet router can route to an ordinary initrd LAN address without running VPN software in the initrd. Networkd startup alone does not establish address readiness.
+
+The dual wildcard pair can operate on IPv4 alone if the kernel lacks IPv6. All restricted sets require every listed address, including IPv6-only. A port collision, even on IPv6 in the wildcard pair, fails startup. Choose another fixed port and update direct clients, or explicitly set port 0 for automatic allocation. An ordinary bind failure leaves the stock console prompt available. [Startup and recovery](#runtime-option-compatibility-and-recovery)
 
 ## Provision and enroll
 
@@ -156,7 +183,7 @@ On a native x86_64 Linux KVM host, the [reusable maintainer lab](LAB.md) builds
 and installs this guest and provides the home, cellular, relay and local-console
 commands for collecting the acceptance record.
 
-1. Confirm local recovery on the lab machine. Configure stage-1 NIC drivers, networkd, DHCP or static routing and resolved. Omit `directBind` and every client `--direct-addr` option. Inspect the initrd configuration for the intended uplink, default route and DNS resolver. Verify the RTC or other early time source is suitable for TLS after a cold power-on.
+1. Confirm local recovery on the lab machine. Configure stage-1 NIC drivers, networkd, DHCP or static routing and resolved. Use the default UDP listeners and public discovery. Omit the client `--direct-addr` option. Inspect the initrd configuration for the intended uplink, default route and DNS resolver. Verify the RTC or other early time source is suitable for TLS after a cold power-on.
 2. Put the client on a different internet connection, for example a cellular uplink. Use ordinary outbound internet access on both sides, with no VPN, dedicated gateway or PeerUnlock port-forwarding rule. Independently compare the server public ID on the protected source with the enrolled client pin.
 3. Cold-boot the locked machine through its installed bootloader. From the independent client run `peerunlock status <alias>`. Record the authenticated pending state and reported path. If discovery or relay setup fails, use console recovery and inspect the initrd networkd, resolved and PeerUnlock journals for interface readiness, DHCP, DNS and endpoint binding. Verify the configured discovery and relay names resolve and that outbound HTTPS/TLS to the selected relay works from the early-boot network. Record the observed clock and failure before changing the configuration. Stage-2 connectivity alone cannot qualify these prerequisites.
 4. Run `peerunlock unlock <alias>` once and enter the disposable passphrase at its hidden prompt. Record the actual exit and diagnostic. Obtain a verified-target exit 0 in at least one complete run. Confirm the decrypted root's backing UUID, a known root file, active encrypted swap in `/proc/swaps`, `multi-user.target` and daemon termination at the local console. After an unknown result, inspect the machine independently before deciding on a fresh interaction.

@@ -8,20 +8,23 @@ pkgs.testers.runNixOSTest {
     virtualisation.restrictNetwork = true;
   };
   nodes.client.environment.systemPackages = [ packages.peerunlock ];
-  nodes.server = { config, ... }: {
+  nodes.server = {
     environment.systemPackages = [ packages.peerunlockd ];
-    networking.firewall.allowedUDPPorts = [ 4477 ];
+    networking.firewall.allowedUDPPorts = [ 61212 ];
     # The fixture supplies one --authorized-peer argument per verified ID.
     # systemd expands the standalone $AUTHORIZED_PEERS into separate arguments.
     systemd.services.peerunlock-test.serviceConfig = {
       User = "operator";
+      # socket(AF_INET6) returns EAFNOSUPPORT for this service.
+      RestrictAddressFamilies = "~AF_INET6";
       EnvironmentFile = "/run/peerunlock-test.env";
-      ExecStart = "${packages.peerunlockd}/bin/peerunlockd --identity-file /home/operator/server.key serve --direct-bind ${config.networking.primaryIPAddress}:4477 $AUTHORIZED_PEERS";
+      ExecStart = "${packages.peerunlockd}/bin/peerunlockd --identity-file /home/operator/server.key serve $LISTEN_OPTIONS $AUTHORIZED_PEERS";
     };
   };
 
   testScript = { nodes }: ''
     import re
+    from datetime import timedelta
     from shlex import quote
 
     start_all()
@@ -34,7 +37,7 @@ pkgs.testers.runNixOSTest {
     def cli(arguments: str) -> str:
         return as_operator("peerunlock " + arguments)
 
-    daemon = "peerunlockd --identity-file /home/operator/server.key"
+    daemon = "${packages.peerunlockd}/bin/peerunlockd --identity-file /home/operator/server.key"
     server.succeed(as_operator(daemon + " init"))
     client.succeed(cli("init"), cli("--identity-file revoked.key init"), cli("--identity-file other.key init"))
     server_id = server.succeed(as_operator(daemon + " id")).strip()
@@ -44,19 +47,31 @@ pkgs.testers.runNixOSTest {
     ids = {server_id, client_id, revoked_id, other_id}
     assert len(ids) == 4 and all(re.fullmatch(r"[0-9a-f]{64}", i) for i in ids)
 
-    def write_allowlist(*peers: str) -> None:
-        flags = " ".join(f"--authorized-peer {peer}" for peer in peers)
-        server.succeed(f"echo 'AUTHORIZED_PEERS={flags}' > /run/peerunlock-test.env")
+    ip = "${nodes.server.networking.primaryIPAddress}"
 
-    address = "${nodes.server.networking.primaryIPAddress}:4477"
+    def write_allowlist(*peers: str, listeners: str) -> None:
+        flags = " ".join(f"--authorized-peer {peer}" for peer in peers)
+        server.succeed(f"echo 'AUTHORIZED_PEERS={flags}' > /run/peerunlock-test.env",
+                       f"echo 'LISTEN_OPTIONS={listeners}' >> /run/peerunlock-test.env")
+
+    address = f"{ip}:61212"
     ping = f"ping --direct-addr {address}"
-    write_allowlist(client_id, revoked_id)
+    write_allowlist(client_id, revoked_id, listeners=f"--listen-address {ip}")
     server.succeed("systemctl start peerunlock-test")
 
-    def wait_for_bind() -> None:
-        server.wait_until_succeeds(f"ss -Hlun 'sport = :4477' | grep -F {address}")
+    startup = timedelta(seconds=30)  # daemon bind deadline is 20s
 
-    wait_for_bind()
+    def wait_for_bind(expected: str) -> None:
+        probe = f"ss -Hlun 'sport = :61212' | grep -F {expected}"
+        try:
+            server.wait_until_succeeds(f"systemctl is-failed --quiet peerunlock-test || {probe}", timeout=startup)
+            server.succeed("systemctl is-active --quiet peerunlock-test", probe, timeout=startup)
+        except Exception:
+            print(server.succeed("journalctl -b -u peerunlock-test -n 25 -o cat --no-pager",
+                                 "ss -Hlun 'sport = :61212'", timeout=startup))
+            raise
+
+    wait_for_bind(address)
 
     client.succeed(cli(f"pair homeserver {server_id}"))
 
@@ -105,9 +120,18 @@ pkgs.testers.runNixOSTest {
     wrong_status = client.fail(cli(f"{status} wrong-server") + " 2>&1").splitlines()
     assert wrong_status == ["wrong-server\tserver identity verification failed\t-"], wrong_status
 
-    write_allowlist(client_id)
+    write_allowlist(client_id, listeners="")
     server.succeed("systemctl restart peerunlock-test")
-    wait_for_bind()
+    wait_for_bind("0.0.0.0:61212")
+    server.wait_until_succeeds("journalctl -b -u peerunlock-test -o cat | grep -F 'trying IPv4 wildcard only'", timeout=startup)
+    # The running service owns the IPv4 port. A second startup must detect
+    # missing IPv6 first, then report the genuine collision on the IPv4 retry.
+    collision = server.fail(
+        "systemd-run --quiet --pipe --wait --uid=operator -p RestrictAddressFamilies=~AF_INET6 "
+        f"{daemon} serve --direct-only --authorized-peer {client_id} 2>&1",
+        timeout=startup,
+    )
+    assert "trying IPv4 wildcard only" in collision and "cannot bind UDP [0.0.0.0] port 61212" in collision, collision
     assert server.succeed(as_operator(daemon + " id")).strip() == server_id
     expect_pong(home_ping)
     expect_denied(revoked_ping)
@@ -116,5 +140,12 @@ pkgs.testers.runNixOSTest {
     client.succeed(cli("unpair homeserver"))
     assert "unknown server 'homeserver'" in client.fail(cli(f"{ping} homeserver") + " 2>&1")
     expect_pong(f"{ping} {server_id}")
+
+    # Explicit IPv6-only service must fail instead of keeping an implicit IPv4 socket.
+    write_allowlist(client_id, listeners="--listen-address ::")
+    server.succeed("systemctl --no-block restart peerunlock-test")
+    server.wait_until_succeeds("systemctl is-failed --quiet peerunlock-test", timeout=startup)
+    server.wait_until_succeeds("journalctl -b -u peerunlock-test -o cat | grep -F 'cannot bind UDP [::] port 61212'", timeout=startup)
+    assert not server.succeed("ss -Hlun 'sport = :61212'").strip()
   '';
 }

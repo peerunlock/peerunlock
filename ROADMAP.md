@@ -143,10 +143,13 @@ be needed. No stored disk-unlocking credentials are required.
 - [x] **Simplification milestone complete.** Stage E records the final
       inventory, accepted changes, macOS CI remediation and qualification
       limits. [Closure assessment](review/21-simplification-closure.md)
-- [ ] **Next implementation milestone — local discovery and supplemental
-      address hints.** Investigate and define local-network discovery,
-      including operation without public internet access. Keep the existing
-      DNS, HTTPS/Pkarr and relay configuration.
+- [x] Implement configurable UDP listeners (default 61212) and offline direct connectivity.
+      Keep N0 for ordinary internet access and select Minimal with `directOnly`. Defer mDNS and supplemental address hints
+      until an actual user requirement justifies them. [Implementation record](review/22-network-listeners.md)
+- [x] The locked x86_64-linux comprehensive gate passed after the listener bind-order correction.
+      [Qualification record](review/22-network-listeners.md#evidence-and-acceptance)
+- [ ] Qualify public connectivity with one unrestricted boot and one enforced relay-only boot.
+      [Lab procedure](docs/LAB.md#listener-milestone-acceptance)
 - [ ] Complete applicable native macOS and aarch64 Linux qualification and
       the remaining public-network coverage. [Qualification boundary](review/21-simplification-closure.md#qualification-boundary)
 - [ ] Qualify the published NixOS 26.11 release and requalify the locked

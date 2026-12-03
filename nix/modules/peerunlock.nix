@@ -142,12 +142,22 @@ in {
         Mutually exclusive with identityFile.
       '';
     };
-    directBind = mkOption {
-      # Use POSIX bracket expressions for the literal '[' and ']' around IPv6.
-      type = types.nullOr (types.strMatching "([0-9.]+|[[][0-9a-fA-F:]+[]]):[0-9]{1,5}");
-      default = null;
-      example = "192.0.2.1:4477";
-      description = "Optional numeric IP:port for isolated direct-only operation. The daemon validates the socket address.";
+    listenPort = mkOption {
+      type = types.port;
+      default = 61212;
+      description = "Local UDP port. Zero requests an automatically allocated port for each listener.";
+    };
+    listenAddresses = mkOption {
+      # Check the literal form here. The daemon parses IPs and enforces address semantics.
+      type = types.listOf (types.strMatching "([0-9]{1,3}[.]){3}[0-9]{1,3}|[0-9A-Fa-f]*:[0-9A-Fa-f:.]*");
+      default = [ "0.0.0.0" "::" ];
+      example = [ "192.0.2.10" "2001:db8::10" ];
+      description = "Local UDP addresses, at most one per family. Use bare IP literals without ports, prefixes or zones.";
+    };
+    directOnly = mkOption {
+      type = types.bool;
+      default = false;
+      description = "Accept direct connections only. The default supports public discovery, direct connections and relays.";
     };
     package = mkOption {
       type = types.package;
@@ -162,7 +172,10 @@ in {
       (check (initrd.enable && pkgs.stdenv.hostPlatform.isLinux) "enable the Linux systemd initrd.")
       (check (initrd.systemd.package.withCryptsetup or false) "select an initrd systemd package with cryptsetup support.")
       (check initrd.systemd.network.enable "configure boot.initrd.systemd.network for the intended early-boot interface.")
-      (check (cfg.directBind != null || initrd.services.resolved.enable)
+      (check (cfg.listenAddresses != [] && lib.count (lib.hasInfix ":") cfg.listenAddresses <= 1
+        && lib.count (ip: !lib.hasInfix ":" ip) cfg.listenAddresses <= 1)
+        "listenAddresses must include at least one IP and at most one address per family.")
+      (check (cfg.directOnly || initrd.services.resolved.enable)
         "enable boot.initrd.services.resolved for production DNS discovery and relay addressing.")
       (check (device != null) "select an existing boot.initrd.luks.devices entry with target.")
       (check (device == null || uuid != null) "select a device specified by /dev/disk/by-uuid/<lowercase UUID> or UUID=<lowercase UUID>.")
@@ -233,12 +246,14 @@ in {
         Type = "exec";
         # resolved.nix supplies this tmpfiles rule. Apply just the resolver link
         # before binding, without waiting on local-fs.target via tmpfiles-setup.
-        ExecStartPre = lib.mkIf (cfg.directBind == null)
+        ExecStartPre = lib.mkIf (!cfg.directOnly)
           "${initrd.systemd.package}/bin/systemd-tmpfiles --create --prefix=/etc/resolv.conf";
         ExecStart = utils.escapeSystemdExecArgs (
           [ daemon "--identity-file" identity "serve" "--luks-uuid" uuidArg "--mapping" target "--systemd-cryptsetup" requester ]
           ++ lib.concatMap (id: [ "--authorized-peer" id ]) peers
-          ++ lib.optionals (cfg.directBind != null) [ "--direct-bind" cfg.directBind ]
+          ++ [ "--listen-port" (toString cfg.listenPort) ]
+          ++ lib.concatMap (ip: [ "--listen-address" ip ]) cfg.listenAddresses
+          ++ lib.optional cfg.directOnly "--direct-only"
         );
         MemoryAccounting = lib.mkDefault true;
         MemoryMax = lib.mkDefault "64M";

@@ -49,7 +49,7 @@ with subtest("Enroll the public client ID and prepare the encrypted root and swa
         (client.shared_dir / name).rename(server.state_dir / name)
     elapsed("image and disk preparation", start)
 
-with subtest("Remote unlock from locked initrd through verified stage 2"):
+with subtest("Public-discovery server on an isolated LAN: direct encrypted-root unlock"):
     start = time.monotonic()
     server.start()
     status = (f"peerunlock --identity-file /run/client.key --enrollment-dir /run/test-pins "

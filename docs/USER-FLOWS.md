@@ -93,8 +93,10 @@ the same pins. See [identity and enrollment storage](IDENTITIES.md).
 
 ```sh
 peerunlock unlock homeserver
-peerunlock unlock "$server_id" --direct-addr 192.0.2.1:4477
+peerunlock unlock "$server_id" --direct-addr 192.0.2.10:61212
 ```
+
+Use the enrolled name alone for ordinary internet access. When the stage-1 IP and port are known, `--direct-addr` on ping, status or unlock selects direct UDP without public lookup or relay fallback. This also works through an existing routed VPN or subnet router. For IPv6, quote the socket address, for example `peerunlock status homeserver --direct-addr '[fd12:3456::10]:61212'`. Enrollment and the expected server ID are identical on either path. [Server options and examples](NIXOS.md#configure-udp-listeners)
 
 The client resolves one target, queries its authenticated status and closes
 that connection. An unconfigured daemon reports `status unavailable`, and the client exits before prompting. A locally configured systemd backend reports an eligible pending request.

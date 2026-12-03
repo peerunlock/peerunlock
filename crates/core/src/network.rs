@@ -16,8 +16,8 @@ pub const OBSERVATION: Duration = Duration::from_secs(60);
 pub const RESULT_WAIT: Duration = Duration::from_secs(70);
 pub const REQUEST: Duration = Duration::from_secs(5);
 
-/// Bind with the shared transport limits. The caller selects discovery and listening ALPNs.
-pub async fn bind(builder: Builder, key: SecretKey) -> Result<Endpoint, &'static str> {
+/// Apply the shared transport limits before binding either endpoint.
+pub fn configured_endpoint(builder: Builder, key: SecretKey) -> Builder {
     let config = QuicTransportConfig::builder()
         // No application stream credit during the handshake, including resumed sessions.
         .max_concurrent_bidi_streams(0u32.into())
@@ -26,13 +26,14 @@ pub async fn bind(builder: Builder, key: SecretKey) -> Result<Endpoint, &'static
         .receive_window(1024u32.into())
         .datagram_receive_buffer_size(None)
         .build();
-    timeout(
-        CONNECT,
-        builder.secret_key(key).transport_config(config).bind(),
-    )
-    .await
-    .map_err(|_| "endpoint setup timed out; check local networking")?
-    .map_err(|_| "cannot bind endpoint; check local network configuration")
+    builder.secret_key(key).transport_config(config)
+}
+
+pub async fn bind(builder: Builder, key: SecretKey) -> Result<Endpoint, &'static str> {
+    timeout(CONNECT, configured_endpoint(builder, key).bind())
+        .await
+        .map_err(|_| "endpoint setup timed out; check local networking")?
+        .map_err(|_| "cannot bind endpoint; check local network configuration")
 }
 
 #[derive(Debug, PartialEq, Eq)]

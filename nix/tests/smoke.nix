@@ -57,7 +57,6 @@ in pkgs.testers.runNixOSTest {
           package = packages.peerunlockd;
           authorizedPeers.client = placeholder;
           target = "cryptroot";
-          directBind = "0.0.0.0:4477";
           runtimeIdentityFile = "/run/credentials/peerunlock.service/identity";
         };
         systemd.services = {
@@ -128,8 +127,10 @@ in pkgs.testers.runNixOSTest {
   testScript = { nodes }:
     let initrd = nodes.server.boot.initrd.systemd;
     in assert nodes.server.networking.primaryIPAddress == "192.168.1.2";
+    assert nodes.server.virtualisation.restrictNetwork && nodes.client.virtualisation.restrictNetwork;
+    assert !nodes.server.boot.initrd.services.peerunlock.directOnly;
     ''
-      address = "${nodes.server.networking.primaryIPAddress}:4477"
+      address = "${nodes.server.networking.primaryIPAddress}:61212"
       base_image = "${nodes.server.system.build.initialRamdisk}/${nodes.server.system.boot.loader.initrdFile}"
       unit_file = "${initrd.contents."/etc/systemd/system".source}/peerunlock.service"
       placeholder = "${placeholder}"

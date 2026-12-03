@@ -66,7 +66,9 @@ in import (nixpkgs.outPath + "/nixos") {
           authorizedPeers = peers;
           target = "cryptroot";
           inherit identityFile;
-          directBind = "0.0.0.0:4477";
+          listenPort = 4477;
+          listenAddresses = [ "0.0.0.0" ];
+          directOnly = true;
         };
         systemd.services = {
           peerunlock.postStop = lib.mkIf (!measure) (builtins.readFile ./service-stop-evidence.sh);
