@@ -147,5 +147,17 @@ pkgs.testers.runNixOSTest {
     server.wait_until_succeeds("systemctl is-failed --quiet peerunlock-test", timeout=startup)
     server.wait_until_succeeds("journalctl -b -u peerunlock-test -o cat | grep -F 'cannot bind UDP [::] port 61212'", timeout=startup)
     assert not server.succeed("ss -Hlun 'sport = :61212'").strip()
+
+    # The guest owns this fixed port. Exercise both restricted addresses in one
+    # daemon without the IPv6 restriction on the service tested above.
+    server.succeed(
+        "systemd-run --quiet --unit=peerunlock-dual --uid=operator "
+        f"{daemon} serve --direct-only --authorized-peer {client_id} "
+        "--listen-address 127.0.0.1 --listen-address ::1 --listen-port 4477"
+    )
+    server.wait_until_succeeds("journalctl -b -u peerunlock-dual -o cat | grep -F 'Bound UDP sockets:'", timeout=startup)
+    sockets = server.succeed("ss -Hlun 'sport = :4477'").splitlines()
+    assert sorted(line.split()[3] for line in sockets) == ["127.0.0.1:4477", "[::1]:4477"], sockets
+    server.succeed("systemctl stop peerunlock-dual")
   '';
 }

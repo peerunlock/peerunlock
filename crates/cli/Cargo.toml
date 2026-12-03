@@ -22,4 +22,4 @@ tempfile = "3.27.0"
 
 [dev-dependencies]
 rustix = { version = "1.1.6", features = ["pty"] }
-tokio = { workspace = true, features = ["process"] }
+tokio = { workspace = true, features = ["io-util", "net", "process"] }

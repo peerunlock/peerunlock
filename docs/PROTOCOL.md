@@ -9,7 +9,9 @@ implementation scope.
 
 - The transport uses Iroh authenticated QUIC streams with ALPN
   `peerunlock/1` for the initial public protocol. An unsupported ALPN fails
-  negotiation before application stream credit.
+  negotiation before application stream credit. Relay-enabled endpoints separately
+  require Iroh relay protocol V3 or later for relay registration. V3 binds the
+  signed challenge to the relay URL.
 - Pre-release development protocols are unstable. Historical builds can
   negotiate the same ALPN and interpret result bytes differently. Never mix a
   historical development binary with the current client or daemon.

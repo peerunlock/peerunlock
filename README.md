@@ -188,6 +188,8 @@ permissions, safe file opening and daemon signal handling use Unix APIs.
 On x86_64-linux and aarch64-linux, one musl release build produces two
 self-contained static executables. `nix build .#peerunlockd` selects the daemon
 output. The CLI can be copied to a matching Linux system without its Nix store.
+Both Linux binaries embed Iroh and Noq. A transport security update requires
+redeploying the rebuilt client and booting a matching rebuilt initrd.
 The maintainer used the x86_64 CLI on Linux Mint 22.3 for interactive remote
 unlocking. Server deployment still requires a compatible systemd initrd,
 cryptsetup and identity provisioning. The project integrates with NixOS.

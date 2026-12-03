@@ -8,7 +8,7 @@ Those boot results predate the SEC-001 provisioning change. The maintainer quali
 
 A separate physical deployment demonstrated wireless initrd networking, remote unlocking and disconnected console recovery on one x86_64 NixOS 26.05 configuration with stock systemd-boot. It used the module's `package` override to select the static daemon built against PeerUnlock's locked Nixpkgs input. [Physical qualification record](../review/23-physical-deployment.md)
 
-Pre-release development protocols are unstable. Deploy the client and rebuild the intended boot generation from the same PeerUnlock revision. Updating the client leaves older initrds on disk. Use the independent console when booting a generation with a historical daemon, even if both binaries advertise `peerunlock/1`. The installed qualification fixture builds its prior and current generations with the same daemon, boots the retained entry after a failed publication, then boots the repaired generation.
+Pre-release development protocols are unstable. Deploy the client and rebuild the intended boot generation from the same PeerUnlock revision. Both static Linux executables embed the transport. After a transport security update, install the rebuilt client and boot the rebuilt initrd. Retained generations can still start the vulnerable listener on the network, including when the operator unlocks at the console. Use the independent console for historical generations, even if both binaries advertise `peerunlock/1`. Isolate a vulnerable rollback generation from reachable networks before booting it. The installed qualification fixture builds its prior and current generations with the same daemon, boots the retained entry after a failed publication, then boots the repaired generation.
 
 ## Configure one target
 
@@ -78,7 +78,7 @@ boot.initrd.services.peerunlock = {
 };
 ```
 
-The default mode uses N0 for direct authenticated QUIC, public discovery, publication and relay access. With `directOnly = true`, the daemon uses Minimal for direct authenticated QUIC. Clients can reach that listener over a LAN, a routed VPN or the public internet when a UDP route exists.
+The default mode uses N0 for direct authenticated QUIC, public discovery, publication and relay access. The client and daemon require Iroh relay protocol V3 or later. V3 binds the signed registration challenge to the canonical relay URL. A legacy-only relay cannot carry the connection. With `directOnly = true`, the daemon uses Minimal for direct authenticated QUIC. Clients can reach that listener over a LAN, a routed VPN or the public internet when a UDP route exists.
 
 | Deployment | Server configuration | Enrolled client's command |
 | --- | --- | --- |

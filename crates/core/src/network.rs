@@ -26,7 +26,10 @@ pub fn configured_endpoint(builder: Builder, key: SecretKey) -> Builder {
         .receive_window(1024u32.into())
         .datagram_receive_buffer_size(None)
         .build();
-    builder.secret_key(key).transport_config(config)
+    builder
+        .min_relay_protocol_version(iroh::RelayProtocolVersion::V3)
+        .secret_key(key)
+        .transport_config(config)
 }
 
 pub async fn bind(builder: Builder, key: SecretKey) -> Result<Endpoint, &'static str> {

@@ -16,6 +16,50 @@ async fn local() -> Endpoint {
 }
 
 #[tokio::test]
+async fn shared_endpoint_offers_only_relay_v3() {
+    use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
+    use tokio::net::TcpListener;
+
+    // Dial a peer-supplied relay. An empty home relay map keeps latency probes
+    // off the listener so its only request is the WebSocket upgrade.
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url: iroh::RelayUrl = format!("http://{}", listener.local_addr().unwrap())
+        .parse()
+        .unwrap();
+    let builder = Endpoint::builder(presets::Minimal)
+        .clear_ip_transports()
+        .relay_mode(iroh::RelayMode::Custom(iroh::RelayMap::empty()));
+    let endpoint = bind(builder, SecretKey::generate()).await.unwrap();
+    let peer = EndpointAddr::new(SecretKey::generate().public()).with_relay_url(url);
+    let offer = async {
+        let (socket, _) = listener.accept().await.unwrap();
+        let mut headers = BufReader::new(socket.take(4096)).lines();
+        let mut protocols = Vec::new();
+        loop {
+            let line = headers
+                .next_line()
+                .await
+                .unwrap()
+                .expect("complete headers");
+            if line.is_empty() {
+                return protocols;
+            }
+            if let Some((name, value)) = line.split_once(':')
+                && name.eq_ignore_ascii_case("sec-websocket-protocol")
+            {
+                protocols.push(value.trim().to_owned());
+            }
+        }
+    };
+    let protocols = tokio::select! {
+        result = timeout(CONNECT, offer) => result.unwrap(),
+        result = endpoint.connect(peer, ALPN) => panic!("unexpected dial result: {result:?}"),
+    };
+    assert_eq!(protocols, ["iroh-relay-v3"]);
+    endpoint.close().await;
+}
+
+#[tokio::test]
 async fn bounded_connect_and_ping_waits() {
     let (client, server) = tokio::join!(local(), local());
     let addr = EndpointAddr::new(server.id()).with_ip_addr(server.bound_sockets()[0]);

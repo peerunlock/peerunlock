@@ -4,7 +4,7 @@ resolver = "3"
 
 [workspace.dependencies]
 clap = { version = "4", default-features = false, features = ["std", "help", "usage", "error-context"] }
-iroh = { version = "1.5.0", default-features = false, features = ["tls-ring"] }
+iroh = { version = "1.6.0", default-features = false, features = ["tls-ring"] }
 tokio = "1"
 
 [workspace.package]

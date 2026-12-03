@@ -692,9 +692,9 @@ async fn required_bind_errors_fail_startup() {
 }
 
 #[tokio::test]
-async fn ipv6_only_and_same_port_across_families() {
+async fn ipv6_listener_selection_and_wildcard_collision() {
     use rustix::io::Errno;
-    use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket};
+    use std::net::{Ipv4Addr, Ipv6Addr, UdpSocket};
     let v6 = Ipv6Addr::LOCALHOST;
     let probe = match UdpSocket::bind((v6, 0)) {
         Ok(socket) => socket,
@@ -726,23 +726,20 @@ async fn ipv6_only_and_same_port_across_families() {
             .await
             .is_err()
     );
-    drop(probe);
+    // The connectivity VM checks a fixed port across both families. On the
+    // shared host, let the kernel allocate each success-case socket at bind.
     for ips in [vec![v6.into()], vec![Ipv4Addr::LOCALHOST.into(), v6.into()]] {
-        let server = Listeners::new(port, ips.clone(), true)
+        let server = Listeners::new(0, ips.clone(), true)
             .unwrap()
             .bind(SecretKey::generate())
             .await
             .unwrap();
-        let mut bound = server.bound_sockets();
-        bound.sort();
-        assert_eq!(
-            bound,
-            ips.into_iter()
-                .map(|ip| SocketAddr::new(ip, port))
-                .collect::<Vec<_>>()
-        );
+        let bound = server.bound_sockets();
+        assert!(bound.iter().all(|addr| addr.port() != 0));
+        let mut bound_ips: Vec<_> = bound.iter().map(|addr| addr.ip()).collect();
+        bound_ips.sort_unstable();
+        assert_eq!(bound_ips, ips);
         server.close().await;
-        drop(server);
     }
 }
 

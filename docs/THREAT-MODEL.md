@@ -62,7 +62,8 @@ hardware authenticity, boot integrity or physical location.
 
 ## Resource availability
 
-Iroh 1.5.0 retains address translations influenced by reachable peers. The NixOS
+Iroh 1.6.0 uses keyed hashing for endpoint maps. Address translations influenced
+by reachable peers can still outlive their connections. The NixOS
 initrd module requests a 64 MiB service memory ceiling, zero service swap,
 cgroup OOM group killing and rate-limited abnormal-failure restart. The
 maintainer's Stage B gate verified enforcement at 64 MiB in the service cgroup
