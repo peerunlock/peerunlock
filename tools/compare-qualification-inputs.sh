@@ -151,7 +151,7 @@ fi
 
 for consumer in cli tests clippy; do
   log=$receipts/rust-$consumer.log
-  for crate in iroh iroh-relay noq noq-proto tokio tokio-macros ring rustls; do
+  for crate in iroh iroh-relay noq noq-proto tokio tokio-macros aws-lc-rs aws-lc-sys rustls; do
     if ! grep -Eq "Fresh $crate v" "$log" || grep -Eq "(Compiling|Checking|Dirty) $crate v" "$log"; then
       echo "Incomplete reuse of $crate in $log" >&2
       exit 1

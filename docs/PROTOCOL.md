@@ -7,6 +7,10 @@ implementation scope.
 
 ## Transport and trust
 
+The pre-release hybrid experiment requires the negotiated X25519MLKEM768 group
+on every authenticated peer connection before opening or granting an application
+stream. Adoption awaits maintainer review. [Candidate policy and evidence](../review/26-hybrid-key-establishment.md)
+
 - The transport uses Iroh authenticated QUIC streams with ALPN
   `peerunlock/1` for the initial public protocol. An unsupported ALPN fails
   negotiation before application stream credit. Relay-enabled endpoints separately

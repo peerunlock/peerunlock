@@ -43,5 +43,14 @@ for exe in "$@"; do
     exit 1
   fi
   echo "DWARF debug sections: none"
-  rust-audit-info "$exe" | jq -es 'length == 1 and any(.[0].packages[]; .name == "ring")'
+  if ! rust-audit-info "$exe" | jq -ers '
+    if length != 1 then error("expected one Cargo audit inventory") else .[0].packages end |
+    map(select(.name | IN("aws-lc-rs","aws-lc-sys","aws-lc-fips-sys","ring"))) |
+    map(select((.kind // "runtime") == "runtime") | .name) |
+    if index("aws-lc-rs") != null and index("aws-lc-sys") != null and index("aws-lc-fips-sys") == null
+    then "Cargo audit entries marked runtime: \(join(", "))"
+    else error("unexpected runtime provider entries: \(join(", "))") end'; then
+    echo "Cargo audit inventory check failed for $exe" >&2
+    exit 1
+  fi
 done

@@ -85,6 +85,48 @@ async fn authorized_concurrent_repeated_and_shutdown_with_pending_request() {
     timeout(REQUEST, pending.closed()).await.unwrap();
 }
 
+async fn classical_client() -> Endpoint {
+    use noq::rustls::crypto::aws_lc_rs;
+
+    let mut provider = aws_lc_rs::default_provider();
+    provider.kx_groups = vec![aws_lc_rs::kx_group::X25519];
+    Endpoint::builder(presets::Minimal)
+        .clear_ip_transports()
+        .bind_addr("127.0.0.1:0")
+        .unwrap()
+        .crypto_provider(provider.into())
+        .bind()
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn authorized_classical_client_is_denied_before_stream_credit() {
+    let client = classical_client().await;
+    let server = local(true).await;
+    let source = Simulation::with_status(Status::Awaiting(FIRST));
+    let (stop, task) =
+        start_with_backend(&server, &[client.id()], Backend::Simulated(source.clone()));
+    timeout(CONNECT, async {
+        // Use the raw authenticated dial so the client cannot enforce for the daemon.
+        let conn = client.connect(address(&server), ALPN).await.unwrap();
+        assert_eq!(conn.remote_id(), server.id());
+        assert!(
+            matches!(conn.open_bi().await, Err(ConnectionError::ApplicationClosed(reason))
+            if reason.error_code == DENIED.into() && reason.reason.is_empty())
+        );
+    })
+    .await
+    .unwrap();
+    {
+        let state = source.lock().unwrap();
+        assert_eq!(state.accepted, 0);
+        assert_eq!(state.status, Status::Awaiting(FIRST));
+    }
+    stop.send(()).unwrap();
+    task.await.unwrap();
+}
+
 #[tokio::test]
 async fn unauthorized_peer_and_wrong_request_receive_no_pong() {
     let (client, other, server) = tokio::join!(local(false), local(false), local(true));
@@ -134,10 +176,29 @@ async fn correct_address_cannot_replace_expected_identity() {
 #[tokio::test]
 async fn unsupported_alpn_is_rejected_during_handshake() {
     let (client, server) = tokio::join!(local(false), local(true));
+    // The hybrid ClientHello spans Initial packets. Noq 1.6.0 can report
+    // no_application_protocol locally without delivering the alert to the dialer.
+    let rejection = async {
+        let error = server.accept().await.unwrap().await.unwrap_err();
+        assert!(matches!(error, ConnectingError::ConnectionError {
+            source: ConnectionError::TransportError(error), ..
+        } if error.code == TransportErrorCode::crypto(120)));
+    };
+    let ((), dial) = tokio::join!(
+        async { timeout(REQUEST, rejection).await.unwrap() },
+        timeout(
+            REQUEST,
+            client.connect(address(&server), b"unrelated-protocol")
+        ),
+    );
+    assert!(!matches!(dial, Ok(Ok(_))));
+
+    // Preserve the client-side alert regression for a single-packet ClientHello.
+    let classical = classical_client().await;
     let (stop, task) = start(&server, &[client.id()]);
     let error = timeout(
         REQUEST,
-        client.connect(address(&server), b"unrelated-protocol"),
+        classical.connect(address(&server), b"unrelated-protocol"),
     )
     .await
     .unwrap()

@@ -53,6 +53,19 @@ let
       install -Dm755 "$releaseDir/peerunlock" "$out/bin/peerunlock"
     '' + lib.optionalString platform.isLinux ''
       install -Dm755 "$releaseDir/peerunlockd" "$daemon/bin/peerunlockd"
+      # Check the linked native providers while local symbol names are available.
+      # Cargo-auditable can also record webpki's inactive optional Ring edge.
+      for exe in "$out/bin/peerunlock" "$daemon/bin/peerunlockd"; do
+        ${targetPkgs.pkgsBuildBuild.binutils}/bin/nm --defined-only --format=posix "$exe" > native-symbols
+        if ! grep -q '^aws_lc_[0-9]' native-symbols; then
+          echo "Missing native AWS-LC definitions in $exe" >&2
+          exit 1
+        fi
+        if grep -q '^ring_core_' native-symbols; then
+          echo "Unexpected native Ring definitions in $exe" >&2
+          exit 1
+        fi
+      done
       # Crane's post-install hooks process $out automatically.
       removeReferencesToRustToolchain "$daemon"
       removeReferencesToVendoredSources "$daemon"

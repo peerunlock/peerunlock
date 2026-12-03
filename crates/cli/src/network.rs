@@ -9,7 +9,9 @@ use iroh::{
         ConnectionError, RecvStream, SendStream, TransportErrorCode, presets,
     },
 };
-use peerunlock_core::network::{CONNECT, FrameError, REQUEST, RESULT_WAIT, bind, receive};
+use peerunlock_core::network::{
+    CONNECT, FrameError, REQUEST, RESULT_WAIT, bind, receive, verified_peer_group,
+};
 use peerunlock_protocol::{ALPN, DENIED, Message, Status, UnlockResult};
 use tokio::{task::JoinSet, time::timeout};
 
@@ -18,6 +20,7 @@ pub enum QueryError {
     TimedOut,
     Unreachable,
     IdentityVerification,
+    KeyExchange,
     ConnectionFailed,
     Unauthorized,
     InvalidResponse,
@@ -102,16 +105,36 @@ fn connect_error(error: ConnectError) -> QueryError {
     }
 }
 
+/// Application operations take a connection whose pin and group were checked.
+#[derive(Debug)]
+pub struct PeerConnection {
+    conn: Connection,
+    group: &'static str,
+}
+
+impl std::ops::Deref for PeerConnection {
+    type Target = Connection;
+
+    fn deref(&self) -> &Connection {
+        &self.conn
+    }
+}
+
 pub async fn connect(
     ep: &Endpoint,
     addr: EndpointAddr,
     limit: Duration,
-) -> Result<Connection, QueryError> {
+) -> Result<PeerConnection, QueryError> {
     // Iroh uses addr.id as the expected TLS identity even for a numeric routing hint.
-    timeout(limit, ep.connect(addr, ALPN))
+    let conn = timeout(limit, ep.connect(addr, ALPN))
         .await
         .map_err(|_| QueryError::TimedOut)?
-        .map_err(connect_error)
+        .map_err(connect_error)?;
+    let Some(group) = verified_peer_group(&conn) else {
+        conn.close(0u32.into(), b"");
+        return Err(QueryError::KeyExchange);
+    };
+    Ok(PeerConnection { conn, group })
 }
 
 pub fn current_path(conn: &Connection) -> Option<&'static str> {
@@ -126,7 +149,7 @@ pub fn current_path(conn: &Connection) -> Option<&'static str> {
     }
 }
 
-async fn open_stream(conn: &Connection) -> Result<(SendStream, RecvStream), QueryError> {
+async fn open_stream(conn: &PeerConnection) -> Result<(SendStream, RecvStream), QueryError> {
     conn.open_bi().await.map_err(|error| match error {
         // Denial closes the connection before the daemon grants stream credit.
         ConnectionError::ApplicationClosed(close)
@@ -139,7 +162,7 @@ async fn open_stream(conn: &Connection) -> Result<(SendStream, RecvStream), Quer
 }
 
 async fn exchange(
-    conn: &Connection,
+    conn: &PeerConnection,
     request: Message,
     limit: Duration,
 ) -> Result<Message, QueryError> {
@@ -158,14 +181,14 @@ async fn exchange(
     .map_err(|_| QueryError::TimedOut)?
 }
 
-pub async fn ping(conn: &Connection, limit: Duration) -> Result<(), QueryError> {
+pub async fn ping(conn: &PeerConnection, limit: Duration) -> Result<(), QueryError> {
     match exchange(conn, Message::Ping, limit).await? {
         Message::Pong => Ok(()),
         _ => Err(QueryError::InvalidResponse),
     }
 }
 
-pub async fn status(conn: &Connection, limit: Duration) -> Result<Status, QueryError> {
+pub async fn status(conn: &PeerConnection, limit: Duration) -> Result<Status, QueryError> {
     match exchange(conn, Message::StatusRequest, limit).await? {
         Message::StatusResponse(status) => Ok(status),
         _ => Err(QueryError::InvalidResponse),
@@ -174,6 +197,7 @@ pub async fn status(conn: &Connection, limit: Duration) -> Result<Status, QueryE
 
 pub struct Observation {
     pub server: EndpointId,
+    pub group: &'static str,
     pub status: Status,
     pub path: Option<&'static str>,
 }
@@ -182,6 +206,7 @@ pub async fn query(ep: &Endpoint, addr: EndpointAddr) -> Result<Observation, Que
     let conn = connect(ep, addr, CONNECT).await?;
     let result = status(&conn, REQUEST).await.map(|status| Observation {
         server: conn.remote_id(),
+        group: conn.group,
         status,
         path: current_path(&conn),
     });
@@ -218,7 +243,7 @@ pub async fn statuses(
 /// A second, fully authenticated connection with an authorized stream. No
 /// application bytes have been written. Consuming self prevents a second send.
 pub struct SubmissionConnection {
-    conn: Connection,
+    conn: PeerConnection,
     send: SendStream,
     recv: RecvStream,
 }
@@ -227,6 +252,10 @@ pub struct SubmissionConnection {
 pub struct OutcomeUnknown;
 
 impl SubmissionConnection {
+    pub fn group(&self) -> &'static str {
+        self.conn.group
+    }
+
     pub async fn open(ep: &Endpoint, addr: EndpointAddr) -> Result<Self, QueryError> {
         let conn = connect(ep, addr, CONNECT).await?;
         let (send, recv) = timeout(REQUEST, open_stream(&conn))

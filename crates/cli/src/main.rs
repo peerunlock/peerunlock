@@ -231,6 +231,7 @@ fn error_text(error: network::QueryError) -> &'static str {
         TimedOut => "connection or request timed out",
         Unreachable => "unreachable",
         IdentityVerification => "server identity verification failed",
+        KeyExchange => "required peer key exchange X25519MLKEM768 could not be verified",
         ConnectionFailed => "authenticated connection failed",
         Unauthorized => "unauthorized",
         InvalidResponse => "invalid or unsupported protocol response",
@@ -323,13 +324,14 @@ async fn run_unlock(ep: &Endpoint, addr: iroh::EndpointAddr) -> Result<ExitCode,
         let submission = network::SubmissionConnection::open(ep, addr)
             .await
             .map_err(error_text)?;
-        Ok((submission, id, secret))
+        Ok((submission, id, secret, observation.group))
     };
-    let (submission, id, secret) = tokio::select! {
+    let (submission, id, secret, status_group) = tokio::select! {
         biased;
         _ = &mut cancelled => return Err("cancelled before submission".into()),
         result = prepare => result.map_err(|reason| format!("passphrase not submitted: {reason}"))?,
     };
+    let submission_group = submission.group();
     let outcome = tokio::select! {
         result = submission.submit(id, secret) => result,
         _ = cancelled => Err(network::OutcomeUnknown),
@@ -361,6 +363,9 @@ async fn run_unlock(ep: &Endpoint, addr: iroh::EndpointAddr) -> Result<ExitCode,
         ),
     };
     if code == 0 {
+        println!(
+            "Verified peer key exchange for status ({status_group}) and submission ({submission_group})."
+        );
         println!("{message}");
     } else {
         eprintln!("{message}");

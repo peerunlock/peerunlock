@@ -5,7 +5,7 @@ use iroh::{
     Endpoint, EndpointId,
     endpoint::{Connection, Incoming},
 };
-use peerunlock_core::network::{CONNECT, REQUEST, receive_request};
+use peerunlock_core::network::{CONNECT, REQUEST, receive_request, verified_peer_group};
 use peerunlock_protocol::{DENIED, INVALID_EXCHANGE, Message, UnlockRequest, UnlockResult};
 use std::{
     collections::HashSet,
@@ -36,7 +36,7 @@ async fn handle(
     let Ok(Ok(conn)) = handshake else {
         return;
     };
-    if !allowed.contains(&conn.remote_id()) {
+    if !allowed.contains(&conn.remote_id()) || verified_peer_group(&conn).is_none() {
         conn.close(DENIED.into(), b"");
         return;
     }

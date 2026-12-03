@@ -587,6 +587,70 @@ mod pty {
     }
 
     #[tokio::test]
+    async fn classical_status_or_submission_never_receives_application_bytes() {
+        use noq::rustls::crypto::aws_lc_rs;
+        if !private_session().await {
+            return;
+        }
+        let f = Fixture::new().await;
+        let tty = Input::foreground();
+        // Select a classical-only TLS configuration for an individual incoming
+        // dial. Keep the exact pin, listener, ALPN and client invocation.
+        let mut provider = aws_lc_rs::default_provider();
+        provider.kx_groups = vec![aws_lc_rs::kx_group::X25519];
+        let classical = Endpoint::builder(presets::Minimal)
+            .clear_ip_transports()
+            .bind_addr("127.0.0.1:0")
+            .unwrap()
+            .crypto_provider(provider.into())
+            .secret_key(f.server.secret_key().clone())
+            .bind()
+            .await
+            .unwrap();
+        let config = classical
+            .create_server_config_builder(vec![ALPN.to_vec()])
+            .build();
+        timeout(CONNECT, async {
+            for reject_submission in [false, true] {
+                let child = if reject_submission {
+                    let child = prompt(&f, f.unlock("home"), &tty).await;
+                    tty.type_bytes(&[SAMPLE, b"\r"].concat());
+                    child
+                } else {
+                    f.unlock("home")
+                        .stdin(tty.slave.try_clone().unwrap())
+                        .spawn()
+                        .unwrap()
+                };
+                let incoming = f.server.accept().await.unwrap();
+                let conn = incoming
+                    .accept_with(config.clone().into())
+                    .unwrap()
+                    .await
+                    .unwrap();
+                assert_eq!(conn.remote_id(), f.client);
+                // The classical server grants credit. Even one request byte would
+                // make a bidi stream visible before the client closes.
+                assert!(conn.accept_bi().await.is_err());
+                let out = child.wait_with_output().await.unwrap();
+                assert_eq!(out.status.code(), Some(1));
+                assert!(out.stdout.is_empty());
+                let reason = String::from_utf8(out.stderr).unwrap();
+                assert!(reason.contains("passphrase not submitted: required peer key exchange"));
+                tty.assert_restored();
+                if reject_submission {
+                    tty.expect_completion();
+                } else {
+                    assert!(tty.remaining_output().is_empty());
+                }
+                f.no_submission().await;
+            }
+        })
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
     async fn retained_pin_exact_bytes_results_and_interruption() {
         if !private_session().await {
             return;
@@ -654,6 +718,11 @@ mod pty {
                 assert!(empty.is_empty());
                 let result = String::from_utf8(result).unwrap();
                 assert!(result.contains(diagnostic));
+                if exit_code == 0 {
+                    assert!(
+                        result.contains("status (X25519MLKEM768) and submission (X25519MLKEM768)")
+                    );
+                }
                 assert!(
                     !result.contains("fixture")
                         && !result.contains("Authenticated server")
