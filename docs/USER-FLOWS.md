@@ -98,8 +98,9 @@ peerunlock unlock "$server_id" --direct-addr 192.0.2.10:61212
 
 Use the enrolled name alone for ordinary internet access. When the stage-1 IP and port are known, `--direct-addr` on ping, status or unlock selects direct UDP without public lookup or relay fallback. This also works through an existing routed VPN or subnet router. For IPv6, quote the socket address, for example `peerunlock status homeserver --direct-addr '[fd12:3456::10]:61212'`. Enrollment and the expected server ID are identical on either path. [Server options and examples](NIXOS.md#configure-udp-listeners)
 
-The client resolves one target, queries its authenticated status and closes
-that connection. An unconfigured daemon reports `status unavailable`, and the client exits before prompting. A locally configured systemd backend reports an eligible pending request.
+The client resolves one target, verifies the server identity and the negotiated
+`X25519MLKEM768` group, queries status and closes that connection. A failed
+check stops the command before the prompt. An unconfigured daemon reports `status unavailable`, and the client exits before prompting. A locally configured systemd backend reports an eligible pending request.
 
 Run `unlock` in the foreground on a local terminal or an SSH session with an
 allocated PTY. After an awaiting response, the CLI verifies hidden input,
@@ -124,7 +125,9 @@ On completion or cancellation the CLI restores the saved settings and flushes
 pending input. A hangup during entry aborts submission. Loss of the terminal
 or an uncatchable kill can prevent restoration.
 
-The client dials the same verified ID again. Changes to enrollment during
+The client dials the same verified ID again and checks the negotiated group
+on this second connection before sending the passphrase. On exit 0 it reports
+the groups verified for status and submission. Changes to enrollment during
 entry cannot redirect it. The daemon independently checks authorization and
 the current request. Multiple clients may have seen the same ID. At most one
 can submit an accepted attempt for it. Status and passphrase entry reserve
@@ -177,6 +180,7 @@ mediaserver	connection or request timed out	-
 | unreachable / timed out | The client could not obtain a response. Machine state is unknown. |
 | unauthorized | The authenticated daemon denied stream admission. |
 | server identity verification failed | The client could not verify the expected server identity. |
+| required peer key exchange X25519MLKEM768 could not be verified | The client rejected the connection before sending a request. Use matching client and daemon builds. |
 | invalid or unsupported protocol response | Peer protocol negotiation or the response encoding, type or completion failed validation. |
 | interrupted / authenticated connection failed | The exchange ended without a valid response or a more specific diagnosis. |
 

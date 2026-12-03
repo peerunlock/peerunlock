@@ -6,9 +6,14 @@ The maintainer qualified runtime secondary volumes, the module/image check and i
 
 Those boot results predate the SEC-001 provisioning change. The maintainer qualified the corrected `identityFile` appender on the locked baseline with a fresh lab installation, an independent local console unlock and a production-network unlock. [SEC-001 closure record](../review/08-sec-001-provisioning.md)
 
-A separate physical deployment demonstrated wireless initrd networking, remote unlocking and disconnected console recovery on one x86_64 NixOS 26.05 configuration with stock systemd-boot. It used the module's `package` override to select the static daemon built against PeerUnlock's locked Nixpkgs input. [Physical qualification record](../review/23-physical-deployment.md)
+A separate physical deployment before hybrid adoption demonstrated wireless initrd networking, remote unlocking and disconnected console recovery on one x86_64 NixOS 26.05 configuration with stock systemd-boot. It used the module's `package` override to select the static daemon built against PeerUnlock's locked Nixpkgs input. [Physical qualification record](../review/23-physical-deployment.md)
 
 Pre-release development protocols are unstable. Deploy the client and rebuild the intended boot generation from the same PeerUnlock revision. Both static Linux executables embed the transport. After a transport security update, install the rebuilt client and boot the rebuilt initrd. Retained generations can still start the vulnerable listener on the network, including when the operator unlocks at the console. Use the independent console for historical generations, even if both binaries advertise `peerunlock/1`. Isolate a vulnerable rollback generation from reachable networks before booting it. The installed qualification fixture builds its prior and current generations with the same daemon, boots the retained entry after a failed publication, then boots the repaired generation.
+
+A hybrid client rejects the classical handshake of a pre-adoption Ring-based
+daemon before sending an application request. A hybrid daemon denies a
+pre-adoption client stream credit. The enrolled Ed25519 identities continue
+to identify the peers across the upgrade. [Transport contract](PROTOCOL.md#transport-and-trust)
 
 ## Configure one target
 

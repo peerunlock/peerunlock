@@ -7,29 +7,36 @@ implementation scope.
 
 ## Transport and trust
 
-The pre-release hybrid experiment requires the negotiated X25519MLKEM768 group
-on every authenticated peer connection before opening or granting an application
-stream. Adoption awaits maintainer review. [Candidate policy and evidence](../review/26-hybrid-key-establishment.md)
+Experimental v0.1.0 requires `X25519MLKEM768` on every end-to-end Iroh
+QUIC/TLS 1.3 application connection, direct or relayed. Both endpoints use
+the non-FIPS AWS-LC provider. A relay carries encrypted peer packets inside
+a separate TLS connection. Classical groups remain available for public relay
+and discovery TLS. There is no classical-only fallback for application traffic.
+[Adoption decision and handshake evidence](../review/26-hybrid-key-establishment.md)
 
 - The transport uses Iroh authenticated QUIC streams with ALPN
   `peerunlock/1` for the initial public protocol. An unsupported ALPN fails
   negotiation before application stream credit. Relay-enabled endpoints separately
   require Iroh relay protocol V3 or later for relay registration. V3 binds the
   signed challenge to the relay URL.
-- Pre-release development protocols are unstable. Historical builds can
-  negotiate the same ALPN and interpret result bytes differently. Never mix a
-  historical development binary with the current client or daemon.
-- Pairing is an explicit out-of-band exchange of public endpoint identities.
+- Use matching client and daemon builds. Pre-adoption Ring-based peers cannot
+  establish an accepted application connection with hybrid builds. Historical
+  builds can also negotiate the same ALPN and interpret result bytes differently.
+- Pairing is an explicit out-of-band exchange of Ed25519 public endpoint identities.
   The client pins the server identity and the server maintains an explicit
   allowlist of client identities. No trust on first use or remote enrollment.
 - Discovery supplies reachability, never authority. Direct and relay-backed
   connections have the same authentication and confidentiality requirements.
-- The client must authenticate the pinned server identity before sending
-  application requests or prompting for a passphrase. The daemon must check the
-  authenticated client identity against its allowlist before processing any
-  application request, including status and ping.
-- Use fully established, authenticated connections for application messages;
-  do not process unlock requests as replayable early data (0-RTT).
+- The client authenticates the pinned server and checks the negotiated group
+  before opening a stream. Unlock checks its status connection before prompting
+  and independently checks its submission connection before sending the secret.
+  The daemon checks its client allowlist and the negotiated group before
+  granting credit for one bidirectional stream, including for status and ping.
+- On both endpoints, missing handshake metadata, an unexpected metadata type,
+  an absent group or any group other than `X25519MLKEM768` causes rejection.
+  TLS session resumption is supported. Each resumed handshake performs fresh
+  key establishment and both peers verify the group it actually negotiated.
+  PeerUnlock sends no application early data (0-RTT).
 - Fail closed on identity verification or authorization failure. Never silently
   accept a changed peer identity or substitute a different server.
 

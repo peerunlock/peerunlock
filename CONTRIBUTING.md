@@ -97,7 +97,13 @@ inspection tools run on the build machine. One Cargo release invocation installs
 the CLI and daemon into separate outputs. Each output admits only its own store
 reference. The build checks both stripped ELF files for target architecture,
 absence of an interpreter and shared libraries, and decodable Cargo audit
-metadata. Ordinary symbol tables are permitted. The release build restores one
+metadata. Before stripping, the build requires native AWS-LC definitions and
+rejects Ring definitions in each executable. The embedded inventory must include
+runtime `aws-lc-rs` and `aws-lc-sys` and exclude runtime `aws-lc-fips-sys`.
+Cargo metadata can also record rustls-webpki's inactive optional Ring dependency.
+Preserve the inventory as generated. [Provider inspection evidence](review/26-hybrid-key-establishment.md#dependency-packaging-and-advisory-review)
+
+Ordinary symbol tables are permitted. The release build restores one
 immutable compiled dependency archive. Workspace tests and Clippy share a
 separate development archive. The Linux terminal regression runs the installed
 release CLI. Direct Cargo commands use the developer's toolchain.

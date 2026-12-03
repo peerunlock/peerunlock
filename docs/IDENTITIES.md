@@ -26,6 +26,10 @@ detects wrong lengths but cannot detect corruption that preserves the length.
 Back up private identities securely and verify public IDs through a trusted
 channel. Changing a seed changes the public identity.
 
+These Ed25519 keys authenticate the endpoints. The transport establishes fresh
+hybrid session keys for each connection using `X25519MLKEM768`. Pairing still
+pins the Ed25519 public ID. [Transport and trust](PROTOCOL.md#transport-and-trust)
+
 Initialization creates missing directories with mode `0700` (subject to umask)
 and a private file with mode `0600` (subject to umask). The immediate creation
 directory must be owned by the invoking user, must not be a symlink and must not

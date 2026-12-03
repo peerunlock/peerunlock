@@ -8,7 +8,7 @@ PeerUnlock is experimental. Stage B qualified the 64 MiB initrd service limit, a
 
 SEC-001 is closed for the corrected installation-time identity provisioning path with stock systemd-boot. The x86_64 Linux smoke test also booted with a disposable runtime identity delivered by systemd. An actual deployment's external credential producer and the published NixOS 26.11 baseline still need independent qualification. [SEC-001 qualification](review/08-sec-001-provisioning.md) · [NixOS guide](docs/NIXOS.md#provision-and-enroll) · [Release roadmap](ROADMAP.md#4-first-experimental-release)
 
-PeerUnlock aims to let an administrator manually unlock a LUKS-encrypted Linux server from a laptop or phone. Iroh provides authenticated, end-to-end encrypted connections, directly or through a relay. The qualified production-network workflow depends on public discovery and relay availability.
+PeerUnlock aims to let an administrator manually unlock a LUKS-encrypted Linux server from a laptop or phone. Experimental v0.1.0 requires hybrid `X25519MLKEM768` key establishment on every end-to-end Iroh QUIC/TLS 1.3 connection between client and daemon. This also applies through a public relay, whose outer TLS connection may use a classical group. Endpoint identities use Ed25519. The qualified production-network workflow depends on public discovery and relay availability. [Transport contract](docs/PROTOCOL.md#transport-and-trust) · [Hybrid deployment evidence](review/26-hybrid-key-establishment.md)
 
 The daemon listens on UDP **61212** by default. For a server enrolled as `homeserver`, use `peerunlock unlock homeserver` for internet operation. On a functioning LAN without internet access, use the same server and run `peerunlock unlock homeserver --direct-addr 192.0.2.10:61212`, substituting its stage-1 address. The alias still pins the expected server. Administrators can select the listening addresses and port independently of direct-only mode. [Listener configuration and routed-network examples](docs/NIXOS.md#configure-udp-listeners)
 
@@ -107,7 +107,7 @@ terminal with echo disabled, then reauthenticates to the same ID. It sends the
 observed request ID and 1–255 passphrase bytes once in a fixed 282-byte frame. A lost result is reported
 as unknown. Systemd can report a verified open mapping or a fresh prompt. It cannot identify which agent supplied the winning password. See [input controls and exit codes](docs/USER-FLOWS.md#2-unlocking).
 
-The initial public protocol uses `peerunlock/1`. Pre-release development protocols are unstable. Use a client and daemon from the same revision, including the daemon in the booted initrd. Historical development binaries can negotiate the same ALPN and interpret the result differently. [Boot generation compatibility](docs/NIXOS.md)
+Use a client and daemon from the same revision, including the daemon in the booted initrd. Pre-adoption Ring-based builds cannot establish an accepted application connection with hybrid builds, even though both advertise `peerunlock/1`. Historical development binaries can also interpret the same result bytes differently. [Boot generation compatibility](docs/NIXOS.md)
 
 ## Ping between two machines
 

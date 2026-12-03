@@ -6,6 +6,15 @@ Disk secrets, enrolled client identities, boot integrity and the authorized devi
 
 The qualified production-network workflow depends on public Iroh discovery and relay availability. A relay carries traffic encrypted end to end between authenticated peers. A discovery or relay outage can prevent remote unlock even when both identities and the local password request are valid. The maintainer verified independent console recovery on both installed lab configurations. [Production-network qualification](../review/06-production-network.md)
 
+An observer can record an encrypted unlock today and attempt to recover the
+passphrase later. PeerUnlock requires hybrid `X25519MLKEM768` key establishment
+end to end, including through a relay that negotiates a classical group on its
+outer TLS connection. Under the assumptions of TLS and the hybrid construction,
+recorded sessions remain protected against future passive decryption if at least
+one of X25519 and ML-KEM-768 continues to protect the shared secret. Endpoint
+authentication still relies on classical Ed25519 signatures. An active attacker
+able to forge them could impersonate a pinned peer. [Transport contract](PROTOCOL.md#transport-and-trust) · [Security analysis](../review/26-hybrid-key-establishment.md#security-objective)
+
 The unencrypted boot environment may expose the server's private identity to physical attackers. Possession of this identity is sufficient to impersonate the server and potentially obtain disk-unlocking secrets from an enrolled client.
 
 Public peer discovery may make impersonation easier to exploit than address-based remote unlocking. An attacker possessing the server's private identity may be able to advertise a replacement endpoint without separately redirecting the client's network connection.

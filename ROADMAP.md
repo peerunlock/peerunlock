@@ -166,20 +166,28 @@ operator documentation and release policy. The directions under
       and enforced relay-only public-network unlocks confirmed the corrected transport.
       No unresolved finding from the assessment blocks v0.1.0.
       [Final dispositions](review/24-final-security-assessment.md#final-disposition) · [Qualification evidence](review/25-sec-006-007-transport-remediation.md)
-- [x] **Physical deployment migrated to the corrected transport.** The maintainer
+- [x] **Physical deployment migrated to the SEC-006/007 transport fixes.** The maintainer
       confirmed interactive remote unlocking and independent console LUKS unlocking
       with guest wireless disabled. [Migration record](review/23-physical-deployment.md#migration-to-the-corrected-transport)
+- [x] **Hybrid experiment closed and adoption complete for experimental v0.1.0.**
+      Direct and relayed peer connections require `X25519MLKEM768`. The maintainer
+      verified hybrid status and submission on installed lab guests, including
+      an enforced relay path, and independently verified offline console recovery.
+      [Decision and qualification limits](review/26-hybrid-key-establishment.md)
+- [ ] Deploy the adopted hybrid build on physical hardware and verify remote
+      unlocking and independent console recovery.
 - [ ] Complete applicable native Darwin Nix and aarch64 Linux qualification,
       manual macOS terminal, SSH and public-network unlocking, and the remaining
       direct public and controlled relay Ping/Pong coverage.
       [Qualification boundary](review/21-simplification-closure.md#qualification-boundary)
-- [ ] Qualify the published NixOS 26.11 release and requalify the locked
-      development baseline at release time. [Baseline procedure](CONTRIBUTING.md#qualify-a-nixpkgs-baseline)
+- [ ] Run final comprehensive qualification on the published NixOS 26.11
+      release and the locked development baseline. [Baseline procedure](CONTRIBUTING.md#qualify-a-nixpkgs-baseline)
 - [ ] Document setup, pairing, key rotation, revocation, failure modes and
       local recovery.
 - [ ] Prepare reproducible release artifacts, hashes, and a linked-component
-      and trust-root inventory. Include applicable third-party licenses and notices.
-      [Distribution obligations](review/20-static-linux-linking.md#maintenance-and-decision)
+      and trust-root inventory. Include applicable third-party licenses, notices
+      and attribution, including those for the bundled AWS-LC native code and assembly.
+      [Distribution obligations](review/20-static-linux-linking.md#maintenance-and-decision) · [AWS-LC licensing](review/26-hybrid-key-establishment.md#dependency-packaging-and-advisory-review)
 - [ ] Publish build instructions and experimental limitations, establish the
       public compatibility policy and review readiness for experimental v0.1.0.
 

@@ -115,15 +115,14 @@ The remote client wrapper used `nix run .#peerunlock`. After that run the mainta
 
 ## Maintainer experiment procedure
 
-**Installed comparison on native Linux.** From the candidate working tree, use the existing flake at both revisions. Keep the same builder, architecture and lock, record cache substitutions and elapsed times, and distinguish an initial dependency compilation from a restored Crane archive. Save the candidate diff digest with the two executable hashes. The prior checkout gets its own Ring-aware inspection script.
-
-Run the comparison from Fish. It stops at the first failure and prints the directory containing any partial results. After both builds finish it prints one table with the Ring and candidate initrd measurements and their difference, then the path to the saved `initrd-comparison.txt`. The same directory retains both fixture outputs, decoded inventories, executable hashes and the candidate diff digest. [Comparison script](../tools/compare-hybrid-builds.sh)
-
-```fish
-bash tools/compare-hybrid-builds.sh
-```
-
-The last column gives the size of enabling PeerUnlock on each checkout. Its final row gives the change in that contribution in bytes. Each installed executable must pass its own static, architecture, DWARF and inventory checks, with zero external runtime store references. For initial build requirements inspect `nix derivation show .#peerunlock` and `nix log .#peerunlock`, plus `nix log .#peerunlock.cargoArtifacts` for the dependency-only compile. Record the target compiler, assembler, build tools, substitution state and any native build failure. The executable and package checks are independently invokable with `nix build -L --no-link .#peerunlock` and `nix build -L --no-link .#peerunlockd`.
+**Installed comparison on native Linux.** The temporary comparison script was
+retired after adoption. It built the Ring baseline and the candidate on the same
+builder with the same lock, ran each checkout’s own package inspection, and
+saved the executable hashes, decoded inventories, candidate diff digest and
+enabled/disabled initrd sizes. The table above preserves the measured difference
+in PeerUnlock’s compressed contribution. The original driver and its invocation
+are available at the closure revision. Ongoing package and initrd qualification
+uses the ordinary flake checks. [Historical script](https://github.com/peerunlock/peerunlock/blob/156cad2fd83b2523efaba9e81fa21900f1397419/tools/compare-hybrid-builds.sh) · [Original procedure](https://github.com/peerunlock/peerunlock/blob/156cad2fd83b2523efaba9e81fa21900f1397419/review/26-hybrid-key-establishment.md#maintainer-experiment-procedure) · [Qualification workflow](../CONTRIBUTING.md#maintainer-qualification)
 
 **Focused qualification passed on the locked Linux baseline.** The maintainer reported success for all four commands below. Linux quick includes both static packages, formatting, Clippy, workspace tests, the qualification driver checks and encrypted-root smoke. The individual workspace and smoke commands select checks already included in quick. The separate two-guest connectivity check exercised authenticated direct Ping/Pong and status, wrong-server identity rejection, and denial of unauthorized and revoked clients. [Quick selection](../nix/tools/qualify.sh) · [Connectivity fixture](../nix/tests/connectivity.nix)
 
