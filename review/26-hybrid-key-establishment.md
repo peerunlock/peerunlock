@@ -1,6 +1,8 @@
 # Hybrid key establishment before v0.1.0
 
-**Recommend A for maintainer review.** Require X25519MLKEM768 on every PeerUnlock application connection. Keep classical groups available to public infrastructure. The candidate enforces this on both ends using the locked transport. A local classical-TLS relay carried a hybrid peer exchange. The x86_64 Linux static packages and focused VM checks passed. Both public-discovery lab boots observed an unlocked target and verified hybrid status and submission connections. Both retained over 60 MiB of ordinary service headroom. The restricted boot verified relay-only operation through submission. Native aarch64 Linux musl and macOS checks remain open. The accepted revision remains `cb3aeae3745593d7599dd843b7ffd3a4b3fbfe2a`. Use matching builds for this experiment.
+**Decision for experimental v0.1.0.** The maintainer adopted mandatory X25519MLKEM768 on every PeerUnlock application connection, direct or relayed, to protect recorded sessions against future passive decryption. Public infrastructure TLS may negotiate a classical group. The minimum relay protocol remains V3. Endpoint authentication remains Ed25519. Post-quantum authentication, boot integrity and hardware authenticity are outside this decision.
+
+The adopted implementation is `8515ae57f584f9bc2955b01ccc6b46fd4d19f0e9`, following the previously accepted Ring baseline `cb3aeae3745593d7599dd843b7ffd3a4b3fbfe2a`. This closure update began with a clean working tree at HEAD `54d0ab9b9dc6fcd2b9b9a02055d80b8802da0d82`, the implementation’s documentation-only successor. Use matching client and daemon builds.
 
 ## Security objective
 
@@ -78,22 +80,40 @@ The disabled images had the same byte count. The candidate added **782,099 bytes
 
 The hybrid share carries 1,216 client bytes and 1,120 server bytes, versus 32 each for X25519, before TLS/QUIC overhead and the additional classical offer. This increases Initial flight size and introduces native key generation, encapsulation and decapsulation before the daemon can authorize an application request. The 32-worker cap limits application concurrency. Packet processing, transport queues and endpoint maps have other lifetimes. Neither the ordinary peaks nor the authorized saturation measurements bound a hostile workload. SEC-002's residual availability risk persists. Require numerical ordinary headroom, zero OOM/limit events, zero service swap and functioning independent console recovery under the existing 64 MiB ceiling and rate-limited abnormal restart. [Rustls share lengths](https://docs.rs/crate/rustls/0.23.46/source/src/crypto/aws_lc_rs/pq/mod.rs) · [SEC-002 disposition and pressure fixtures](10-sec-002-containment.md)
 
-## Maintainer public-discovery boots
+## Original maintainer public-discovery boots
 
 The maintainer reported successful unlocks on both the unrestricted and relay-configured labs. The client addressed each enrolled server by alias without an address hint. On **each boot**, the unlock command verified X25519MLKEM768 from the authenticated status connection and independently from the submission connection. Both clients observed the target unlocked and reported that which attempt unlocked it was unknown.
 
 The standalone status command reported a relay path on both boots. The unrestricted submission path was unmeasured. On the restricted boot, the journal showed filter installation complete at 1.750 s, before the daemon started at 1.956 s. The daemon stopped at 72.259 s and the filter unit stopped at 72.262 s. The installed nftables `inet` input and output chains blocked non-loopback peer UDP on both address families throughout the exchange. The only external UDP exceptions were the lab’s IPv4 DHCP and DNS traffic. The post-boot table retained those rules and counted 205 outbound datagrams dropped (131,060 bytes) and zero inbound drops. With direct QUIC blocked throughout the verified hybrid exchange, the submission used the relay.
 
-On the relay guest, the root mount was writable ext4 on the active LUKS2 cryptroot mapping, and the separate LUKS2 cryptswap mapping appeared in the active swap list. The guest reached multi-user.target and its encrypted-root marker matched the authenticated relay-lab server ID. The 64-byte history recorded one retirement. The initrd service was inactive. The checks found no daemon process, UDP socket on the listening port or daemon-owned TCP socket. The maintainer confirmed that both backing LUKS UUIDs matched the relay lab manifest, completing that boot’s guest verification. The unrestricted guest’s post-boot results remain to be recorded. [Lab verification](../docs/LAB.md)
+On the relay guest, the root mount was writable ext4 on the active LUKS2 cryptroot mapping, and the separate LUKS2 cryptswap mapping appeared in the active swap list. The guest reached multi-user.target and its encrypted-root marker matched the authenticated relay-lab server ID. The 64-byte history recorded one retirement. The initrd service was inactive. The checks found no daemon process, UDP socket on the listening port or daemon-owned TCP socket. The maintainer confirmed that both backing LUKS UUIDs matched the relay lab manifest, completing that boot’s guest verification. The original unrestricted boot lacked a post-boot guest receipt. [Lab verification](../docs/LAB.md)
 
 | Candidate boot | Service cgroup peak at stop (bytes) | Headroom under 64 MiB (bytes) | Sampled peak daemon RSS (KiB) | Samples |
 | --- | ---: | ---: | ---: | ---: |
 | Unrestricted | 3,424,256 | 63,684,608 | 14,708 | 173 |
 | Relay-configured | 3,473,408 | 63,635,456 | 14,488 | 598 |
 
-Both ordinary resource policy checks passed on Linux 6.18.65 with systemd 262.2, cgroup v2 and two vCPUs. Each daemon exited successfully with zero restarts, zero service swap allowance and zero final memory-limit or OOM events. The observer reported no evidence gaps, with a median sampling interval of 120 ms and a longest interval of 140 ms on each boot. The smaller observed headroom was 60.69 MiB. These runs support retaining the existing 64 MiB ceiling for ordinary operation. SEC-002’s residual availability risk under hostile load remains open. A matched Ring run would be needed to quantify the provider’s effect on cgroup peak on this setup.
+Both ordinary resource policy checks passed on Linux 6.18.65 with systemd 262.2, cgroup v2 and two vCPUs. Each daemon exited successfully with zero restarts, zero service swap allowance and zero final memory-limit or OOM events. The observer reported no evidence gaps, with a median sampling interval of 120 ms and a longest interval of 140 ms on each boot. The minimum headroom for this original pair of public-network boots was 60.69 MiB.
 
-## Maintainer experiment
+## Additional maintainer boots of the installed unrestricted guest
+
+The host manifest recorded `relayOnly=false` and source revision `8515ae57f584f9bc2955b01ccc6b46fd4d19f0e9`. On both boots, the LUKS UUIDs of the root and swap backing partitions matched the manifest.
+
+- **Unrestricted remote boot.** The client saw authenticated pending status. The unlock command independently verified X25519MLKEM768 on its status and submission connections and exited 0. It reported the target observed unlocked, with the causal attempt unknown. A separate status command sampled a relay path. The submission route was unmeasured. The guest reached `multi-user.target` with writable ext4 on the expected LUKS2 cryptroot mapping, active encrypted cryptswap and a root marker matching the authenticated server. The 64-byte history recorded one retirement.
+- **Disconnected console recovery.** The maintainer booted the same guest offline and unlocked it at the local console. It reached `multi-user.target` with the same writable encrypted root, active encrypted swap and matching marker. The 8-byte history recorded zero remote retirements.
+
+After each boot the service was inactive, and the process and socket checks found no remaining daemon or PeerUnlock-owned socket. Both resource-policy checks exited 0. Each boot had zero restarts, zero service swap allowance, zero final memory-limit or OOM events and no reported evidence gaps.
+
+| Additional boot | Service cgroup peak at stop (bytes) | Headroom under 64 MiB (bytes) | Sampled peak daemon RSS (KiB) | Samples |
+| --- | ---: | ---: | ---: | ---: |
+| Unrestricted remote | 3,330,048 | 63,778,816 | 14,580 | 276 |
+| Disconnected console | 4,681,728 | 62,427,136 | 12,580 | 149 |
+
+**Executable provenance for these boots.** On both boots the maintainer measured the same SHA-256 for the installed stage-2 `peerunlockd` executable, `2174c89f42280a12da35f3aa48cea87c5acbf578248628f74626a90cb4b52e0f`. The running initrd process had no separate hash measurement.
+
+The remote client wrapper used `nix run .#peerunlock`. After that run the maintainer resolved the static x86_64 Linux CLI from a clean checkout at `54d0ab9b9dc6fcd2b9b9a02055d80b8802da0d82` and measured SHA-256 `b6388ea1a299477c1553ecd4d71a277c1974dd203ffdbe33eca00374284bf067`. This post-run receipt cannot independently establish that the checkout and flake inputs were unchanged since invocation.
+
+## Maintainer experiment procedure
 
 **Installed comparison on native Linux.** From the candidate working tree, use the existing flake at both revisions. Keep the same builder, architecture and lock, record cache substitutions and elapsed times, and distinguish an initial dependency compilation from a restored Crane archive. Save the candidate diff digest with the two executable hashes. The prior checkout gets its own Ring-aware inspection script.
 
@@ -107,7 +127,7 @@ The last column gives the size of enabling PeerUnlock on each checkout. Its fina
 
 **Focused qualification passed on the locked Linux baseline.** The maintainer reported success for all four commands below. Linux quick includes both static packages, formatting, Clippy, workspace tests, the qualification driver checks and encrypted-root smoke. The individual workspace and smoke commands select checks already included in quick. The separate two-guest connectivity check exercised authenticated direct Ping/Pong and status, wrong-server identity rejection, and denial of unauthorized and revoked clients. [Quick selection](../nix/tools/qualify.sh) · [Connectivity fixture](../nix/tests/connectivity.nix)
 
-The smoke fixture exercised two boots of disposable encrypted volumes. A direct remote unlock reached a writable encrypted root and active encrypted swap with one retirement. The second boot reached the same state through console recovery with the network disconnected and zero new retirements. The maintainer exercised public discovery separately in the two lab boots recorded above. Native Darwin quick and native aarch64 musl qualification remain open. Comprehensive qualification is reserved for the selected candidate if adoption is approved. [Smoke fixture](../nix/tests/smoke.py)
+The smoke fixture exercised two boots of disposable encrypted volumes. A direct remote unlock reached a writable encrypted root and active encrypted swap with one retirement. The second boot reached the same state through console recovery with the network disconnected and zero new retirements. [Smoke fixture](../nix/tests/smoke.py)
 
 ```fish
 nix run .#qualify -- quick
@@ -116,7 +136,7 @@ nix run .#qualify -- check workspace-tests locked-unstable
 nix run .#qualify -- check smoke locked-unstable
 ```
 
-**Public discovery, relay-only and resources.** Use fresh disposable measurement labs on the x86_64 KVM host, using the candidate source for the lab installer as well as for the client. Establish the laptop's lab-only `pu` function and identity, and independently verify each public ID as in the lab instructions. On the host set `client_id` to that verified public client ID. Installation and boots are interactive. Repeat on the baseline with its own state directories for a matched ordinary cgroup/RSS comparison. [Lab enrollment, network controls and guest verification](../docs/LAB.md) · [Resource observer](../nix/tests/resource-summary.py)
+**Public discovery, relay-only and resources.** Use fresh disposable measurement labs on the x86_64 KVM host, using the candidate source for the lab installer as well as for the client. Establish the laptop's lab-only `pu` function and identity, and independently verify each public ID as in the lab instructions. On the host set `client_id` to that verified public client ID. Installation and boots are interactive. An optional matched Ring comparison uses separate baseline state directories for the ordinary cgroup and RSS measurements. [Lab enrollment, network controls and guest verification](../docs/LAB.md) · [Resource observer](../nix/tests/resource-summary.py)
 
 ```fish
 mkdir -p -m 700 "$HOME/.local/state/peerunlock"
@@ -152,10 +172,14 @@ nix run .#qualify -- measure locked-unstable
 cargo test --locked -p peerunlockd --bin peerunlockd full_worker_pool_refuses_connections_then_recovers
 ```
 
-## Local validation and decision boundary
+## Local implementation validation
 
 On GNU/Linux, `cargo fmt --all -- --check`, `cargo build --locked --workspace --all-targets`, `cargo test --locked --workspace`, `cargo clippy --locked --workspace --all-targets -- -D warnings` and `git diff --check` passed. The workspace ran 78 distinct unit/integration tests and four compile-fail doctests. The full/resumed metadata, client PTY downgrade and daemon credit regressions each passed ten additional runs in the isolated candidate target. Unprivileged Python fixtures passed 14/14 provisioning, 14/14 lab, 7/8 resource evidence (socket-queue test skipped without ss) and 15/16 qualification driver (archive test skipped without cpio). Cargo audit and target-tree results are above. Nix, privileged VMs, public discovery, public relays, physical systems and encrypted devices were outside this run.
 
 The packaging correction was checked on the two audited GNU executables before stripping. The native-symbol check accepted both and rejected a Ring-only baseline binary and a candidate fixture carrying an additional Ring definition. The installed inspection accepted both real audit payloads on synthetic static ELF files, including fully stripped copies. It rejected missing or corrupt inventories, each missing runtime AWS-LC crate, a runtime FIPS entry and a dynamically linked ELF. The documented command ran under Fish 4.2.1 with offline Nix command fixtures. Both completed measurements and the correct difference appeared together at the end and matched the saved file. A failed package or fixture stopped before reading its counts. Missing or malformed counts also stopped the comparison. The maintainer’s completed x86_64 musl comparison is recorded above.
 
-A is practical at the peer boundary. The public hybrid receipts, measured x86_64 initrd cost and ordinary cgroup headroom support A. Record the unrestricted guest’s post-boot checks, complete native platform qualification and review the wrong-ALPN diagnostic when deciding adoption. If any required operational gate fails, retain the accepted provider pending review. Preference alone permits classical fallback for the passphrase and would give a different security guarantee.
+## Experiment closure
+
+The hybrid experiment is closed. The maintainer accepts the wrong-ALPN diagnostic for this decision. The server rejects the incompatible protocol, but the client can report a timeout. The installed boots support retaining the current resource controls for ordinary operation. SEC-002’s residual availability risk under hostile load still applies. A matched installed Ring resource comparison remains optional.
+
+Final comprehensive qualification, qualification against published NixOS 26.11, native aarch64 Linux/musl qualification, native Darwin packaging and applicable macOS operation remain open. Physical deployment of the hybrid build and release preparation are separate work. Release preparation includes the bundled AWS-LC native licensing, notices and attribution described above.
