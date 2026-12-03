@@ -143,13 +143,13 @@ be needed. No stored disk-unlocking credentials are required.
 - [x] **Simplification milestone complete.** Stage E records the final
       inventory, accepted changes, macOS CI remediation and qualification
       limits. [Closure assessment](review/21-simplification-closure.md)
-- [x] Implement configurable UDP listeners (default 61212) and offline direct connectivity.
+- [x] **Configurable UDP listeners and offline direct connectivity complete.** The default port is 61212.
       Keep N0 for ordinary internet access and select Minimal with `directOnly`. Defer mDNS and supplemental address hints
       until an actual user requirement justifies them. [Implementation record](review/22-network-listeners.md)
 - [x] The locked x86_64-linux comprehensive gate passed after the listener bind-order correction.
       [Qualification record](review/22-network-listeners.md#evidence-and-acceptance)
-- [ ] Qualify public connectivity with one unrestricted boot and one enforced relay-only boot.
-      [Lab procedure](docs/LAB.md#listener-milestone-acceptance)
+- [x] The maintainer unlocked freshly installed labs over the public network without explicit
+      address hints on both the unrestricted and relay-only boots. [Acceptance record](review/22-network-listeners.md#milestone-closure)
 - [ ] Complete applicable native macOS and aarch64 Linux qualification and
       the remaining public-network coverage. [Qualification boundary](review/21-simplification-closure.md#qualification-boundary)
 - [ ] Qualify the published NixOS 26.11 release and requalify the locked

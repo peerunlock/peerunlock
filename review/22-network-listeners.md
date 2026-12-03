@@ -57,4 +57,15 @@ After changing the order, a native unprivileged child with `socket(AF_INET6)` re
 
 The maintainer reported that the locked x86_64-linux comprehensive gate (`nix flake check`) passed after the bind-order correction, including the previously failing connectivity check. Fish reported 563.24 seconds elapsed, 71.79 seconds user time and 3.26 seconds system time for the command.
 
-For package diagnosis only, use `nix build --no-link -L .#peerunlock .#peerunlockd`. Public discovery and relay availability on this revision still need two manual boots, one unrestricted and one enforced relay-only. Use the ordinary enrolled client and verify the default sockets and independent guest outcome. The unrestricted path may itself use a relay. Direct public NAT traversal, physical multi-NIC behavior and a specific VPN installation have no new qualification evidence. [Two-boot lab procedure](../docs/LAB.md#listener-milestone-acceptance)
+For package diagnosis only, use `nix build --no-link -L .#peerunlock .#peerunlockd`.
+
+## Milestone closure
+
+Independent source review of revision `a42a21a983c93fb7fceb426b6b2526507a4139f5` passed without corrective changes. The maintainer then completed both manual public-network acceptance boots using freshly installed labs from the current checkout. Both unlocks succeeded without explicit address hints. [Two-boot lab procedure](../docs/LAB.md#listener-milestone-acceptance)
+
+- **Unrestricted boot.** The path used for unlock submission remains unknown.
+- **Relay-only boot.** The client reported `awaiting unlock` via `relay` for the status exchange.
+
+The maintainer reported that interactive authentication and unlock returned the expected `ObservedUnlocked` diagnostic. Both guest journals recorded the default listeners exactly as `Bound UDP sockets: [0.0.0.0:61212, [::]:61212]`.
+
+Relay filter counters and explicit client exit-code receipts were unavailable for independent review. Direct public NAT traversal, physical multi-NIC behavior and a specific VPN installation have no new qualification evidence.
