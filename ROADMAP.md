@@ -91,6 +91,11 @@ be needed. No stored disk-unlocking credentials are required.
 
 ### 4. First experimental release
 
+The feature freeze for experimental v0.1.0 remains in effect. Remaining work
+covers security and regression assessment, platform, network and baseline
+qualification, release packaging and documentation. The directions under
+[Beyond the MVP](#beyond-the-mvp) are outside the release criteria.
+
 - [x] **Milestone 4.1.** Qualify production discovery and relay-backed encrypted
       boot across networks. The maintainer completed LAN and cellular remote
       unlocks and independent console recovery on both installed lab guests.
@@ -182,21 +187,72 @@ practical, but do not let additional platforms delay a working Linux release.
 
 ## Beyond the MVP
 
-Possible directions, not commitments:
+### Client architecture and applications
 
-- Optional post-boot presence service for authenticated online status
-  and boot completion confirmation.
-- User-configurable or self-hosted discovery and relays, potentially under
-  `peerunlock.org`.
-- Shared client-library extraction and mobile bindings after the initial release.
-  Future mobile clients may add QR-code pairing and OS-protected credentials
-  with explicit user authorization.
-- Multiple encrypted volumes and other storage or initramfs integrations.
-- Document and test TPM-backed server identity protection using systemd
-  encrypted credentials and an appropriate measured boot policy.
-- Explore remote attestation for stronger guarantees of hardware authenticity
-  and boot integrity.
-- Alternative transports if Iroh alone no longer meets a demonstrated need.
+- After v0.1.0, extract a shared Rust client library for authenticated
+  connectivity and protocol operations. Keep terminal interaction in the
+  existing Rust CLI and have it use the library.
+- For native Android and iOS apps, investigate a thin, separate UniFFI binding
+  crate for Kotlin and Swift. The apps should use OS-protected client identity
+  storage and require explicit user authorization for each unlock. QR-code
+  pairing should preserve independent verification of the server identity.
+- Broaden macOS and Windows client support. Termux remains a possible
+  best-effort environment. Consider a Go client only if there is actual demand
+  and a suitable way to interoperate with Iroh.
 
-Implement these only when the core workflow is reliable and there is a concrete
-reason to expand. The roadmap can evolve as the project develops.
+### Deployment hardening
+
+- Qualify Secure Boot deployments with signed Unified Kernel Images (UKIs).
+- Investigate TPM-backed protection of the server identity through systemd
+  encrypted credentials, and provisioning of other early-boot credentials
+  such as wireless authentication credentials through the same OS mechanism.
+  Evaluate measured boot and signed PCR policies. Qualify authorized kernel
+  and initrd updates, rollback and credential recovery while preserving
+  independent manual LUKS unlocking throughout.
+- Remote attestation is a separate, longer-term research question about how a
+  client could verify evidence of hardware identity and boot state.
+
+### Platform and storage integration
+
+- Explore generic Linux daemon deployment and initramfs integrations beyond
+  NixOS, with Debian and Ubuntu as possible starting points.
+- Investigate multiple independently unlocked encrypted volumes. Today
+  PeerUnlock targets one volume, and systemd can reuse its passphrase for
+  encrypted root and swap. Consider other storage backends only for concrete
+  requirements. [Root and swap qualification](review/05-encrypted-boot.md)
+
+### Connectivity and operations
+
+- Explore optional authenticated post-boot presence and boot completion
+  reporting. The initrd unlock result describes the configured disk target.
+- Consider user-configurable or self-hosted discovery and relay services.
+  Consider independent controls for public discovery and relay connectivity
+  if direct-only mode proves insufficient.
+- Defer supplemental address hints until needed. They should retain ordinary
+  discovery as a fallback. Persistent per-enrollment networking preferences
+  are another possible extension.
+- Consider interface-specific binding or additional listeners per address
+  family only for a demonstrated need. Revisit alternative transports only
+  if Iroh no longer meets a demonstrated requirement.
+
+### Deferred local discovery (mDNS)
+
+mDNS could find local endpoints without public internet access. Predictable UDP
+listeners and explicitly addressed direct connections already cover the
+essential offline and routed-network cases. For v0.1.0, that convenience does
+not justify additional dependencies, multicast exposure of endpoint information,
+or the need to manage discovery state and handle multicast unavailability.
+
+If a concrete need emerges, prefer the official Iroh companion implementation
+over a custom discovery protocol. Server advertisements and client lookup should
+each require a separate opt-in. Clients must still cryptographically verify the
+pinned server identity on every connection.
+
+### Deliberate non-goals
+
+PeerUnlock leaves firewall and routing configuration to the administrator.
+Existing routed networks and subnet routers can provide reachability. Remote
+shells, arbitrary commands, file transfer, custom jump-host protocols and
+traffic forwarding are outside the product scope. Other non-goals include
+automatic enrollment of discovered endpoints, unattended release of LUKS
+passphrases and mandatory project-operated discovery or relay infrastructure.
