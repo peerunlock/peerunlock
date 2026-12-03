@@ -43,7 +43,7 @@ Each installation supplies two ordinary single-entry remote boots, a wrong entry
 
 ### Isolated direct-address installations
 
-The maintainer independently installed guests A and B on Hmac. Each had 2,048 MiB configured RAM, two vCPUs, installed EFI systemd-boot and separate encrypted root and swap. The shipping daemon had no service-specific hard memory budget or automatic restart. Both installations used direct addressing and 32 MiB Argon2id with two lanes. The calibrated time costs across the installations were 19 and 20.
+The maintainer independently installed guests A and B on the KVM qualification host. Each had 2,048 MiB configured RAM, two vCPUs, installed EFI systemd-boot and separate encrypted root and swap. The shipping daemon had no service-specific hard memory budget or automatic restart. Both installations used direct addressing and 32 MiB Argon2id with two lanes. The calibrated time costs across the installations were 19 and 20.
 
 | Scenario | Run A service cgroup peak, MiB | Run B service cgroup peak, MiB |
 | --- | ---: | ---: |
@@ -60,7 +60,7 @@ All seven boots per installation succeeded, including the observer-disabled cont
 
 ### Installed production-network guests
 
-The maintainer independently installed an unrestricted and an enforced relay-only guest on Hmac. Both used 4 GiB configured RAM, two vCPUs, Linux 6.18.65, systemd 262.2, unified cgroup v2, installed encrypted root and swap, the corrected SEC-001 identity appender, production Iroh discovery and public relays. The measurement-enabled lab ran the shipping daemon. The memory and PID controllers were available and enabled along the applicable hierarchy. Neither service had a finite service-specific memory or swap ceiling. Systemd's effective physical-memory maximum described the guest's environment.
+The maintainer independently installed an unrestricted and an enforced relay-only guest on the same KVM qualification host. Both used 4 GiB configured RAM, two vCPUs, Linux 6.18.65, systemd 262.2, unified cgroup v2, installed encrypted root and swap, the corrected SEC-001 identity appender, production Iroh discovery and public relays. The measurement-enabled lab ran the shipping daemon. The memory and PID controllers were available and enabled along the applicable hierarchy. Neither service had a finite service-specific memory or swap ceiling. Systemd's effective physical-memory maximum described the guest's environment.
 
 | Measurement | Unrestricted remote | Relay remote | Relay after link interruption | Unrestricted console |
 | --- | ---: | ---: | ---: | ---: |
@@ -123,7 +123,7 @@ The gate also passed the regressions for abnormal restart, server identity and r
 
 ### Manual production-network boots
 
-The maintainer installed two fresh measurement-enabled guests on Hmac, one with unrestricted networking and one with enforced relay-only networking. Both booted through installed EFI systemd-boot with 4 GiB RAM, two vCPUs, Linux 6.18.65, systemd 262.2, unified cgroup v2 and separate encrypted root and swap. Both used the corrected SEC-001 identity provisioning, production Iroh discovery and relay infrastructure, and the exported Stage B service policy.
+The maintainer installed two fresh measurement-enabled guests on the same KVM qualification host, one with unrestricted networking and one with enforced relay-only networking. Both booted through installed EFI systemd-boot with 4 GiB RAM, two vCPUs, Linux 6.18.65, systemd 262.2, unified cgroup v2 and separate encrypted root and swap. Both used the corrected SEC-001 identity provisioning, production Iroh discovery and relay infrastructure, and the exported Stage B service policy.
 
 | Measurement | Unrestricted remote | Relay-only remote | Relay after link interruption | Unrestricted local console |
 | --- | ---: | ---: | ---: | ---: |

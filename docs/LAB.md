@@ -34,7 +34,7 @@ Defaults are two vCPUs, 4096 MiB RAM and one sparse 24 GiB qcow2 disk. Allow add
    nix run .#lab -- create --authorized-peer VERIFIED_CLIENT_HEX
    ```
 
-   Replace placeholders with public IDs. Repeat `--authorized-peer SECOND_HEX` on the same creation command for another client. Add `--cpus 4 --memory-mib 6144 --disk-gib 32` to change resources. To exercise the relay gate throughout the same home and cellular sequence, add **`--relay-only` at creation**. Alternatively, keep the ordinary lab and create a second lab with the restricted configuration.
+   Replace placeholders with public IDs. Repeat `--authorized-peer SECOND_HEX` on the same creation command for another client. Add `--cpus 4 --memory-mib 6144 --disk-gib 32` to change resources. To exercise the relay gate throughout the same LAN and cellular sequence, add **`--relay-only` at creation**. Alternatively, keep the ordinary lab and create a second lab with the restricted configuration.
 
    ```fish
    nix run .#lab -- --state "$HOME/.local/state/peerunlock/relay-lab" create --relay-only --authorized-peer VERIFIED_CLIENT_HEX
@@ -110,11 +110,11 @@ pu unlock relay-lab
 echo $status
 ```
 
-Require authenticated pending status, one interactive submission and independent stage-2 root, swap, retirement and service-cleanup evidence on each boot. Collect the stage-1 `Bound UDP sockets` journal line and confirm port 61212. On the enforced boot require relay status, filter-before-daemon journal ordering, installed dual-stack rules and counters. The detailed evidence commands are in steps 3 and 4 below. Record the exact outcome, revisions, pins, boot IDs and sampled path. An unrestricted status may report relay. This milestone requires two public boots in total.
+Require authenticated pending status, one interactive submission and independent stage-2 root, swap, retirement and service-cleanup evidence on each boot. Collect the stage-1 `Bound UDP sockets` journal line and confirm port 61212. On the enforced boot require relay status, filter-before-daemon journal ordering, installed dual-stack rules and counters. The detailed evidence commands are in steps 3 and 4 below. Keep pins, boot IDs and raw logs in the private run record. Publish the outcome, revisions and sampled path. An unrestricted status may report relay. This milestone requires two public boots in total.
 
 ## Manual network qualification
 
-1. Keep the host on the home network. Start the installed guest. Record UTC time on the host immediately before `start` and on the laptop when authenticated pending first appears. Account for clock skew and polling delay. On the console observe the root cryptsetup prompt and leave it unanswered. Run these commands from the laptop on home Wi-Fi.
+1. Keep the host on the lab LAN. Start the installed guest. Record UTC time on the host immediately before `start` and on the laptop when authenticated pending first appears. Account for clock skew and polling delay. On the console observe the root cryptsetup prompt and leave it unanswered. Run these commands from the laptop on the lab LAN.
 
    ```fish
    date -u -Ins
@@ -127,7 +127,7 @@ Require authenticated pending status, one interactive submission and independent
 
    Require authenticated **awaiting unlock** before submission. Enter the passphrase once at the hidden client prompt. Retain the diagnostic, actual exit, path reported by status, number of entries and elapsed time. The timed command includes human entry. For entry-to-result latency, time the interval from pressing Enter at the hidden prompt to the result separately. Do not record terminal input.
 
-2. Independently verify the boot from the stage-2 serial console using the commands below. Power off, confirm `lab status` reports stopped, then start the **same** disk. Leave the root prompt unanswered again. Disconnect the laptop from home Wi-Fi/Ethernet, disable VPNs (including Tailscale) and connect through cellular tethering. Verify the laptop route with `ip route get 1.1.1.1`. Keep console access via the host's normal administration channel or a local operator. Repeat the status, unlock and guest verification commands over cellular. Use only the enrolled alias, with ordinary production discovery and relays.
+2. Independently verify the boot from the stage-2 serial console using the commands below. Power off, confirm `lab status` reports stopped, then start the **same** disk. Leave the root prompt unanswered again. Disconnect the laptop from the lab LAN, disable any VPN and use an independent cellular connection. Verify the laptop route with `ip route get 192.0.2.1`. Keep console access via the host's normal administration channel or a local operator. Repeat the status, unlock and guest verification commands over cellular. Use only the enrolled alias, with ordinary production discovery and relays.
 
 3. For the relay run use the `--relay-only` installation and its verified alias. The locked Iroh 1.5.0 N0 preset publishes/resolves via HTTPS and DNS and selects n0's production relays. Native direct paths carry QUIC over UDP on IPv4 or IPv6. The native relay client tunnels packets over a TLS WebSocket/TCP connection. UDP QUIC address discovery at the relay can be blocked while relay data still uses TCP. [N0 preset](https://github.com/n0-computer/iroh/blob/v1.5.0/iroh/src/endpoint/presets.rs) · [Endpoint transports](https://github.com/n0-computer/iroh/blob/v1.5.0/iroh/src/endpoint.rs) · [Relay client](https://github.com/n0-computer/iroh/blob/v1.5.0/iroh-relay/src/client.rs) · [Relay and address discovery](https://docs.rs/iroh-relay/1.5.0/iroh_relay/)
 
@@ -170,7 +170,7 @@ Require authenticated pending status, one interactive submission and independent
 
 5. Record each run in the [production-network review](../review/06-production-network.md) with the two source revisions, guest configuration, boot ID, client build, network pair, timestamps, interactions, path evidence and guest observations. **Exit 0** means the client observed the configured target unlocked, with cause unknown. **Exit 5** means the outcome is unknown to the client. Preserve the exact diagnostic even if the independent console proves boot succeeded. Never resend automatically. Inspect the guest before making a fresh decision. The release procedure calls for at least one verified-target exit 0.
 
-Repeat a cold boot with the same pin and exercise a console-only unlock. Confirm that local recovery reaches the same root, swap and normal system without any client submission. The isolated encrypted-boot flake check qualifies the automated fixture. The maintainer completed home and cellular boots on both installations and qualified relay-backed submission on the relay-only installation. [Milestone 4.1 results](../review/06-production-network.md)
+Repeat a cold boot with the same pin and exercise a console-only unlock. Confirm that local recovery reaches the same root, swap and normal system without any client submission. The isolated encrypted-boot flake check qualifies the automated fixture. The maintainer completed LAN and cellular boots on both installations and qualified relay-backed submission on the relay-only installation. [Milestone 4.1 results](../review/06-production-network.md)
 
 ## Initrd resource measurements
 
@@ -198,7 +198,7 @@ nix run .#lab -- --state "$relay" interrupt-link
 nix run .#lab -- --state "$relay" status --network
 ```
 
-For containment qualification, collect four boots. Use the unrestricted enrollment console boot for the local row. Boot it again for one remote unlock. On the relay installation, perform one ordinary remote boot and one remote boot after the controlled link interruption. On the laptop use `pu status ALIAS`, then one `pu unlock ALIAS` and capture its diagnostic and numeric exit as in the verification procedure. Keep the root prompt unanswered on remote boots. The full home/cellular matrix belongs to release regression.
+For containment qualification, collect four boots. Use the unrestricted enrollment console boot for the local row. Boot it again for one remote unlock. On the relay installation, perform one ordinary remote boot and one remote boot after the controlled link interruption. On the laptop use `pu status ALIAS`, then one `pu unlock ALIAS` and capture its diagnostic and numeric exit as in the verification procedure. Keep the root prompt unanswered on remote boots. The full LAN/cellular matrix belongs to release regression.
 
 After **each** boot, run the post-boot verification commands above. Require read-write cryptroot, active encrypted cryptswap, `multi-user.target`, the expected pin/marker, 64 history bytes for each single remote submission or 8 for console-only, and a stopped daemon with no endpoint. At the stage-2 guest console run the following before poweroff.
 

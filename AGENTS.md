@@ -86,6 +86,18 @@ cleverness or premature optimization.
 - Keep private identities, passphrases and generated secret material out of Git.
   Follow the project's [security reporting policy](SECURITY.md).
 
+### Privacy and publication hygiene
+
+PeerUnlock is a public repository. Describe qualification hosts and clients by
+their roles. Use disposable identities in tests and generic examples in docs.
+Keep real credentials and private identities out of every publication. Include
+personal hostnames, usernames, network identifiers or infrastructure details
+only when technically necessary and explicitly authorized.
+
+Review copied logs and command output before publication. Historical reports
+may be anonymized. Preserve software versions, measurements, reproducible
+procedures, security findings, accepted risks and qualification limits.
+
 ### Git review
 
 - Register newly created project files with `git add --intent-to-add -- <path>` so they appear in the maintainer's regular `git diff`.

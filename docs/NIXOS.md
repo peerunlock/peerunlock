@@ -6,6 +6,8 @@ The maintainer qualified runtime secondary volumes, the module/image check and i
 
 Those boot results predate the SEC-001 provisioning change. The maintainer qualified the corrected `identityFile` appender on the locked baseline with a fresh lab installation, an independent local console unlock and a production-network unlock. [SEC-001 closure record](../review/08-sec-001-provisioning.md)
 
+A separate physical deployment demonstrated wireless initrd networking, remote unlocking and disconnected console recovery on one x86_64 NixOS 26.05 configuration with stock systemd-boot. It used the module's `package` override to select the static daemon built against PeerUnlock's locked Nixpkgs input. [Physical qualification record](../review/23-physical-deployment.md)
+
 Pre-release development protocols are unstable. Deploy the client and rebuild the intended boot generation from the same PeerUnlock revision. Updating the client leaves older initrds on disk. Use the independent console when booting a generation with a historical daemon, even if both binaries advertise `peerunlock/1`. The installed qualification fixture builds its prior and current generations with the same daemon, boots the retained entry after a failed publication, then boots the repaired generation.
 
 ## Configure one target
@@ -56,6 +58,12 @@ boot.initrd.systemd.services."systemd-cryptsetup@cryptswap" = {
 This keeps the console on the root prompt across incorrect attempts. After root opens, systemd can reuse the cached passphrase for swap. The installed-boot result covers this root-first ordering. The separate `unlock-cache` runtime test exercises concurrent requests on secondary disks. The client submits to root only and reports only the state of that mapping.
 
 Configure the intended NIC, driver, routes and addressing through the host's existing `boot.initrd.systemd.network` settings. Enable stage-1 networkd explicitly. Public discovery uses stage-1 resolved (the pinned networkd default). Public discovery and relay operation need working DNS, a clock suitable for TLS and outbound reachability to the public services. In that mode the service applies the existing resolved tmpfiles rule for `/etc/resolv.conf` without waiting for all local filesystems. PeerUnlock does not configure DHCP, interfaces, firewall rules or port forwarding. The default N0 preset uses the embedded WebPKI trust roots in the locked Iroh relay library for its TLS configuration, including the HTTPS publisher and resolver. No separately copied OS CA bundle is needed for that preset.
+
+### Wireless networking in the initrd
+
+The administrator configures wireless networking in the host's systemd initrd. For an out-of-tree driver, include the driver package built for the booted kernel and load the actual kernel module in stage 1. For example, the tested USB Realtek adapter used the `rtl8852bu` driver package and the kernel module name `8852bu`. The physical test server used `wpa_supplicant` for association and authentication, systemd-networkd for DHCP and systemd-resolved for DNS. Arrange for the supplicant and networkd to stop before switch-root.
+
+Provision the supplicant configuration from a root-owned, access-restricted file outside Git and the Nix store. With stock systemd-boot and a separate initrd, pass its quoted source filename through `boot.initrd.secrets`. Use credentials dedicated to an isolated guest network to limit the access they grant if extracted from unencrypted boot storage. Keep the console password agent independent of wireless and PeerUnlock startup. Verify a manual boot before enabling PeerUnlock, then repeat the console unlock with PeerUnlock enabled and wireless disabled.
 
 ### Configure UDP listeners
 
@@ -152,6 +160,10 @@ The module also accepts `x-systemd.device-timeout=N` or `Ns` (up to nine digits)
 
 The service conflicts with and is ordered before switch-root and shutdown. On SIGTERM it closes admission and gives accepted work up to one second to deliver a result, then cancels outstanding workers. Systemd enforces a four-second stop deadline. A verified open mapping returns CLI exit 0 with an explicit unknown-cause message. A lost result after submission returns exit 5. Never infer success from silence or automatically resend.
 
+### Root device times out at the LUKS prompt on NixOS 26.05
+
+If a delayed unlock produces a device-job timeout for the decrypted filesystem UUID and dependent initrd filesystem targets fail, inspect `fileSystems."/".device`. For a root filesystem directly on LUKS, set it to `"/dev/mapper/<name>"`, using the mapping name from `boot.initrd.luks.devices.<name>`. Keep the outer LUKS UUID in that entry's `device` setting. On the physical test server, the warnings appeared after more than 90 seconds at the prompt. Changing the root filesystem to the mapper path resolved them. [NixOS 26.05 stage-1 release notes](https://github.com/NixOS/nixpkgs/blob/master/nixos/doc/manual/release-notes/rl-2605.section.md)
+
 ## Installation and rotation
 
 For a new installation, mount the decrypted target root at `/mnt` and the restricted ESP at `/mnt/boot`. Generate or securely provision the dedicated identity at `/mnt/etc/peerunlock/identity` with the permissions above. Read its public ID with `peerunlockd --identity-file /mnt/etc/peerunlock/identity id` and compare it with the client's pin. Supply the verified public client IDs in the installed configuration. Use `identityFile = "/etc/peerunlock/identity"` because `nixos-install` runs the bootloader installer inside the target root. Build the configuration with public inputs alone. Run the normal `nixos-install` workflow for that configuration. The bootloader copies the pristine initrd into a temporary file on the boot filesystem. The appender emits the validated identity, and the loader syncs and renames the completed image before writing its entry. Boot from the installed EFI entry. [Pinned systemd-boot installer](https://github.com/NixOS/nixpkgs/blob/78cc855faf4382e44b781c23bf9f456b924ef0e2/nixos/modules/system/boot/loader/systemd-boot/systemd-boot-builder.py)
@@ -180,7 +192,7 @@ To revoke one client, remove its label and rebuild the boot entries. Other verif
 Use a disposable EFI VM or dedicated lab machine with independent console access, its own encrypted root and swap and newly enrolled test identities. Keep a working local boot generation. The maintainer completed this gate with two installed stock systemd-boot guests using installation-time identity append. Production discovery, relay-backed submission and console recovery worked across the lab runs. The observations do not qualify Limine, UKIs, signed boot configurations, TPM provisioning or other credential paths. [Manual production-network record](../review/06-production-network.md)
 
 On a native x86_64 Linux KVM host, the [reusable maintainer lab](LAB.md) builds
-and installs this guest and provides the home, cellular, relay and local-console
+and installs this guest and provides the LAN, cellular, relay and local-console
 commands for collecting the acceptance record.
 
 1. Confirm local recovery on the lab machine. Configure stage-1 NIC drivers, networkd, DHCP or static routing and resolved. Use the default UDP listeners and public discovery. Omit the client `--direct-addr` option. Inspect the initrd configuration for the intended uplink, default route and DNS resolver. Verify the RTC or other early time source is suitable for TLS after a cold power-on.

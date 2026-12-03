@@ -37,8 +37,8 @@ two-guest connectivity check passed with selective revocation.
 | Direct loopback | Authorized alias and ID Ping, rejected unauthorized client and wrong pin at correct socket, daemon restart, reconnect and unpair with disposable identities | Passed using the Cargo-built binaries |
 | Selective revocation on loopback | Two independent clients received Pong and a third was denied. After restarting the same server identity with only the first client allowed, the first received Pong and the second was denied | Passed using the Cargo-built binaries |
 | Loopback admission | Fill all daemon worker slots with authorized connections, observe QUIC refusal for the excess dial, release slots and obtain a fresh Pong | Passed |
-| Home LAN | Maintainer reported successful Ping/Pong on the baseline commit | Observed by maintainer. Path label unrecorded |
-| Cellular network | On the baseline commit the maintainer repeatedly pinged from a phone-tethered laptop and observed `Current path: relay` after successful authenticated exchanges | Real-world relay connectivity observed by maintainer |
+| LAN | Maintainer reported successful Ping/Pong on the baseline commit | Observed by maintainer. Path label unrecorded |
+| Cellular network | On the baseline commit the maintainer repeatedly pinged from a client on a cellular connection and observed `Current path: relay` after successful authenticated exchanges | Real-world relay connectivity observed by maintainer |
 | Nix client package | Five enrollment tests initially rejected the build sandbox's `/` during ancestor validation | Passed in the maintainer's flake check after the ownership fix |
 | Packaged client and daemon on separate NixOS guests | The [VM test](../nix/tests/connectivity.nix) covers alias and explicit-ID Ping, wrong-pin rejection and unpairing. Two authorized clients received Pong and a third was denied. After restart with only the first client authorized, the first received Pong and the removed client was denied | Maintainer reported the extended check passed |
 | Cross-network direct path | Successful exchange and observed direct path on separate networks | Pending |

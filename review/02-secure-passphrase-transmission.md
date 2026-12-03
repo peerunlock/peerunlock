@@ -55,7 +55,7 @@ and lends the secret slice to local acceptance. The daemon drops the frame
 before awaiting completion. There is no lifetime tied to the transport in the
 backend API. Errors carry no input bytes. Zeroization and terminal restoration
 depend on ordinary cleanup. Terminal, allocator, transport, OS and crash-dump
-copies remain outside this guarantee. See [secret handling](../docs/THREAT-MODEL.md#secret-submission-in-milestone-22).
+copies remain outside this guarantee. See [secret handling](../docs/THREAT-MODEL.md#secret-submission).
 
 The simulator's mutex covers request changes, current-ID validation and local
 handoff. Its completion handle owns only the state reference, public ID,

@@ -216,8 +216,8 @@ and record the build, network conditions, successful exchange and observed path
 in the [milestone review](review/01-authenticated-connectivity.md).
 
 Record hardware, public-network and cellular qualification separately when it
-requires an operator. Run the home, cellular and relay-backed encrypted-boot
-procedure on the maintainer's KVM host and retain the client result and
+requires an operator. Run the LAN, cellular and relay-backed encrypted-boot
+procedure on a KVM qualification host and retain the client result and
 independent console evidence. [Encrypted maintainer lab](docs/LAB.md)
 
 Nix access is intentionally unavailable in the agent jail. Respect that

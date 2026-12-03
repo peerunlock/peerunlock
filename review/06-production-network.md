@@ -4,7 +4,7 @@ The maintainer manually qualified production Iroh discovery and relay-backed enc
 
 ## Installed systems and build baseline
 
-- A physical x86_64 NixOS host on the home network ran the project's `lab` app with QEMU/KVM and user-mode networking. The maintainer installed two separate guests, one created with `--relay-only` and one created without it. A separate laptop ran the packaged client on the home network and on an independent cellular hotspot. Tailscale was disabled for the cellular runs.
+- A physical x86_64 NixOS qualification host ran the project's `lab` app with QEMU/KVM and user-mode networking. The maintainer installed two separate guests, one created with `--relay-only` and one created without it. A separate test client ran the packaged CLI on the lab LAN and on an independent cellular connection. The client VPN was disabled for the cellular runs.
 - Both guests booted the installed disk through stock EFI systemd-boot and a separate initrd. Each installer generated a dedicated identity on encrypted root and provisioned it into the boot copy of the initrd through the module's `identityFile` append path. Each guest retained its own enrolled identity across repeated boots. [Lab guest configuration](../nix/lab/guest.nix)
 - Each disk had separate LUKS2 root and swap partitions sharing a passphrase. PeerUnlock targeted the root password request. The swap cryptsetup unit followed root and used systemd's existing password cache. The results below concern actual installed systems and their device-mapper state.
 - In the tested source, the packaged client and daemon take version `0.1.0` from the workspace. Cargo locks both `iroh` and `iroh-relay` to `1.5.0`. The default Nixpkgs input is `nixos-unstable` revision `78cc855faf4382e44b781c23bf9f456b924ef0e2`. The lab guest's `system.stateVersion = "26.05"` selects compatibility defaults. [Package definition](../nix/package.nix) · [Workspace](../Cargo.toml) · [Cargo lock](../Cargo.lock) · [Flake lock](../flake.lock)
@@ -28,10 +28,10 @@ Every `status` reported `awaiting unlock`. Every `unlock` authenticated the enro
 
 | Installed guest | Client network | Status path | Interactive unlock | Retirement history after boot |
 | --- | --- | --- | ---: | --- |
-| Relay-only | Home | `relay` | 6.08 s | 64 bytes |
-| Relay-only | Cellular hotspot | `relay` | 6.18 s | 64 bytes |
-| Unrestricted | Home | `relay` | 6.36 s | Unmeasured |
-| Unrestricted | Cellular hotspot | `relay` | 5.73 s | 64 bytes |
+| Relay-only | LAN | `relay` | 6.08 s | 64 bytes |
+| Relay-only | Cellular | `relay` | 6.18 s | 64 bytes |
+| Unrestricted | LAN | `relay` | 6.36 s | Unmeasured |
+| Unrestricted | Cellular | `relay` | 5.73 s | 64 bytes |
 
 On **each of the four boots**, the maintainer independently verified that root was mounted read-write from `/dev/mapper/cryptroot`, approximately 1007 MiB of encrypted swap was active through device mapper, `multi-user.target` was active, and no `peerunlockd` process survived. The client diagnostic establishes the configured mapping's observed state. Systemd supplies no causal acknowledgement for a particular passphrase. The stage-2 checks establish boot completion. Numerical client exit codes were not independently recorded.
 
@@ -43,13 +43,13 @@ The status path samples one connection. Within `unlock`, the client closes its o
 
 On both relay-only boots the maintainer collected the boot journal and inspected the live `inet lab_relay` nftables table after boot. The output chain allowed loopback, IPv4 DHCP to the QEMU gateway or broadcast, and DNS to its resolver. It dropped all other outgoing UDP across IPv4 and IPv6. The input chain allowed loopback and the corresponding DHCP and DNS replies before its UDP drop rule. In the locked Iroh transport, direct peer paths use QUIC over UDP and the native relay carries encrypted packets over a TLS WebSocket on TCP. The rules allowed this TCP path. [Lab rules](../nix/lab/relay.nft)
 
-| Live UDP drop counters | Home | Cellular |
+| Live UDP drop counters | LAN | Cellular |
 | --- | ---: | ---: |
 | Outgoing packets | 150 | 198 |
 | Outgoing bytes | 121880 | 162078 |
 | Incoming packets | 0 | 0 |
 
-| Boot journal event (monotonic seconds) | Home | Cellular |
+| Boot journal event (monotonic seconds) | LAN | Cellular |
 | --- | ---: | ---: |
 | Relay filter installation completed | 1.796337 | 1.803557 |
 | PeerUnlock endpoint bound | 2.005387 | 2.023308 |
@@ -78,4 +78,4 @@ The four interactive unlock commands took approximately 5.7–6.4 seconds includ
 
 Qualification covers stock systemd-boot with the installation-time append path. External runtime identity delivery has module and image coverage only. Limine, UKIs, signed boot configurations and TPM-backed provisioning are outside this result. Physical access to the unencrypted initrd can expose the server key and enable impersonation. The pinned identity alone cannot attest to the machine or its boot state. [NixOS provisioning boundaries](../docs/NIXOS.md#provision-and-enroll)
 
-At the close of Milestone 4.1, the remaining v0.1.0 gates included the adversarial security review, remediation and verification of release-blocking findings, qualification of published NixOS 26.11 and the release-time locked development baseline, and the final readiness assessment and release preparation. The roadmap tracks their current status. Physical deployment and qualification on the maintainer's intended server remain a separate confidence-building exercise. [Release roadmap](../ROADMAP.md#4-first-experimental-release)
+At the close of Milestone 4.1, the remaining v0.1.0 gates included the adversarial security review, remediation and verification of release-blocking findings, qualification of published NixOS 26.11 and the release-time locked development baseline, and the final readiness assessment and release preparation. The roadmap tracks their current status. Physical deployment and independent console recovery were a separate qualification objective. [Release roadmap](../ROADMAP.md#4-first-experimental-release)

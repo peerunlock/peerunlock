@@ -92,7 +92,7 @@ be needed. No stored disk-unlocking credentials are required.
 ### 4. First experimental release
 
 - [x] **Milestone 4.1.** Qualify production discovery and relay-backed encrypted
-      boot across networks. The maintainer completed home and cellular remote
+      boot across networks. The maintainer completed LAN and cellular remote
       unlocks and independent console recovery on both installed lab guests.
       [Production-network qualification](review/06-production-network.md)
 - [x] **Milestone 4.2.** Complete the project-wide adversarial security review,
@@ -150,6 +150,10 @@ be needed. No stored disk-unlocking credentials are required.
       [Qualification record](review/22-network-listeners.md#evidence-and-acceptance)
 - [x] The maintainer unlocked freshly installed labs over the public network without explicit
       address hints on both the unrestricted and relay-only boots. [Acceptance record](review/22-network-listeners.md#milestone-closure)
+- [x] **Initial physical deployment complete.** The maintainer unlocked the physical
+      test server remotely on NixOS 26.05 and independently at the local console
+      with wireless networking disabled. This deployment is separate from
+      the formal release gates. [Physical qualification record](review/23-physical-deployment.md)
 - [ ] Complete applicable native macOS and aarch64 Linux qualification and
       the remaining public-network coverage. [Qualification boundary](review/21-simplification-closure.md#qualification-boundary)
 - [ ] Qualify the published NixOS 26.11 release and requalify the locked
@@ -161,10 +165,6 @@ be needed. No stored disk-unlocking credentials are required.
       third-party licenses and notices with release artifacts.
 - [ ] Complete the final security and regression assessment, review release
       readiness and prepare experimental v0.1.0.
-
-The maintainer also plans to qualify deployment and independent local recovery
-on the physical Hmac server for deployment confidence, separately from the
-formal release gates.
 
 ## Platform scope
 

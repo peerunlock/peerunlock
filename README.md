@@ -2,7 +2,7 @@
 
 Peer-to-peer remote disk unlocking without SSH, VPNs, port forwarding, or dedicated key servers.
 
-**Development status.** In Milestone 4.1 the maintainer qualified encrypted boot through production Iroh discovery and public relays from a separate laptop on home and cellular networks. Two independently installed QEMU/KVM guests used stock EFI systemd-boot, an installation-time initrd identity and separate LUKS2 root and swap sharing a passphrase. All four remote boots reached the normal system with encrypted swap active, and local console recovery succeeded on both guests. Both relay-only boots enforced a block on external peer UDP. Direct production NAT traversal remains unverified. [Production-network qualification](review/06-production-network.md)
+**Development status.** In Milestone 4.1 the maintainer qualified encrypted boot through production Iroh discovery and public relays from an independent client on the lab LAN and a cellular connection. Two independently installed QEMU/KVM guests used stock EFI systemd-boot, an installation-time initrd identity and separate LUKS2 root and swap sharing a passphrase. All four remote boots reached the normal system with encrypted swap active, and local console recovery succeeded on both guests. Both relay-only boots enforced a block on external peer UDP. A later physical deployment demonstrated a direct status connection over cellular and verified disconnected console recovery. [VM qualification](review/06-production-network.md) · [Physical qualification](review/23-physical-deployment.md)
 
 PeerUnlock is experimental. Stage B qualified the 64 MiB initrd service limit, abnormal restart and independent console recovery. SEC-002 is mitigated for experimental v0.1.0. The maintainer accepted the residual risk that a reachable adversary can still deny remote unlocking. [SEC-002 qualification](review/10-sec-002-containment.md)
 
@@ -10,7 +10,7 @@ SEC-001 is closed for the corrected installation-time identity provisioning path
 
 PeerUnlock aims to let an administrator manually unlock a LUKS-encrypted Linux server from a laptop or phone. Iroh provides authenticated, end-to-end encrypted connections, directly or through a relay. The qualified production-network workflow depends on public discovery and relay availability.
 
-The daemon listens on UDP **61212** by default. For a server enrolled as `hmac`, use `peerunlock unlock hmac` for internet operation. On a functioning LAN without internet access, use the same server and run `peerunlock unlock hmac --direct-addr 192.168.1.20:61212`, substituting its stage-1 address. The alias still pins the expected server. Administrators can select the listening addresses and port independently of direct-only mode. [Listener configuration and routed-network examples](docs/NIXOS.md#configure-udp-listeners)
+The daemon listens on UDP **61212** by default. For a server enrolled as `homeserver`, use `peerunlock unlock homeserver` for internet operation. On a functioning LAN without internet access, use the same server and run `peerunlock unlock homeserver --direct-addr 192.0.2.10:61212`, substituting its stage-1 address. The alias still pins the expected server. Administrators can select the listening addresses and port independently of direct-only mode. [Listener configuration and routed-network examples](docs/NIXOS.md#configure-udp-listeners)
 
 ## Goals
 

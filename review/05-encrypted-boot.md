@@ -122,6 +122,6 @@ The source pin is nixpkgs `78cc855faf4382e44b781c23bf9f456b924ef0e2`. Retain the
 The maintainer reported that the locked x86_64 Linux `nix flake check` passed
 after the lab test fixture was corrected for sandbox directory permissions.
 The gate evaluated both lab installer configurations and passed the offline
-lifecycle tests. The maintainer subsequently completed the manual EFI boots, home and
+lifecycle tests. The maintainer subsequently completed the manual EFI boots, LAN and
 cellular unlocks and relay-backed submission qualification in
 [Milestone 4.1](06-production-network.md).
