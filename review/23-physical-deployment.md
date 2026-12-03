@@ -34,3 +34,14 @@ With PeerUnlock enabled and the isolated wireless network disabled, the maintain
 With this provisioning method, the guest wireless credentials and dedicated server identity are readable from unencrypted boot storage. The EFI System Partition mount options `fmask=0077,dmask=0077` restrict ordinary unprivileged access through the running OS. Physical access still permits offline extraction. Guest-network isolation limits what exposed wireless credentials can reach. It leaves the credentials readable, and a copied server identity can impersonate the enrolled server.
 
 Secure Boot, signed UKIs and TPM-backed credential provisioning were outside this qualification's scope. Any future TPM protection for boot credentials must preserve explicit LUKS unlocking and must not unlock the disk automatically. PeerUnlock provides no remote attestation.
+
+## Migration to the corrected transport
+
+The maintainer migrated the same physical NixOS server to `c397c2158e061ec848907b3f4371d2ecb5ee9774` using the existing deployment procedure. Two maintainer-confirmed boots qualified the corrected transport on this server.
+
+- **Remote unlock.** Interactive remote unlocking succeeded.
+- **Disconnected recovery.** With the guest wireless network disabled, independent LUKS unlocking succeeded at the local console.
+
+The route observations, retirement measurements and service checks above belong to the original qualification at `c130391`. [Transport remediation and qualification](25-sec-006-007-transport-remediation.md)
+
+Each retained boot generation still uses the daemon embedded in its own initrd. Older generations may therefore start an affected static transport even after a corrected generation is installed. Keep vulnerable rollback generations off reachable networks whenever possible and use the local console for recovery.

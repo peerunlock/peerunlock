@@ -92,8 +92,8 @@ be needed. No stored disk-unlocking credentials are required.
 ### 4. First experimental release
 
 The feature freeze for experimental v0.1.0 remains in effect. Remaining work
-covers security and regression assessment, platform, network and baseline
-qualification, release packaging and documentation. The directions under
+covers platform, network and baseline qualification, release artifacts,
+operator documentation and release policy. The directions under
 [Beyond the MVP](#beyond-the-mvp) are outside the release criteria.
 
 - [x] **Milestone 4.1.** Qualify production discovery and relay-backed encrypted
@@ -159,17 +159,29 @@ qualification, release packaging and documentation. The directions under
       test server remotely on NixOS 26.05 and independently at the local console
       with wireless networking disabled. This deployment is separate from
       the formal release gates. [Physical qualification record](review/23-physical-deployment.md)
-- [ ] Complete applicable native macOS and aarch64 Linux qualification and
-      the remaining public-network coverage. [Qualification boundary](review/21-simplification-closure.md#qualification-boundary)
+- [x] **Final security and regression assessment complete.** The transport remediation
+      closed SEC-006 and SEC-007 at `c397c2158e061ec848907b3f4371d2ecb5ee9774`.
+      Independent source review, the locked x86_64 Linux comprehensive gate,
+      installed binary inventories, hosted Ubuntu and macOS CI, and unrestricted
+      and enforced relay-only public-network unlocks confirmed the corrected transport.
+      No unresolved finding from the assessment blocks v0.1.0.
+      [Final dispositions](review/24-final-security-assessment.md#final-disposition) · [Qualification evidence](review/25-sec-006-007-transport-remediation.md)
+- [x] **Physical deployment migrated to the corrected transport.** The maintainer
+      confirmed interactive remote unlocking and independent console LUKS unlocking
+      with guest wireless disabled. [Migration record](review/23-physical-deployment.md#migration-to-the-corrected-transport)
+- [ ] Complete applicable native Darwin Nix and aarch64 Linux qualification,
+      manual macOS terminal, SSH and public-network unlocking, and the remaining
+      direct public and controlled relay Ping/Pong coverage.
+      [Qualification boundary](review/21-simplification-closure.md#qualification-boundary)
 - [ ] Qualify the published NixOS 26.11 release and requalify the locked
       development baseline at release time. [Baseline procedure](CONTRIBUTING.md#qualify-a-nixpkgs-baseline)
 - [ ] Document setup, pairing, key rotation, revocation, failure modes and
       local recovery.
-- [ ] Publish reproducible build instructions and the experimental limitations,
-      establish the public compatibility policy and include the applicable
-      third-party licenses and notices with release artifacts.
-- [ ] Complete the final security and regression assessment, review release
-      readiness and prepare experimental v0.1.0.
+- [ ] Prepare reproducible release artifacts, hashes, and a linked-component
+      and trust-root inventory. Include applicable third-party licenses and notices.
+      [Distribution obligations](review/20-static-linux-linking.md#maintenance-and-decision)
+- [ ] Publish build instructions and experimental limitations, establish the
+      public compatibility policy and review readiness for experimental v0.1.0.
 
 ## Platform scope
 

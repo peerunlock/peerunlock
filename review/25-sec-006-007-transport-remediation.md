@@ -1,8 +1,8 @@
 # SEC-006 and SEC-007 transport remediation
 
-**The maintainer reported that the locked x86_64 Linux comprehensive gate passed after the listener fixture correction.** SEC-006 still blocks v0.1.0 pending independent source review and the remaining qualification for SEC-006 and SEC-007. The installed transport inventories, hosted Linux and macOS CI, and unrestricted and enforced relay-only public-network unlocks are outstanding. The physical update follows review and qualification.
+**SEC-006 and SEC-007 are closed at `c397c2158e061ec848907b3f4371d2ecb5ee9774`.** Independent review of the committed source confirmed the dependency versions, the shared relay V3 requirement and the IPv6 fixture correction. It passed without corrective implementation changes. The maintainer accepted both findings for closure after qualification and completed migration of the physical deployment. [Final assessment](24-final-security-assessment.md#final-disposition)
 
-On 2026-12-03, HEAD was `5973db7a33562e9f8428d5c53d71c755cf2a854b`, equal to the assessment baseline and local `origin/main`. The only pre-existing change was the intent-to-add file `review/24-final-security-assessment.md` (SHA-256 `3ae9e1dd27a9cbc1241617704f54ab4717db93db2a1f80c50738b96b92a299c1`). The index contained no staged content changes.
+Remediation began on 2026-12-03 at the assessment baseline `5973db7a33562e9f8428d5c53d71c755cf2a854b`. The reviewed correction preserves the application ALPN and wire format, hexadecimal identity representation, server pinning and client allowlist boundary. The choice between hexadecimal and Base58 remains a separate, unresolved decision.
 
 ## Applicability and correction
 
@@ -32,7 +32,7 @@ For each binary and target, counted unique external name/version pairs in `cargo
 | x86_64 Darwin | 6 / 243 → 6 / 241 | — |
 | aarch64 Darwin | 6 / 242 → 6 / 240 | — |
 
-Darwin additionally drops objc2-security from its active tree as netwatch stops enabling the default Objective-C SystemConfiguration bindings. Source resolution confirms the intended inputs. Installed evidence must come from the separate static CLI and daemon outputs of the shared Linux compilation. The existing Nix recipe checks the stripped static ELF files, decodes audit metadata and enforces zero external runtime references. Darwin retains its native client package. [Packaging](../nix/rust-builds.nix)
+Darwin additionally drops objc2-security from its active tree as netwatch stops enabling the default Objective-C SystemConfiguration bindings. Darwin retains its native client package. The Linux recipe checks the stripped static ELF files from the shared compilation. The maintainer verified the installed inventories for each output as part of qualification. [Packaging](../nix/rust-builds.nix) · [Installed binaries](#installed-binaries)
 
 **Advisory snapshot, 2026-12-03 UTC.** Cargo-audit 0.22.2 scanned 367 packages against 1,596 RustSec advisories, with zero vulnerability matches. The database revision matched upstream HEAD (`95ffa3a6ea9f8b8b614bc6c85eff2937f9cc758b`). The only warning was unmaintained chrono 0.4.45, reached via Windows netwatch/WMI edges and absent from all inspected Linux and Darwin production trees. OSV returned only that advisory for all 363 external package/version pairs. Checked the publishers' GitHub advisory lists directly, including the two December 2 disclosures and their stated fixed versions. Crates.io reported the four advisory-related versions and both replacement patches unyanked. [RustSec snapshot](https://github.com/RustSec/advisory-db/commit/95ffa3a6ea9f8b8b614bc6c85eff2937f9cc758b) · [Chrono warning](https://rustsec.org/advisories/RUSTSEC-2026-0543.html) · [OSV batch API](https://google.github.io/osv.dev/post-v1-querybatch/) · [Noq advisories](https://github.com/n0-computer/noq/security/advisories) · [Iroh advisories](https://github.com/n0-computer/iroh/security/advisories)
 
@@ -53,10 +53,10 @@ Compared the published 1.5.0 and 1.6.0 crate sources against the application cal
 | PeerUnlock, x86_64 GNU/Linux, rustc 1.99.1 and Cargo 1.99.0 | Passed `cargo fmt --all -- --check`, `cargo build --locked --workspace --all-targets`, `cargo clippy --locked --workspace --all-targets -- -D warnings`, `cargo test --locked --workspace` and `git diff --check`. The 75 distinct unit/integration tests and four compile-fail doctests include direct-only loopback, pin/ALPN/allowlist rejection, worker saturation and subsequent service, listener selection, cancellation, retirement and PTY tests. |
 | PeerUnlock relay policy regression | A loopback listener observes the shared builder's WebSocket upgrade for a peer-supplied relay route. The only offered version was V3. Removing the floor in a disposable copy made the test fail with V3, V2 and V1 offered. The original fixture first captured a latency probe, then timed out with probes disabled. The final fixture dials a specific peer relay with an empty home relay map. [Regression](../crates/cli/tests/network.rs) |
 | Released upstream crates, disposable copies with their own locks | The fixed noq-proto connection-state regression passed. With the iroh-relay `server` test feature, `client::tests::protocol_negotiation` passed against loopback servers, including successful V3 and rejection of a legacy-only server with a V3 minimum. All 17 handshake tests passed, including the URL mismatch and version mismatch cases. The Noq source provenance was verified against the published crate and upstream commit (the GitHub Release API lookup returned 404). [Negotiation test](https://github.com/n0-computer/iroh/blob/v1.6.0/iroh-relay/src/client.rs#L719) |
-| Authenticated relay data path | In a disposable workspace copy, started the upstream relay server on loopback with a configured URL and V3 minimum. Both shared-builder endpoints had empty direct socket lists and only this relay. The normal client verified the pinned server ID and received Pong from the real allowlisting daemon handler. The first fixture build used a struct literal for a non-exhaustive upstream config. Using its public default and setting the relay field passed. Server-only features and dependencies were confined to the disposable fixture. This exercised local HTTP/WebSocket relay transport and end-to-end QUIC with synthetic identities. Public TLS, discovery, enforced network policy and actual unlocks require the maintainer runs below. |
+| Authenticated relay data path | In a disposable workspace copy, started the upstream relay server on loopback with a configured URL and V3 minimum. Both shared-builder endpoints had empty direct socket lists and only this relay. The normal client verified the pinned server ID and received Pong from the real allowlisting daemon handler. The first fixture build used a struct literal for a non-exhaustive upstream config. Using its public default and setting the relay field passed. Server-only features and dependencies were confined to the disposable fixture. This exercised local HTTP/WebSocket relay transport and end-to-end QUIC with synthetic identities. The maintainer separately exercised discovery and unlocking on fresh public-network installations. [Public-network qualification](#public-network-qualification) |
 | Unprivileged Python fixtures | `python3 -B nix/tests/provisioning.py -v` passed 14/14 and `lab.py` passed 14/14. In the same directory, `resource-evidence.py` passed 7/8 with the real Unix queue check skipped (missing `ss`), and `qualify.py` passed 15/16 with the enrollment archive check skipped (missing GNU cpio). The Linux root checks provide those tools. |
 
-Neither Nix level ran in the jail. Local validation used no privileged VM, encrypted device, physical server or adversarial public-network test. Previous qualification documents describe earlier binaries.
+Neither Nix level ran in the jail. Local validation used no privileged VM, encrypted device, physical server or adversarial public-network test.
 
 ## Maintainer qualification
 
@@ -66,71 +66,47 @@ The corrected host fixture holds the collision probe open and lets the kernel al
 
 On GNU/Linux, the corrected test passed 80/80 runs across eight concurrent processes with IPv6 enabled. The locked all-target workspace build, workspace tests, formatting, Clippy and diff checks passed. The local daemon bound both loopback addresses at UDP 4477 and returned authenticated direct Pong on each. The guest driver's Python syntax was checked locally.
 
-**Comprehensive rerun passed.** The maintainer reported a successful `nix flake check -L` on the corrected working tree based on `5973db7a33562e9f8428d5c53d71c755cf2a854b`. The locked x86_64 Linux gate covers the static workspace tests, the fixed-port connectivity VM, two-guest direct connectivity, offline N0 encrypted-root unlocking, installed console recovery, cache modes, transaction ownership, retirement continuity across restart and both the 2 GiB and 4 GiB pressure profiles. This satisfies the comprehensive and quick qualification levels for this update. [Gate definitions](../flake.nix) · [Contributor workflow](../CONTRIBUTING.md)
+**Comprehensive rerun passed.** The maintainer ran `nix flake check -L` on native x86_64 Linux with the locked baseline and the corrected working tree that became `c397c2158e061ec848907b3f4371d2ecb5ee9774`. The gate covered the workspace and packaged CLI terminal regressions, listener configuration, fixed-port dual-stack and two-guest direct connectivity, offline N0 encrypted-root unlocking and independent console recovery. Installed checks covered encrypted root and swap, password-cache modes, identity provisioning, transaction ownership, retirement continuity across abnormal restart, the 2 GiB and 4 GiB memory-pressure profiles and recovery reserve. The comprehensive pass satisfies the quick subset for this update. [Gate definitions](../flake.nix) · [Contributor workflow](../CONTRIBUTING.md)
 
-**Installed transport inventories pending.** On the locked native x86_64 Linux KVM builder, use the reviewed checkout. The following Fish commands inspect both installed files. The inventory check requires each named crate exactly once at 1.6.0 and fails on a missing, duplicate or older version.
+### Installed binaries
 
-```fish
-nix build -L --no-link .#peerunlock .#peerunlockd
-set cli (nix eval --raw .#peerunlock.outPath)
-set daemon (nix eval --raw .#peerunlockd.outPath)
-function transport_inventory
-    nix shell --inputs-from . nixpkgs#rust-audit-info -c rust-audit-info "$argv[1]" |
-        nix shell --inputs-from . nixpkgs#jq -c jq -es '
-          ["iroh","iroh-base","iroh-dns","iroh-relay","noq","noq-proto","noq-udp"] as $want |
-          [.[].packages[] | select(.name as $n | $want | index($n)) | [.name,.version]] | sort |
-          if . == ($want | map([.,"1.6.0"])) then . else error("unexpected transport inventory: \(.)") end'
-end
-transport_inventory "$cli/bin/peerunlock"
-and transport_inventory "$daemon/bin/peerunlockd"
-nix-store -q --references "$cli"
-nix-store -q --references "$daemon"
-```
+The maintainer confirmed that the installed static `peerunlock` and `peerunlockd` executables **each** contained iroh, iroh-base, iroh-dns, iroh-relay, noq, noq-proto and noq-udp exactly once at 1.6.0. The passing package checks established correct static Linux linkage, decodable Cargo-auditable metadata and zero external runtime store references for each executable. The CLI and daemon are separate, independently installable outputs. [Package checks](../nix/rust-builds.nix)
 
-Record both paths, decoded inventories and zero external references per output. The passing package checks verify ELF architecture, static linkage, runtime reference restrictions and the presence of audit metadata. The version-specific inspection above still needs maintainer confirmation for both executables.
+### Hosted CI
 
-**Hosted CI.** Once the reviewed revision has a hosted CI run, select its exact commit and verify both Ubuntu workspace and macOS client jobs report success. Record the run URL, job conclusions and SHA.
+The Ubuntu workspace job and the macOS client job both passed on the exact implementation revision `c397c2158e061ec848907b3f4371d2ecb5ee9774`. The hosted macOS job covered formatting, Clippy and Cargo tests for the CLI, core and protocol crates, including the PTY regressions. Native Darwin Nix qualification, manual foreground terminal and SSH sessions, and public-network unlocking from macOS remain release work. [GitHub Actions run 47111295285](https://github.com/peerunlock/peerunlock/actions/runs/47111295285) · [Release qualification boundary](21-simplification-closure.md#qualification-boundary)
 
-```fish
-set rev (git rev-parse HEAD)
-set run_id (gh run list --workflow ci.yml --commit "$rev" --limit 1 --json databaseId --jq '.[0].databaseId // empty')
-if test -n "$run_id"
-    gh run watch "$run_id" --exit-status
-    and gh run view "$run_id" --json headSha,url,jobs --jq '{headSha,url,jobs:[.jobs[]|{name,conclusion}]}'
-else
-    echo "CI evidence pending for $rev" >&2
-end
-```
+## Public-network qualification
 
-**Public network.** Use matching updated builds for the client and each installed lab. Starting an old lab reuses its old initrd. For fresh installations on the KVM host, choose unused state directories and substitute the independently verified lab client public ID. On the independent client, use the updated CLI in the lab guide's `pu` function and pair the two fresh aliases with independently checked server IDs. Keep real IDs and receipts private. [Creation, pairing and evidence commands](../docs/LAB.md#listener-milestone-acceptance)
+The maintainer created two fresh disposable lab installations and used matching corrected client and daemon builds. The receipts establish the functional outcomes and relay enforcement below. Build provenance follows the maintainer's fresh-installation procedure. The lab receipts did not include exact installed executable hashes. [Lab procedure](../docs/LAB.md#listener-milestone-acceptance)
 
-```fish
-# Independent client, using the lab guide's existing client_lab directory and pu function
-nix build -L .#peerunlock --out-link "$client_lab/package"
-pu id
-# KVM host, from the same reviewed checkout
-set labs "$HOME/.local/state/peerunlock/sec006-007"
-nix run .#lab -- --state "$labs/open" create --authorized-peer VERIFIED_CLIENT_HEX
-nix run .#lab -- --state "$labs/relay" create --relay-only --authorized-peer VERIFIED_CLIENT_HEX
-# After verifying the two server IDs, pair the aliases on the client as in the lab guide.
-nix run .#lab -- --state "$labs/open" start
-# Independent client, ordinary boot
-pu status updated-lab
-pu unlock updated-lab
-echo $status
-# Verify stage 2 at the console and power off the first guest.
-# KVM host
-nix run .#lab -- --state "$labs/relay" start
-# Independent client, enforced relay-only boot
-pu status updated-relay-lab
-pu unlock updated-relay-lab
-echo $status
-```
+| Public-network boot | Discovery | Authenticated status and observed path | Authenticated interactive submission |
+| --- | --- | --- | --- |
+| Unrestricted | Enrolled alias, no explicit address hints | Awaiting unlock, relay | `ObservedUnlocked`, exit 0 |
+| Enforced relay-only | Enrolled alias, no explicit address hints | Awaiting unlock, relay | `ObservedUnlocked`, exit 0 under the filter |
 
-On each boot require authenticated pending status, one interactive submission, its result and exit status, then independent evidence of the mounted encrypted root, active swap, one retirement and daemon cleanup. On the restricted boot verify relay status, dual-stack filter installation **before** daemon startup, rules and counters across submission. Status and submission use separate connections. On the unrestricted boot record only the path actually observed. Use normal operator traffic on the public relays.
+Status and submission use separate connections. On the unrestricted boot the client observed a relay path during status. The submission path was unmeasured.
 
-## Physical deployment after review and qualification
+On **each** boot the guest journal confirmed `Bound UDP sockets: [0.0.0.0:61212, [::]:61212]`. Post-boot checks found the LUKS2 root mapping active with root mounted read-write, the LUKS2 swap mapping active with encrypted swap enabled, and `multi-user.target` active. The 64-byte retirement history recorded one retired request. The PeerUnlock service was inactive with no remaining PeerUnlock process or socket.
 
-1. In the private deployment configuration, point the existing PeerUnlock package override at the reviewed source and locked static daemon. Install the matching, inventory-checked CLI on the enrolled client. Retain both identities, the server pin, the allowlist, the LUKS target/keyslots and the existing guest wireless credentials. Compare public IDs against the existing enrollment.
-2. With a working console available, build and install a **new boot generation** using the existing installation-time identity provisioning. Verify that its boot entry and initrd select the corrected daemon. Inventory the retained entries and specialisations privately. Each old initrd still embeds its original listener when booted. Keep any vulnerable rollback boot isolated from reachable networks and recover at the console. Generation removal and credential revocation are separate maintainer decisions.
-3. Boot the updated generation. From the matching client, verify pending status and perform a single interactive remote unlock through the enrolled alias. Verify the active mapping, mounted read-write root, stage-2 startup and daemon exit on the physical server. On a separate cold boot of that same generation with wireless unavailable, verify an independent local console unlock. Record the revision, generation and the two outcomes privately before updating the qualification disposition. [Existing physical configuration and evidence](23-physical-deployment.md)
+### Relay enforcement
+
+The restricted guest's effective nftables rules covered external UDP in both directions for IPv4 and IPv6, retaining the loopback, DHCP and DNS exceptions. The guest journal placed the filter in effect before daemon startup and through daemon shutdown.
+
+| Guest journal event | Monotonic elapsed time |
+| --- | ---: |
+| Relay filter service started | 0.783 s |
+| Relay filter installation completed | 0.825 s |
+| PeerUnlock service startup began | 1.023 s |
+| PeerUnlock UDP listeners established | 1.055 s |
+| PeerUnlock shutdown initiated | 107.859 s |
+| PeerUnlock service stopped | 108.862 s |
+| Relay filter service stopped | 108.864 s |
+
+The outbound UDP drop counter rose from zero to **192 packets (189,556 bytes)**. The inbound UDP drop counter stayed at zero. A host NAT snapshot showed an established outbound TCP connection to port 443 while the guest was locked. That snapshot identifies a flow at one instant. The effective rules, service ordering, counters, relay status and successful unlock together establish operation through the enforced public relay configuration.
+
+The reviewed V3-only policy, upstream negotiation and handshake regressions, and local authenticated relay exchange establish the protocol behavior. The public-network receipts establish the operational result. The negotiated relay version was not independently captured on public traffic. [Local regression evidence](#local-evidence)
+
+## Physical deployment migration
+
+The maintainer installed the corrected transport on the previously qualified physical NixOS server and confirmed interactive remote unlocking and independent local console LUKS unlocking with guest wireless disabled. This completes migration using the existing deployment. Older boot generations may still embed an affected daemon and should be kept off reachable networks whenever possible. [Physical migration and rollback guidance](23-physical-deployment.md#migration-to-the-corrected-transport)
