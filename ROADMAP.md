@@ -200,6 +200,25 @@ practical, but do not let additional platforms delay a working Linux release.
   best-effort environment. Consider a Go client only if there is actual demand
   and a suitable way to interoperate with Iroh.
 
+### Terminal usability improvements
+
+Defer these CLI changes until after v0.1.0. Backspace and DEL continue to
+remove one byte each.
+
+- Keep passphrase entry silent by default. Offer asterisks and visible deletion
+  feedback as an opt-in. Seeing a mark appear or disappear confirms that the
+  prompt received the keystroke, but someone watching or recording the terminal
+  can infer passphrase length, typing cadence and corrections.
+- Add Ctrl+U to clear the entire entry. Explore UTF-8-aware editing while
+  preserving arbitrary passphrase bytes, including invalid UTF-8, without
+  normalization or replacement.
+
+Keep all feedback on the verified foreground terminal. Verify echo suppression
+before prompting, zeroize secret buffers including deleted or cleared bytes,
+and flush pending input while echo is still off, including on cancellation.
+Restore and verify the saved terminal settings before submission. Preserve the
+existing failure and cancellation behavior. [Terminal security guarantees](docs/THREAT-MODEL.md)
+
 ### Deployment hardening
 
 - Qualify Secure Boot deployments with signed Unified Kernel Images (UKIs).
