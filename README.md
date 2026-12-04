@@ -180,8 +180,8 @@ the initrd module and image, connectivity, secondary-device unlocking and system
 EFI checks exercise encrypted boot and containment on a 2 GiB guest and focused
 recovery under pressure on a 4 GiB guest with 1 GiB Argon2id keyslots. The
 committed `flake.lock` pins the Nix tools and dependencies.
-By default, this checks the current system; the flake supports Linux and macOS,
-with the daemon packaged only on Linux. Windows CI is disabled because identity
+By default, this checks the current system. The flake targets x86_64 Linux,
+aarch64 Linux and Apple Silicon macOS, with the daemon packaged only on Linux. Windows CI is disabled because identity
 permissions, safe file opening and daemon signal handling use Unix APIs.
 
 `nix build .#peerunlock` selects the CLI, also the default package.
@@ -193,8 +193,7 @@ redeploying the rebuilt client and booting a matching rebuilt initrd.
 The maintainer used the x86_64 CLI on Linux Mint 22.3 for interactive remote
 unlocking. Server deployment still requires a compatible systemd initrd,
 cryptsetup and identity provisioning. The first-party NixOS module ships in this repository. The maintainer confirmed comprehensive qualification on published NixOS 26.11. [Baseline record](review/05-encrypted-boot.md#nixpkgs-baselines)
-Darwin builds only the native CLI. Native aarch64 and macOS qualification remain
-outstanding. [Static packaging decision and evidence](review/20-static-linux-linking.md)
+The Apple Silicon package targets a standalone CLI. Hosted qualification of the five experimental executables and native ARM Linux encrypted boot remain outstanding. [Native CI pilot](review/27-native-nix-ci.md) · [Static packaging decision and evidence](review/20-static-linux-linking.md)
 
 The root gate runs Cargo tests in its dedicated
 `workspace-tests` check.

@@ -105,7 +105,7 @@ Preserve the inventory as generated. [Provider inspection evidence](review/26-hy
 
 Ordinary symbol tables are permitted. The release build restores one
 immutable compiled dependency archive. Workspace tests and Clippy share a
-separate development archive. The Linux terminal regression runs the installed
+separate development archive. The Linux and Apple Silicon terminal regressions run the installed
 release CLI. Direct Cargo commands use the developer's toolchain.
 
 After fixes to musl, the Rust standard library, linked C or assembly, Cargo
@@ -127,6 +127,19 @@ regression in the root gate. When adding a named check, make it available in
 `qualify` for the applicable baselines so contributors can run it individually
 and retrieve its log. Requiring another command outside the gate needs explicit
 maintainer approval. [Build and qualification policy](AGENTS.md#validation)
+
+### Hosted native candidates
+
+After the workflow is committed and pushed to the default branch, select **Actions → CI → Run workflow** on the candidate branch, or run the following for `main`.
+
+```sh
+gh workflow run ci.yml --ref main
+gh run list --workflow ci.yml --event workflow_dispatch --limit 1
+```
+
+Use the returned run ID with `gh run watch RUN_ID --exit-status` and `gh run download RUN_ID --dir candidates`. Confirm its head SHA and all three native build and verification rows. PRs and main pushes select x86_64 Linux and Apple Silicon. A dispatch or matching version tag also selects aarch64 Linux, adds the applicable host-side initrd/installer checks and carries the exact binaries to fresh native runners. Public release preparation is separate. [Matrix, evidence and follow-up](review/27-native-nix-ci.md)
+
+For package-only diagnosis, use `nix build -L .#peerunlock .#peerunlockd` on Linux or `nix build -L .#peerunlock` on Apple Silicon. Reproduce archive assembly on the matching native system with `nix build -L .#candidate-archive`. Review the three archives, inner hashes, inventories and per-platform receipts. Each hosted job uses a selection of the existing native checks. The maintainer's comprehensive root command remains `nix flake check -L`.
 
 ### Qualify a Nixpkgs baseline
 

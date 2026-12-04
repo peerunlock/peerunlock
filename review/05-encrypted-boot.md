@@ -14,10 +14,12 @@ The original Milestone 3.2 `nix flake check` passed on x86_64 Linux. Base revisi
 
 The maintainer confirmed successful completion of
 `nix run .#qualify -- run stable-26.11 --confirm-release` for published NixOS
-26.11. The run receipt was unavailable for this record. Outstanding details
+26.11 on x86_64 Linux. The run receipt was unavailable for this record. Outstanding details
 include the resolved Nixpkgs SHA and release artifact URL, PeerUnlock source
 SHA and working-tree state (and tracked patch digest if dirty), run date,
-builder architecture, guest versions and log or derivation references.
+guest versions and log or derivation references.
+
+The maintainer also confirmed a subsequent comprehensive locked unstable x86_64 Linux pass for the hybrid work. The exact source and build receipt for that confirmation are outstanding. [Pilot evidence](27-native-nix-ci.md#starting-state-and-prior-evidence)
 
 This documentation milestone began at PeerUnlock
 `b2cc202671ae52d564d902a823ad09eb2864b1a3` with a clean working tree on

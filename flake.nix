@@ -7,7 +7,7 @@
     let
       craneSrc = crane.outPath;
       linuxSystems = [ "x86_64-linux" "aarch64-linux" ];
-      systems = linuxSystems ++ [ "x86_64-darwin" "aarch64-darwin" ];
+      systems = linuxSystems ++ [ "aarch64-darwin" ];
       forAll = nixpkgs.lib.genAttrs systems;
     in
     {
@@ -29,6 +29,11 @@
             runtimeInputs = with pkgs; [ coreutils curl gitMinimal jq nix ];
             runtimeEnv.QUALIFY_CHECKS = pkgs.lib.concatStringsSep " " (builtins.attrNames self.checks.${system});
             text = builtins.readFile ./nix/tools/qualify.sh;
+          };
+          candidate-archive = import ./nix/candidate-archive.nix {
+            inherit pkgs system;
+            revision = self.rev or (self.dirtyRev or "unversioned");
+            packages = self.packages.${system};
           };
           default = self.packages.${system}.peerunlock;
           peerunlock = mkPackage "peerunlock";

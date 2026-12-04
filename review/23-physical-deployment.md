@@ -45,3 +45,7 @@ The maintainer migrated the same physical NixOS server to `c397c2158e061ec848907
 The route observations, retirement measurements and service checks above belong to the original qualification at `c130391`. [Transport remediation and qualification](25-sec-006-007-transport-remediation.md)
 
 Each retained boot generation still uses the daemon embedded in its own initrd. Older generations may therefore start an affected static transport even after a corrected generation is installed. Keep vulnerable rollback generations off reachable networks whenever possible and use the local console for recovery.
+
+## Migration to hybrid transport
+
+The maintainer confirmed migration of the physical server to the adopted hybrid transport, with successful remote and local unlocking. The exact deployed revision was unreported. The earlier sections retain the network conditions and measurements of their respective deployments. [Hybrid transport decision](26-hybrid-key-establishment.md#experiment-closure)

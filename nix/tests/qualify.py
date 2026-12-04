@@ -234,7 +234,7 @@ class QualifyTest(unittest.TestCase):
 
     def test_quick_builds_native_check_outputs_together(self):
         for kernel, arch, system in [("Linux", "x86_64", SYSTEM), ("Linux", "aarch64", "aarch64-linux"),
-                                     ("Darwin", "arm64", "aarch64-darwin"), ("Darwin", "x86_64", "x86_64-darwin")]:
+                                     ("Darwin", "arm64", "aarch64-darwin")]:
             with self.subTest(system=system):
                 names = ["peerunlock", "formatting", "clippy", "workspace-tests"]
                 replies = [(NIX_CONFIG, json.dumps(dict(CONFIG, system={"value": system})), 0)]
@@ -251,6 +251,9 @@ class QualifyTest(unittest.TestCase):
                     self.assertEqual(set(names), set(self.invoke(["list"], host=False, kernel=kernel).splitlines()))
                     self.invoke(["run", REV], [replies[0], (SUITE, "complete", 0)], kernel=kernel, arch=arch)
                     self.invoke(["measure", REV], status=1, kernel=kernel, arch=arch)
+
+    def test_unsupported_darwin_builder(self):
+        self.assertIn("unsupported native builder", self.invoke(["quick"], status=1, kernel="Darwin", arch="x86_64"))
 
     def test_quick_failure_and_interrupt(self):
         targets = [f".#checks.{SYSTEM}.{name}" for name in

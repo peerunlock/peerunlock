@@ -177,11 +177,11 @@ operator documentation and release policy. The directions under
 - [x] Retain the locked `nixos-unstable` baseline, Iroh's canonical lowercase
       hexadecimal public IDs and the first-party NixOS module in this repository.
       [Baseline policy](CONTRIBUTING.md#qualify-a-nixpkgs-baseline) · [Public identities](docs/IDENTITIES.md) · [Integration scope](#platform-scope)
-- [x] The maintainer confirmed comprehensive qualification passed on published
-      NixOS 26.11. The exact inputs and run receipt are outstanding.
+- [x] The maintainer confirmed comprehensive x86_64 Linux qualification on
+      locked unstable and published NixOS 26.11. The exact run receipts are outstanding.
       [Baseline record](review/05-encrypted-boot.md#nixpkgs-baselines)
-- [ ] Deploy the adopted hybrid build on physical hardware and verify remote
-      unlocking and independent console recovery.
+- [x] The maintainer migrated the physical server to the adopted hybrid build
+      and confirmed remote and local unlocking. [Physical record](review/23-physical-deployment.md#migration-to-hybrid-transport)
 - [ ] Complete applicable native Darwin Nix and aarch64 Linux qualification,
       manual macOS terminal, SSH and public-network unlocking, and the remaining
       direct public and controlled relay Ping/Pong coverage.
@@ -213,8 +213,9 @@ reconsidered if maintenance, ownership or release cadence requires them.
 | Platform | Priority |
 | --- | --- |
 | NixOS (systemd initrd) | Initial server target |
-| Linux CLI | Static x86_64 and aarch64 packages. Native aarch64 qualification pending. |
-| macOS and Windows CLI | Secondary targets |
+| Linux CLI and daemon | Static musl on x86_64 and aarch64 for experimental v0.1.0. Native aarch64 qualification pending. |
+| Apple Silicon macOS CLI | Standalone native CLI for experimental v0.1.0. Native qualification pending. |
+| Windows CLI | Future work |
 | Android via Termux | Possible best-effort use case |
 | Native Android and iOS clients | Future work |
 | Other Linux initramfs integrations | Future work |

@@ -6,7 +6,7 @@ Starting revision `9ea320a0ef5bbbe37b4aa64ad4dea313fe7097ab`, with locked Nixpkg
 | --- | --- | --- |
 | x86_64-linux | `peerunlock`, `peerunlockd`, `formatting`, `clippy`, `workspace-tests`, `qualify`, `smoke` | All seven plus `connectivity`, `unlock`, `unlock-cache`, `initrd-module`, `encrypted-boot`, `initrd-recovery-reserve`, `lab-installer` |
 | aarch64-linux | Same seven | Same as x86 Linux except `lab-installer` |
-| aarch64-darwin, x86_64-darwin | `peerunlock`, `formatting`, `clippy`, `workspace-tests` | Same four native client checks |
+| aarch64-darwin | `peerunlock`, `formatting`, `clippy`, `workspace-tests` | Same four native client checks |
 
 The flake's native check attribute names supply the packaged qualifier's inventory. Quick passes explicit attributes from that set to **one** local `nix build`. Looking up the names leaves the comprehensive VM derivations unevaluated. A new exported check automatically belongs to comprehensive qualification. The Linux package still compares its listed names with the exports. Apple Silicon's `arm64` maps to Nix's `aarch64-darwin`. Native Linux requires KVM and the `kvm` and `nixos-test` features for both levels. The optional fresh installed measurement remains Linux-only.
 

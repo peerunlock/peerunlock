@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+locked=(--no-update-lock-file --no-write-lock-file --builders '')
+build_system=$(nix config show system)
+eval_system=$(nix config show eval-system)
+if [[ $build_system != "$SYSTEM" || ( -n $eval_system && $eval_system != "$SYSTEM" ) ]]; then
+  echo "Expected $SYSTEM, found Nix system=$build_system eval-system=$eval_system" >&2
+  exit 1
+fi
+nix --version
+
+checks=(peerunlock formatting clippy workspace-tests)
+if [[ $SYSTEM == *-linux ]]; then
+  checks+=(peerunlockd qualify)
+  if [[ $CANDIDATE == true ]]; then
+    checks+=(initrd-module)
+    if [[ $SYSTEM == x86_64-linux ]]; then checks+=(lab-installer); fi
+  fi
+fi
+targets=()
+for check in "${checks[@]}"; do targets+=(".#checks.$SYSTEM.$check"); done
+printf 'Selected %s\n' "${targets[@]}"
+
+# Sample available blocks on the store volume during builds, including failed jobs.
+disk() { df -Pk /nix/store | awk 'END {print "store volume KiB used=" $3 " free=" $4}'; }
+disk
+if [[ $SYSTEM == *-linux ]]; then
+  echo "CPUs: $(nproc)"
+  grep -E '^(MemTotal|SwapTotal):' /proc/meminfo
+else
+  sysctl hw.ncpu hw.memsize
+fi
+(while sleep 60 >/dev/null 2>&1; do disk; done) &
+monitor=$!
+trap 'kill "$monitor" 2>/dev/null || true; disk; echo "Build step elapsed: ${SECONDS}s"' EXIT
+
+receipt="$RUNNER_TEMP/candidate"
+mkdir -p "$receipt"
+nix build "${locked[@]}" --no-link -L --json "${targets[@]}" > "$receipt/check-outputs.json"
+if [[ $SYSTEM == aarch64-darwin ]]; then
+  cli=$(nix eval "${locked[@]}" --raw ".#packages.$SYSTEM.peerunlock.outPath")/bin/peerunlock
+  /usr/bin/codesign --verify --strict --verbose=2 "$cli"
+  /usr/bin/codesign --display --verbose=4 "$cli" 2> "$receipt/signature.txt"
+fi
+if [[ $CANDIDATE != true ]]; then exit 0; fi
+
+version=$(nix eval "${locked[@]}" --raw ".#packages.$SYSTEM.peerunlock.version")
+if [[ $GITHUB_REF_TYPE == tag ]]; then
+  [[ $GITHUB_REF_NAME =~ ^v([0-9]+\.[0-9]+\.[0-9]+)(-rc\.[0-9]+)?$ && ${BASH_REMATCH[1]} == "$version" ]] ||
+    { echo "Tag must identify workspace version $version (optionally -rc.N)" >&2; exit 1; }
+fi
+archive=$(nix build "${locked[@]}" --no-link -L --print-out-paths ".#packages.$SYSTEM.candidate-archive")
+cp "$archive"/* "$receipt/"
+{
+  echo "source=$GITHUB_SHA"
+  echo "ref=$GITHUB_REF"
+  echo "worktree=clean"
+  echo "version=$version"
+  echo "system=$SYSTEM"
+  echo "runner=$(uname -sm) $RUNNER_ARCH"
+  echo "image=${ImageOS:-unknown} ${ImageVersion:-unknown}"
+  if [[ $SYSTEM == aarch64-darwin ]]; then sw_vers; else cat /etc/os-release; fi
+  echo "run=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID attempt=$GITHUB_RUN_ATTEMPT"
+  echo "checks=${checks[*]}"
+  echo "archive-output=$archive"
+  nix --version
+} > "$receipt/provenance.txt"

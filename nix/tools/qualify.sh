@@ -116,7 +116,6 @@ kernel=$(uname -s)
 case "$kernel/$arch" in
   Linux/x86_64|Linux/aarch64) system="$arch-linux" ;;
   Darwin/arm64|Darwin/aarch64) system=aarch64-darwin ;;
-  Darwin/x86_64) system=x86_64-darwin ;;
   *) fail "unsupported native builder $kernel/$arch" ;;
 esac
 if [[ $mode == measure && $kernel != Linux ]]; then fail "measure requires native Linux with KVM"; fi

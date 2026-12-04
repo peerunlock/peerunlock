@@ -28,7 +28,8 @@ let
     doInstallCargoArtifacts = false;
   };
   releaseArgs = common // {
-    env.CARGO_PROFILE_RELEASE_STRIP = "false"; # stdenv strips the installed binaries
+    env = { CARGO_PROFILE_RELEASE_STRIP = "false"; } # stdenv strips the installed binaries
+      // lib.optionalAttrs platform.isDarwin { NIX_NO_SELF_RPATH = "1"; };
     buildPhaseCargoCommand = release;
   };
   releaseDeps = crane.buildDepsOnly releaseArgs;
@@ -69,6 +70,9 @@ let
       # Crane's post-install hooks process $out automatically.
       removeReferencesToRustToolchain "$daemon"
       removeReferencesToVendoredSources "$daemon"
+    '' + lib.optionalString platform.isDarwin ''
+      ${buildPackages.llvmPackages.llvm}/bin/llvm-nm --defined-only --format=posix "$out/bin/peerunlock" > native-symbols
+      ${buildPackages.python3}/bin/python3 ${../tools/inspect-darwin.py} symbols native-symbols
     '';
     # Inspect the installed files after stdenv stripping, using build-machine tools.
     postFixup = lib.optionalString platform.isLinux ''
@@ -85,19 +89,37 @@ let
     outputChecks = lib.optionalAttrs platform.isLinux {
       out.allowedReferences = [ "out" ];
       daemon.allowedReferences = [ "daemon" ];
-    };
+    } // lib.optionalAttrs platform.isDarwin { out.allowedReferences = []; };
     meta.license = with lib.licenses; [ mit asl20 ];
+  } // lib.optionalAttrs platform.isDarwin {
+    # Stripping and the reference-removal hooks can change signed bytes.
+    # Finalize the ad-hoc signature and inspect the installed file after fixup.
+    doInstallCheck = true;
+    installCheckPhase = ''
+      runHook preInstallCheck
+      exe="$out/bin/peerunlock"
+      source ${buildPackages.darwin.signingUtils}
+      sign "$exe"
+      export PATH=${lib.makeBinPath (with buildPackages; [ llvmPackages.llvm rust-audit-info ])}:$PATH
+      ${buildPackages.python3}/bin/python3 ${../tools/inspect-darwin.py} final "$exe"
+      "$exe" --version
+      runHook postInstallCheck
+    '';
   });
 in {
   inherit production;
   workspaceTests = crane.mkCargoDerivation (devArgs // {
     pname = "peerunlock-workspace-tests";
     cargoArtifacts = devDeps;
-    env = lib.optionalAttrs platform.isLinux { PEERUNLOCK_TEST_CLI = "${production.out}/bin/peerunlock"; };
+    env.PEERUNLOCK_TEST_CLI = "${production.out}/bin/peerunlock";
     __darwinAllowLocalNetworking = platform.isDarwin;
     doCheck = true;
     buildPhaseCargoCommand = "";
     checkPhaseCargoCommand = test;
+  } // lib.optionalAttrs platform.isDarwin {
+    preCheck = ''
+      ${buildPackages.python3}/bin/python3 ${./tests/darwin-inspection.py} ${../tools/inspect-darwin.py}
+    '';
   });
   clippy = crane.mkCargoDerivation (devArgs // {
     pname = "peerunlock-clippy";
