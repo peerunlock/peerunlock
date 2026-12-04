@@ -61,6 +61,16 @@ class DarwinInspection(unittest.TestCase):
             with self.assertRaises(ValueError):
                 inspect["inspect_symbols"](wrong)
 
+    def test_iconv_install_name(self):
+        def with_iconv(path):
+            extra = f"Load command 4\n cmd LC_LOAD_DYLIB\n name {path} (offset 24)\n"
+            return inspect["inspect_commands"](commands + extra, 5)
+
+        system_iconv = "/usr/lib/libiconv.2.dylib"
+        self.assertIn(system_iconv, with_iconv(system_iconv)["libraries"])
+        with self.assertRaisesRegex(ValueError, "unexpected LC_LOAD_DYLIB dependency"):
+            with_iconv("/nix/store/fixture-libiconv-115.100.1/lib/libiconv.2.dylib")
+
     def test_inventory(self):
         cli = {"name": "peerunlock", "version": "0.1.0", "source": "local", "root": True}
         rs, sys_crate, ring, fips = [

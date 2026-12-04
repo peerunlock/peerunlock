@@ -92,6 +92,13 @@ let
     } // lib.optionalAttrs platform.isDarwin { out.allowedReferences = []; };
     meta.license = with lib.licenses; [ mit asl20 ];
   } // lib.optionalAttrs platform.isDarwin {
+    # The Nixpkgs SDK propagates its build of Apple's libiconv. Use the
+    # matching macOS install name in the standalone CLI before final signing.
+    postFixup = ''
+      ${buildPackages.llvmPackages.llvm}/bin/llvm-install-name-tool \
+        -change "${lib.getLib targetPkgs.libiconv}/lib/libiconv.2.dylib" /usr/lib/libiconv.2.dylib \
+        "$out/bin/peerunlock"
+    '';
     # Stripping and the reference-removal hooks can change signed bytes.
     # Finalize the ad-hoc signature and inspect the installed file after fixup.
     doInstallCheck = true;
