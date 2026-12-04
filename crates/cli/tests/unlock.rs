@@ -107,24 +107,24 @@ impl Fixture {
 
 #[tokio::test]
 async fn unlock_requires_authorized_pending_status_and_terminal_input() {
-    let f = Fixture::new().await;
-    timeout(CONNECT, async {
-        for (reply, error) in [
-            (
-                Some(Message::StatusResponse(Status::NotAwaiting)),
-                "no eligible remote unlock request",
-            ),
-            (
-                Some(Message::StatusResponse(Status::Unavailable)),
-                "status unavailable",
-            ),
-            (Some(Message::Pong), "invalid or unsupported"),
-            (None, "unauthorized"),
-            (
-                Some(Message::StatusResponse(Status::Awaiting(ID))),
-                "standard input must be the foreground controlling terminal",
-            ),
-        ] {
+    for (reply, error) in [
+        (
+            Some(Message::StatusResponse(Status::NotAwaiting)),
+            "no eligible remote unlock request",
+        ),
+        (
+            Some(Message::StatusResponse(Status::Unavailable)),
+            "status unavailable",
+        ),
+        (Some(Message::Pong), "invalid or unsupported"),
+        (None, "unauthorized"),
+        (
+            Some(Message::StatusResponse(Status::Awaiting(ID))),
+            "standard input must be the foreground controlling terminal",
+        ),
+    ] {
+        let f = Fixture::new().await;
+        timeout(CONNECT, async {
             let (out, ()) = tokio::join!(
                 async {
                     f.unlock("home")
@@ -148,8 +148,19 @@ async fn unlock_requires_authorized_pending_status_and_terminal_input() {
                 !diagnostic.contains("Authenticated server") && !diagnostic.contains("Passphrase:")
             );
             assert!(out.stdout.is_empty());
-        }
+            f.no_submission().await;
+        })
+        .await
+        .unwrap_or_else(|_| panic!("timed out testing rejection: {error}"));
+    }
+}
 
+// Iroh exposes incoming attempts before authentication. Keep handshake failures
+// on separate listeners from cases that require an empty accept queue.
+#[tokio::test]
+async fn unlock_reports_connection_refusal_without_prompting() {
+    let f = Fixture::new().await;
+    timeout(CONNECT, async {
         let (out, ()) = tokio::join!(async { f.unlock("home").output().await.unwrap() }, async {
             f.server.accept().await.unwrap().refuse();
         });
@@ -157,15 +168,38 @@ async fn unlock_requires_authorized_pending_status_and_terminal_input() {
         let diagnostic = String::from_utf8(out.stderr).unwrap();
         assert!(diagnostic.contains("unreachable"));
         assert!(!diagnostic.contains("Passphrase:"));
+    })
+    .await
+    .unwrap();
+}
 
+#[tokio::test]
+async fn unlock_rejects_wrong_server_identity_without_prompting() {
+    let f = Fixture::new().await;
+    timeout(CONNECT, async {
         let wrong = SecretKey::generate().public().to_string();
         let (out, ()) = tokio::join!(async { f.unlock(&wrong).output().await.unwrap() }, async {
-            let _ = f.server.accept().await.unwrap().await;
+            if let Ok(conn) = f.server.accept().await.unwrap().await {
+                conn.set_max_concurrent_bi_streams(1u32.into());
+                assert!(
+                    conn.accept_bi().await.is_err(),
+                    "wrong server received a stream"
+                );
+            }
         });
         assert_eq!(out.status.code(), Some(1));
         let diagnostic = String::from_utf8(out.stderr).unwrap();
         assert!(diagnostic.contains("identity verification failed"));
         assert!(!diagnostic.contains("Passphrase:"));
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn unlock_rejects_extra_arguments_before_dialing() {
+    let f = Fixture::new().await;
+    timeout(CONNECT, async {
         let syntax = f
             .unlock("home")
             .arg("accidental-disposable-extra")
