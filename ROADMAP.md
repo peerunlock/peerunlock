@@ -197,6 +197,9 @@ operator documentation and release policy. The directions under
 - [ ] Prepare reproducible release artifacts, hashes, and a linked-component
       and trust-root inventory. Include applicable third-party licenses, notices
       and attribution, including those for the bundled AWS-LC native code and assembly.
+      The candidate workflow supplies five standalone archives and one verified checksum
+      manifest. Hosted acceptance of this layout and public distribution notices remain pending.
+      [Candidate handoff](review/27-native-nix-ci.md#candidate-handoff-and-remaining-qualification)
       [Distribution obligations](review/20-static-linux-linking.md#maintenance-and-decision) · [AWS-LC licensing](review/26-hybrid-key-establishment.md#dependency-packaging-and-advisory-review)
 - [ ] Publish build instructions and experimental limitations, establish the
       public compatibility policy and review readiness for experimental v0.1.0.

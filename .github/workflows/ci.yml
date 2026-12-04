@@ -18,89 +18,43 @@ defaults:
     shell: bash
 
 jobs:
-  build:
-    strategy:
-      fail-fast: false
-      matrix:
-        system: ${{ fromJSON((github.event_name == 'workflow_dispatch' || github.ref_type == 'tag') && '["x86_64-linux","aarch64-linux","aarch64-darwin"]' || '["x86_64-linux","aarch64-darwin"]') }}
-    runs-on: ${{ fromJSON('{"x86_64-linux":"ubuntu-24.04","aarch64-linux":"ubuntu-24.04-arm","aarch64-darwin":"macos-15"}')[matrix.system] }}
+  linux-x64:
+    uses: ./.github/workflows/native.yml
+    with:
+      system: x86_64-linux
+  linux-arm:
+    if: github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
+    uses: ./.github/workflows/native.yml
+    with:
+      system: aarch64-linux
+  mac:
+    uses: ./.github/workflows/native.yml
+    with:
+      system: aarch64-darwin
+
+  checksums:
+    needs: [linux-x64, linux-arm, mac]
+    if: github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
     env:
-      SYSTEM: ${{ matrix.system }}
-      CANDIDATE: ${{ github.event_name == 'workflow_dispatch' || github.ref_type == 'tag' }}
+      SYSTEM: x86_64-linux
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Verify native host and source
-        run: |
-          set -euo pipefail
-          host="$(uname -s)/$(uname -m)/$RUNNER_ARCH"
-          case "$SYSTEM/$host" in
-            x86_64-linux/Linux/x86_64/X64|aarch64-linux/Linux/aarch64/ARM64) ;;
-            aarch64-darwin/Darwin/arm64/ARM64)
-              [[ $(sysctl -in sysctl.proc_translated) != 1 ]]
-              sw_vers
-              ;;
-            *) echo "Unexpected runner $host for $SYSTEM" >&2; exit 1 ;;
-          esac
-          [[ $(git rev-parse HEAD) == "$GITHUB_SHA" && -z $(git status --porcelain) ]]
-          if [[ $GITHUB_REF_TYPE == tag ]]; then
-            [[ $(git rev-parse "$GITHUB_REF^{commit}") == "$GITHUB_SHA" ]]
-          fi
-      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+      - run: bash tools/ci/source.sh
+      - name: Collect verified archive checksums
+        env:
+          X64: ${{ needs.linux-x64.outputs.receipt }}
+          ARM: ${{ needs.linux-arm.outputs.receipt }}
+          MAC: ${{ needs.mac.outputs.receipt }}
+        run: python3 tools/ci/candidate.py checksums
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          enable_kvm: false
-          extra_nix_config: |
-            substituters = https://cache.nixos.org/
-            builders =
-      - name: Build locked native outputs
-        run: bash tools/ci/build.sh
-      - if: env.CANDIDATE == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: candidate-${{ matrix.system }}-${{ github.sha }}-${{ github.run_id }}
-          path: ${{ runner.temp }}/candidate/
+          name: SHA256SUMS
+          path: ${{ runner.temp }}/SHA256SUMS
+          archive: false
           if-no-files-found: error
           overwrite: true
           retention-days: 14
-          compression-level: 0
-
-  verify:
-    needs: build
-    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || github.ref_type == 'tag') }}
-    strategy:
-      fail-fast: false
-      matrix:
-        system: [x86_64-linux, aarch64-linux, aarch64-darwin]
-    runs-on: ${{ fromJSON('{"x86_64-linux":"ubuntu-24.04","aarch64-linux":"ubuntu-24.04-arm","aarch64-darwin":"macos-15"}')[matrix.system] }}
-    env:
-      SYSTEM: ${{ matrix.system }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - name: Verify native host and source
-        run: |
-          set -euo pipefail
-          host="$(uname -s)/$(uname -m)/$RUNNER_ARCH"
-          case "$SYSTEM/$host" in
-            x86_64-linux/Linux/x86_64/X64|aarch64-linux/Linux/aarch64/ARM64) ;;
-            aarch64-darwin/Darwin/arm64/ARM64)
-              [[ $(sysctl -in sysctl.proc_translated) != 1 ]]
-              sw_vers
-              ;;
-            *) echo "Unexpected runner $host for $SYSTEM" >&2; exit 1 ;;
-          esac
-          [[ $(git rev-parse HEAD) == "$GITHUB_SHA" && -z $(git status --porcelain) ]]
-          if [[ $GITHUB_REF_TYPE == tag ]]; then
-            [[ $(git rev-parse "$GITHUB_REF^{commit}") == "$GITHUB_SHA" ]]
-          fi
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: candidate-${{ matrix.system }}-${{ github.sha }}-${{ github.run_id }}
-          path: ${{ runner.temp }}/candidate
-          digest-mismatch: error
-      - name: Verify and execute transported files
-        run: bash tools/ci/verify.sh

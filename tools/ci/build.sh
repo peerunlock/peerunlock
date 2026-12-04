@@ -35,7 +35,7 @@ fi
 monitor=$!
 trap 'kill "$monitor" 2>/dev/null || true; disk; echo "Build step elapsed: ${SECONDS}s"' EXIT
 
-receipt="$RUNNER_TEMP/candidate"
+receipt="$RUNNER_TEMP/evidence"
 mkdir -p "$receipt"
 nix build "${locked[@]}" --no-link -L --json "${targets[@]}" > "$receipt/check-outputs.json"
 if [[ $SYSTEM == aarch64-darwin ]]; then
@@ -50,11 +50,24 @@ if [[ $GITHUB_REF_TYPE == tag ]]; then
   [[ $GITHUB_REF_NAME =~ ^v([0-9]+\.[0-9]+\.[0-9]+)(-rc\.[0-9]+)?$ && ${BASH_REMATCH[1]} == "$version" ]] ||
     { echo "Tag must identify workspace version $version (optionally -rc.N)" >&2; exit 1; }
 fi
-archive=$(nix build "${locked[@]}" --no-link -L --print-out-paths ".#packages.$SYSTEM.candidate-archive")
-cp "$archive"/* "$receipt/"
+nix build "${locked[@]}" --no-link -L --json ".#packages.$SYSTEM.candidate-archive" > "$receipt/archive-output.json"
+archive=$(jq -er '.[0].outputs.out' "$receipt/archive-output.json")
+cp -R "$archive/evidence/"* "$receipt/"
+mkdir -p "$RUNNER_TEMP/dist"
+suffix=$SYSTEM
+if [[ $SYSTEM == *-linux ]]; then suffix+=-musl; fi
+for file in "$archive/dist/"*; do
+  base=${file##*/}
+  name=${base%%.*}
+  filename="$name-$IDENTIFIER-$suffix.${base#*.}"
+  cp "$file" "$RUNNER_TEMP/dist/$filename"
+  echo "$name=$filename" >> "$GITHUB_OUTPUT"
+done
+echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
 {
   echo "source=$GITHUB_SHA"
   echo "ref=$GITHUB_REF"
+  echo "identifier=$IDENTIFIER"
   echo "worktree=clean"
   echo "version=$version"
   echo "system=$SYSTEM"

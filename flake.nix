@@ -93,7 +93,9 @@
             assert packages.peerunlock.outPath != packages.peerunlockd.outPath;
             packages.peerunlockd;
           qualify = pkgs.runCommand "peerunlock-qualification-tests" {
-            nativeBuildInputs = with pkgs; [ bash coreutils cpio gitMinimal jq python3 ];
+            nativeBuildInputs = with pkgs; [ bash coreutils cpio gitMinimal gnutar gzip jq python3 unzip ];
+            ASSEMBLER = ./nix/tools/candidate-archive.py;
+            CI_TOOLS = ./tools/ci;
             QUALIFY_SCRIPT = ./nix/tools/qualify.sh;
             EXPORTED_CHECKS = pkgs.lib.concatStringsSep "\n" (builtins.attrNames self.checks.${system});
             LAB_SOURCE = pkgs.lib.fileset.toSource {
@@ -112,6 +114,7 @@
             ${packages.qualify}/bin/qualify --help
             ${packages.qualify}/bin/qualify list | LC_ALL=C sort > listed-checks
             diff -u <(printf '%s\n' "$EXPORTED_CHECKS") listed-checks
+            python3 ${./nix/tests/candidate.py}
             python3 ${./nix/tests/qualify.py}
             python3 ${./nix/tests/resource-evidence.py}
             python3 ${./nix/tests/lab.py}

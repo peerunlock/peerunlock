@@ -137,9 +137,20 @@ gh workflow run ci.yml --ref main
 gh run list --workflow ci.yml --event workflow_dispatch --limit 1
 ```
 
-Use the returned run ID with `gh run watch RUN_ID --exit-status` and `gh run download RUN_ID --dir candidates`. Confirm its head SHA and all three native build and verification rows. PRs and main pushes select x86_64 Linux and Apple Silicon. A dispatch or matching version tag also selects aarch64 Linux, adds the applicable host-side initrd/installer checks and carries the exact binaries to fresh native runners. Public release preparation is separate. [Matrix, evidence and follow-up](review/27-native-nix-ci.md)
+Use `gh run watch RUN_ID --exit-status` and confirm the head SHA. PRs and main pushes build x86_64 Linux and Apple Silicon. A dispatch or matching version tag also builds aarch64 Linux, runs the applicable host-side initrd/installer checks and verifies the downloads on three fresh native runners.
 
-For package-only diagnosis, use `nix build -L .#peerunlock .#peerunlockd` on Linux or `nix build -L .#peerunlock` on Apple Silicon. Reproduce archive assembly on the matching native system with `nix build -L .#candidate-archive`. Review the three archives, inner hashes, inventories and per-platform receipts. Each hosted job uses a selection of the existing native checks. The maintainer's comprehensive root command remains `nix flake check -L`.
+On the **successful attempt** of the Actions run, select the archive for the program and host. The identifier is the complete Git tag (including any `-rc.N`) or the unique source SHA prefix from `git rev-parse --short=12 HEAD`.
+
+| Program | Direct downloads |
+| --- | --- |
+| CLI | `peerunlock-<identifier>-x86_64-linux-musl.tar.gz`, `peerunlock-<identifier>-aarch64-linux-musl.tar.gz`, `peerunlock-<identifier>-aarch64-darwin.zip` |
+| Daemon | `peerunlockd-<identifier>-x86_64-linux-musl.tar.gz`, `peerunlockd-<identifier>-aarch64-linux-musl.tar.gz` |
+
+Download `SHA256SUMS` beside the archives. With all five in one directory, run `sha256sum -c SHA256SUMS` on Linux or `shasum -a 256 -c SHA256SUMS` on macOS. For a single download, compare its SHA-256 with the row bearing its exact filename. Unpack once with `tar -xzf FILE.tar.gz` or `unzip FILE.zip`. The executable and the project's two license files are at the root.
+
+Each `evidence-<system>-<run>-<attempt>` bundle contains the corresponding build and inspection records. If a candidate job fails, select **Re-run all jobs** or start a new dispatch. A partial rerun that would reuse an earlier producer or verification receipt fails. Direct filenames are stable across attempts, so take the manifest only from a successful checksum job in the matching attempt. [Handoff and qualification limits](review/27-native-nix-ci.md#candidate-handoff-and-remaining-qualification)
+
+For package diagnosis, use `nix build -L .#peerunlock .#peerunlockd` on Linux or `nix build -L .#peerunlock` on Apple Silicon. Run `nix build -L .#candidate-archive` on the matching host for the Nix-assembled bytes under `result/dist/` and the package evidence under `result/evidence/`. CI applies the distribution filenames when copying the archives. The Linux `qualify` check includes the offline fixture suite, also runnable with `python3 -B nix/tests/candidate.py`. The maintainer's comprehensive root command is `nix flake check -L`.
 
 ### Qualify a Nixpkgs baseline
 
