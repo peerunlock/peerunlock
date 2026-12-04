@@ -2,7 +2,7 @@
 
 **SEC-006 and SEC-007 are closed at `c397c2158e061ec848907b3f4371d2ecb5ee9774`.** Independent review of the committed source confirmed the dependency versions, the shared relay V3 requirement and the IPv6 fixture correction. It passed without corrective implementation changes. The maintainer accepted both findings for closure after qualification and completed migration of the physical deployment. [Final assessment](24-final-security-assessment.md#final-disposition)
 
-Remediation began on 2026-12-03 at the assessment baseline `5973db7a33562e9f8428d5c53d71c755cf2a854b`. The reviewed correction preserves the application ALPN and wire format, hexadecimal identity representation, server pinning and client allowlist boundary. The choice between hexadecimal and Base58 remains a separate, unresolved decision.
+Remediation began on 2026-12-03 at the assessment baseline `5973db7a33562e9f8428d5c53d71c755cf2a854b`. The reviewed correction preserves the application ALPN and wire format, hexadecimal identity representation, server pinning and client allowlist boundary. The maintainer subsequently retained Iroh’s canonical lowercase hexadecimal representation for v0.1.0. [Identity decision](../docs/IDENTITIES.md)
 
 ## Applicability and correction
 

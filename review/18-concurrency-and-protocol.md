@@ -92,7 +92,7 @@ Both smoke boots, the complete installed qualification and both pressure profile
 
 Offline smoke recovery incurred an unnecessary stage-2 DHCP wait of approximately 30 seconds. Removing that wait is a small future fixture improvement.
 
-Native Darwin, published stable Nixpkgs, public production-network and physical-system release qualification remain outstanding.
+Native Darwin, published stable Nixpkgs, public production-network and physical-system release qualification remained outstanding at Stage B acceptance.
 
 ### Timing capture procedure
 

@@ -130,6 +130,17 @@ maintainer approval. [Build and qualification policy](AGENTS.md#validation)
 
 ### Qualify a Nixpkgs baseline
 
+The revision of `nixos-unstable` pinned in `flake.lock` is the primary
+development, packaging and qualification baseline. The exact revision makes
+the Nixpkgs input reproducible regardless of its branch of origin. PeerUnlock
+is an independent Rust application with its own release cycle. NixOS is its
+first server integration, and published stable releases are separately
+qualified deployment targets.
+
+The existing qualifier runs the same comprehensive gate against either input.
+Promoting stable to the primary baseline would add toolchain and packaging
+churn without an established technical benefit.
+
 The `qualify` app also supports selecting another
 baseline, reproducing an exact revision, isolating a check or retrieving its log.
 Run it from the checkout under test on the native builder. These

@@ -174,14 +174,24 @@ operator documentation and release policy. The directions under
       verified hybrid status and submission on installed lab guests, including
       an enforced relay path, and independently verified offline console recovery.
       [Decision and qualification limits](review/26-hybrid-key-establishment.md)
+- [x] Retain the locked `nixos-unstable` baseline, Iroh's canonical lowercase
+      hexadecimal public IDs and the first-party NixOS module in this repository.
+      [Baseline policy](CONTRIBUTING.md#qualify-a-nixpkgs-baseline) · [Public identities](docs/IDENTITIES.md) · [Integration scope](#platform-scope)
+- [x] The maintainer confirmed comprehensive qualification passed on published
+      NixOS 26.11. The exact inputs and run receipt are outstanding.
+      [Baseline record](review/05-encrypted-boot.md#nixpkgs-baselines)
 - [ ] Deploy the adopted hybrid build on physical hardware and verify remote
       unlocking and independent console recovery.
 - [ ] Complete applicable native Darwin Nix and aarch64 Linux qualification,
       manual macOS terminal, SSH and public-network unlocking, and the remaining
       direct public and controlled relay Ping/Pong coverage.
       [Qualification boundary](review/21-simplification-closure.md#qualification-boundary)
-- [ ] Run final comprehensive qualification on the published NixOS 26.11
-      release and the locked development baseline. [Baseline procedure](CONTRIBUTING.md#qualify-a-nixpkgs-baseline)
+- [ ] Run the final comprehensive gate (`nix flake check -L`) on the primary
+      locked baseline for the release candidate. [Baseline procedure](CONTRIBUTING.md#qualify-a-nixpkgs-baseline)
+- [ ] State which client platforms, architectures and server integrations the
+      experimental release supports, based on completed native qualification.
+- [ ] Complete the final dependency and upstream advisory assessment for the
+      versions shipped, including the transport and its native dependencies.
 - [ ] Document setup, pairing, key rotation, revocation, failure modes and
       local recovery.
 - [ ] Prepare reproducible release artifacts, hashes, and a linked-component
@@ -192,6 +202,13 @@ operator documentation and release policy. The directions under
       public compatibility policy and review readiness for experimental v0.1.0.
 
 ## Platform scope
+
+The Iroh transport and Linux/systemd unlock backend are independent of
+distribution-specific boot integration. Keeping the first-party NixOS module
+in the PeerUnlock repository lets a backend change and its initrd integration
+land together, share qualification and ship in the same release. The project
+has no repository split planned. Separate integration repositories may be
+reconsidered if maintenance, ownership or release cadence requires them.
 
 | Platform | Priority |
 | --- | --- |
@@ -254,7 +271,12 @@ existing failure and cancellation behavior. [Terminal security guarantees](docs/
 ### Platform and storage integration
 
 - Explore generic Linux daemon deployment and initramfs integrations beyond
-  NixOS, with Debian and Ubuntu as possible starting points.
+  NixOS after v0.1.0, with Debian and Ubuntu as possible starting points.
+  Future distribution VM fixtures should extend the existing qualification
+  infrastructure and reuse common acceptance requirements where practical.
+  Each fixture should exercise the distribution's own boot integration and
+  systemd/cryptsetup behavior, verify remote unlock and independent console
+  recovery, and confirm the initrd daemon is gone after switch-root.
 - Investigate multiple independently unlocked encrypted volumes. Today
   PeerUnlock targets one volume, and systemd can reuse its passphrase for
   encrypted root and swap. Consider other storage backends only for concrete

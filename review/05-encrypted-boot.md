@@ -10,7 +10,20 @@ The original Milestone 3.2 `nix flake check` passed on x86_64 Linux. Base revisi
 | --- | --- | --- | --- | --- |
 | Locked `nixos-unstable` | `78cc855faf4382e44b781c23bf9f456b924ef0e2` | `27.05pre-git (Axolotl)` | 262.2 / systemd-boot 262.2 | Maintainer reported the Linux flake check passed, including both packages and the eight-boot fixture. Guest versions were captured in the measured run below. |
 | Pre-release `release-26.11` | `f263a0a500c9ffc6c7989ff25b4a9f6ec4fd2464` (source review only) | Unmeasured | Unmeasured | Pending maintainer qualification. |
-| Published stable `nixos-26.11` | Pending selection from the released channel | Unmeasured | Unmeasured | Pending maintainer qualification. |
+| Published stable `nixos-26.11` | Outstanding | Unreported | Unreported | Comprehensive qualification passed, as confirmed by the maintainer. |
+
+The maintainer confirmed successful completion of
+`nix run .#qualify -- run stable-26.11 --confirm-release` for published NixOS
+26.11. The run receipt was unavailable for this record. Outstanding details
+include the resolved Nixpkgs SHA and release artifact URL, PeerUnlock source
+SHA and working-tree state (and tracked patch digest if dirty), run date,
+builder architecture, guest versions and log or derivation references.
+
+This documentation milestone began at PeerUnlock
+`b2cc202671ae52d564d902a823ad09eb2864b1a3` with a clean working tree on
+`main`, level with the local `origin/main` reference. The final comprehensive
+release gate on the primary locked baseline remains open.
+See the [release checklist](../ROADMAP.md#4-first-experimental-release).
 
 Record a row for each revision exercised using the [baseline qualification procedure](../CONTRIBUTING.md#qualify-a-nixpkgs-baseline). Keep earlier results when testing a newer revision of either channel.
 

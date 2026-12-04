@@ -14,7 +14,7 @@ At that exact commit, the maintainer confirmed that `nix flake check` passed fro
 | Retirement history | `/run/peerunlockd.attempt` was 64 bytes, consistent with the header and one retired request. |
 | Daemon | `pgrep -ax peerunlockd` produced no output. |
 
-The manual record omits numerical client exit codes and the size of `/run/peerunlockd.attempt` on the local recovery boot. External runtime identity provisioning has module and image coverage only. Alternative bootloaders and published NixOS 26.11 require separate qualification.
+The manual record omits numerical client exit codes and the size of `/run/peerunlockd.attempt` on the local recovery boot. This review covered external runtime identity provisioning at the module and image levels only. This run covered stock systemd-boot and preceded the published NixOS 26.11 qualification. [Baseline results](05-encrypted-boot.md#nixpkgs-baselines)
 
 Evidence for migration from a generation with the vulnerable appender comes from source review alone. Follow the migration procedure before updating the bootloader on systems that retain such generations. The installed initrd still contains the dedicated server identity in plaintext. Anyone who can read that boot artifact can extract the identity and impersonate the server. [Migration procedure](../docs/NIXOS.md#upgrading-from-the-historical-appender)
 

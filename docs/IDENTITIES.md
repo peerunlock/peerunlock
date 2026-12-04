@@ -6,6 +6,12 @@ For the basic commands, see the [README](../README.md#persistent-identities).
 Both `init` and `id` print only the public endpoint ID and a newline to stdout.
 Successful `init` also reports the identity file location on stderr.
 
+For v0.1.0 the canonical public ID is Iroh's native spelling of the 32-byte
+public key as 64 lowercase hexadecimal characters. This fixed length and
+native format allow direct use with Iroh tools. Most routine commands use
+enrolled aliases. Base58 offers too little practical benefit to justify an
+additional encoding dependency or conversion layer.
+
 The client defaults to `$XDG_CONFIG_HOME/peerunlock/identity.key`, falling back to
 `$HOME/.config/peerunlock/identity.key` when `XDG_CONFIG_HOME` is unset or empty.
 These base directories must be absolute. The daemon defaults to

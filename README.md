@@ -6,7 +6,7 @@ Peer-to-peer remote disk unlocking without SSH, VPNs, port forwarding, or dedica
 
 PeerUnlock is experimental. Stage B qualified the 64 MiB initrd service limit, abnormal restart and independent console recovery. SEC-002 is mitigated for experimental v0.1.0. The maintainer accepted the residual risk that a reachable adversary can still deny remote unlocking. [SEC-002 qualification](review/10-sec-002-containment.md)
 
-SEC-001 is closed for the corrected installation-time identity provisioning path with stock systemd-boot. The x86_64 Linux smoke test also booted with a disposable runtime identity delivered by systemd. An actual deployment's external credential producer and the published NixOS 26.11 baseline still need independent qualification. [SEC-001 qualification](review/08-sec-001-provisioning.md) · [NixOS guide](docs/NIXOS.md#provision-and-enroll) · [Release roadmap](ROADMAP.md#4-first-experimental-release)
+SEC-001 is closed for the corrected installation-time identity provisioning path with stock systemd-boot. The x86_64 Linux smoke test also booted with a disposable runtime identity delivered by systemd. An actual deployment's external credential producer still needs independent qualification. [SEC-001 qualification](review/08-sec-001-provisioning.md) · [NixOS guide](docs/NIXOS.md#provision-and-enroll) · [Release roadmap](ROADMAP.md#4-first-experimental-release)
 
 PeerUnlock aims to let an administrator manually unlock a LUKS-encrypted Linux server from a laptop or phone. Experimental v0.1.0 requires hybrid `X25519MLKEM768` key establishment on every end-to-end Iroh QUIC/TLS 1.3 connection between client and daemon. This also applies through a public relay, whose outer TLS connection may use a classical group. Endpoint identities use Ed25519. The qualified production-network workflow depends on public discovery and relay availability. [Transport contract](docs/PROTOCOL.md#transport-and-trust) · [Hybrid deployment evidence](review/26-hybrid-key-establishment.md)
 
@@ -192,7 +192,7 @@ Both Linux binaries embed Iroh and Noq. A transport security update requires
 redeploying the rebuilt client and booting a matching rebuilt initrd.
 The maintainer used the x86_64 CLI on Linux Mint 22.3 for interactive remote
 unlocking. Server deployment still requires a compatible systemd initrd,
-cryptsetup and identity provisioning. The project integrates with NixOS.
+cryptsetup and identity provisioning. The first-party NixOS module ships in this repository. The maintainer confirmed comprehensive qualification on published NixOS 26.11. [Baseline record](review/05-encrypted-boot.md#nixpkgs-baselines)
 Darwin builds only the native CLI. Native aarch64 and macOS qualification remain
 outstanding. [Static packaging decision and evidence](review/20-static-linux-linking.md)
 

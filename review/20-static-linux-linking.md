@@ -109,7 +109,7 @@ end
 nix flake check -L
 ```
 
-Linux workspace tests and Clippy target musl, and the PTY regression invokes the installed release CLI. Connectivity, smoke and both runtime unlock checks use the default outputs. Both installed EFI profiles select the same CLI for the client and the same daemon for the offline installer and enrolled system, including retirement, independent recovery, abnormal restart and the 2 GiB and 4 GiB pressure tests. The lab constructs its daemon through the same package recipe. Baseline overrides flow through the selected Nixpkgs input. Routine development continues to use `nix run .#qualify -- quick`. Native aarch64 Linux, macOS, published stable Nixpkgs and physical-system release qualification remain outstanding. [Contributor workflow](../CONTRIBUTING.md#maintainer-qualification)
+Linux workspace tests and Clippy target musl, and the PTY regression invokes the installed release CLI. Connectivity, smoke and both runtime unlock checks use the default outputs. Both installed EFI profiles select the same CLI for the client and the same daemon for the offline installer and enrolled system, including retirement, independent recovery, abnormal restart and the 2 GiB and 4 GiB pressure tests. The lab constructs its daemon through the same package recipe. Baseline overrides flow through the selected Nixpkgs input. Routine development continues to use `nix run .#qualify -- quick`. Native aarch64 Linux, macOS, published stable Nixpkgs and physical-system release qualification remained outstanding at Stage D acceptance. [Contributor workflow](../CONTRIBUTING.md#maintainer-qualification)
 
 ## Local validation
 

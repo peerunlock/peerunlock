@@ -151,7 +151,7 @@ nix build --no-link -L .#peerunlock
 nix build --no-link -L .#peerunlockd
 ```
 
-The root flake retains all 13 x86_64 Linux checks, 12 aarch64 Linux checks and four checks per native Darwin architecture. The Linux qualifier checks its own inventory against the exported names. Both encrypted installations and their OOM, independent console and retirement assertions remain in the Linux gate. The gate also covers offline installation, module provisioning and the x86 lab installer environment. Native Darwin and published stable Nixpkgs still need their own qualification for release claims.
+The root flake retains all 13 x86_64 Linux checks, 12 aarch64 Linux checks and four checks per native Darwin architecture. The Linux qualifier checks its own inventory against the exported names. Both encrypted installations and their OOM, independent console and retirement assertions remain in the Linux gate. The gate also covers offline installation, module provisioning and the x86 lab installer environment. The reported run covered the locked Linux baseline.
 
 ## Local validation
 
