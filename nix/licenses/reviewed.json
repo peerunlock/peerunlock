@@ -3,7 +3,7 @@
     "Cargo.lock": "896ee81f28946c3e8cc8094fb9b681fd256b1705b83542f8d9418d4b5a35f900",
     "flake.lock": "3bbd1b2985ccbd56d16f1ed8ef22a2c8950b569e56a869c8c41051b6a972658f",
     "Cargo.toml": "2cdde8ca080e479f57cdad8be56daf4904c95a55b5805dc53ab522e603f618b7",
-    "nix/rust-builds.nix": "f6455d0c8728264adba362da059e731b0954a3fd6b4990019d554896250ac9d8",
+    "nix/rust-builds.nix": "4d427338f09dd9d657cc2dcf2b2059b6ec2943c92c2daeb2bdaa9b5b2c0273b0",
     "crates/cli/Cargo.toml": "179c2817bbda037d7822ad598f9a939195ae1e3d0742741d8d68a583b9b00999",
     "crates/core/Cargo.toml": "0cf6a2722cf80d16d3bb010ed24b0dcbc0d932438b0d5960aa5886bdcd1e3b25",
     "crates/daemon/Cargo.toml": "d298a9fa73f95aef93edc17765b7c4d12b88c9c3eb20b48f00f46678e8a2b11e",

@@ -1,4 +1,4 @@
-{ pkgs, packages, nixpkgs, craneSrc, measurementCheckout ? null, reserve ? false }:
+{ pkgs, packages, nixpkgs, craneSrc, buildIdentity, measurementCheckout ? null, reserve ? false }:
 let
   inherit (pkgs) lib;
   system = pkgs.stdenv.hostPlatform.system;
@@ -11,7 +11,7 @@ let
   # Warm the installer store with the inputs of the few derivations that
   # change on enrollment. No build closure is installed on the encrypted root.
   templateFor = identityFile: (import "${source}/nix/tests/encrypted-system.nix" {
-    inherit nixpkgs craneSrc system measure identityFile;
+    inherit nixpkgs craneSrc system measure identityFile buildIdentity;
     peers.placeholder = lib.concatStrings (lib.replicate 64 "0");
   }).config;
   template = templateFor "/etc/peerunlock/identity";
@@ -32,6 +32,7 @@ let
       outputs = { self, nixpkgs, crane, peerunlock }:
         let installed = identityFile: (import (peerunlock.outPath + "/nix/tests/encrypted-system.nix") {
           inherit identityFile nixpkgs;
+          buildIdentity = ${builtins.toJSON buildIdentity};
           craneSrc = crane.outPath;
           measure = ${lib.boolToString measure};
           system = "${system}";

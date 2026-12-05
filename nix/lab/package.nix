@@ -1,4 +1,4 @@
-{ pkgs, nixpkgs, craneSrc, peerunlockRevision }:
+{ pkgs, nixpkgs, craneSrc, buildIdentity, peerunlockRevision }:
 let
   enrollmentSource = (import ../source.nix pkgs.lib).system [
     ./media.nix ./guest.nix ./install.py ./relay.nft ../tests/lab-environment.py
@@ -9,7 +9,7 @@ let
     enrollment = ./enrollment.nix;
     guest = ./guest.nix;
     rules = ./relay.nft;
-    inherit peerunlockRevision;
+    inherit peerunlockRevision buildIdentity;
     peerunlockSource = "${enrollmentSource}";
     launcher = ./lab.py;
     nixpkgsRevision = nixpkgs.rev or null;

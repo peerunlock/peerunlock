@@ -87,7 +87,7 @@ class LabTests(unittest.TestCase):
 
         self.enterContext(patch.object(Path, "stat", fixture_stat))
         self.state = self.base / "lab with space,comma"
-        self.resources = {"peerunlockRevision": "12" * 20 + "-dirty", "nixpkgsRevision": "34" * 20,
+        self.resources = {"buildIdentity": "12" * 20 + "-dirty", "peerunlockRevision": "12" * 20 + "-dirty", "nixpkgsRevision": "34" * 20,
                           "craneSource": "/nix/store/crane", "peerunlockSource": "/nix/store/project",
                           "nixpkgsSource": "/nix/store/baseline"}
         for k in ("enrollment", "guest", "rules", "firmware", "variables"):
@@ -179,6 +179,7 @@ class LabTests(unittest.TestCase):
         info = json.loads((self.state / lab.META).read_text())
         self.assertEqual(info["inputs"], self.resources)
         self.assertEqual(info["settings"], self.built)
+        self.assertEqual(self.built["buildIdentity"], self.resources["buildIdentity"])
         self.assertEqual(list(self.built["peers"].values()), [PUBLIC, "ef" * 32])
         self.assertTrue(self.built["relayOnly"])
         self.assertTrue(self.built["measureResources"])

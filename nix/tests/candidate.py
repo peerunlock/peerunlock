@@ -31,13 +31,14 @@ class CandidateTest(unittest.TestCase):
         env = patch.dict(os.environ, SYSTEM="x86_64-linux", GITHUB_SHA="a" * 40, IDENTIFIER=TAG,
                          GITHUB_REF="refs/tags/" + TAG, GITHUB_REF_TYPE="tag", GITHUB_REF_NAME=TAG,
                          GITHUB_RUN_ID="123", GITHUB_RUN_ATTEMPT="2", BUILD_ATTEMPT="2",
-                         GITHUB_EVENT_NAME="workflow_dispatch",
+                         GITHUB_EVENT_NAME="push", OFFICIAL_RELEASE="true",
                          GITHUB_SERVER_URL="https://github.com", GITHUB_REPOSITORY="example/project",
                          CLI_ID="101", DAEMON_ID="102", EVIDENCE_ID="103")
         env.start()
         self.addCleanup(env.stop)
         for name in ("Cargo.lock", "flake.lock"):
             Path(name).write_text(name + "\n")
+        Path("Cargo.toml").write_text('[workspace.package]\nversion = "0.1.0"\n')
         digests = {}
         for system in candidate["SYSTEMS"]:
             notices = self.root / (system + ".txt")
@@ -51,7 +52,7 @@ class CandidateTest(unittest.TestCase):
         for name in ("unzip", "tar", "gzip"):
             (self.bin / name).symlink_to(shutil.which(name))
 
-    def row(self, system):
+    def row(self, system, *, display=None):
         temp = self.root / system
         dist = temp / "dist"
         evidence = temp / "evidence"
@@ -60,15 +61,18 @@ class CandidateTest(unittest.TestCase):
         base = 100 + 10 * candidate["SYSTEMS"].index(system)
         os.environ.update(SYSTEM=system, RUNNER_TEMP=str(temp), CLI_ID=str(base + 1),
                           DAEMON_ID="" if system == "aarch64-darwin" else str(base + 2))
-        files = candidate["filenames"](system, TAG)
+        identifier = os.environ["IDENTIFIER"]
+        files = candidate["filenames"](system, identifier)
+        if display is None:
+            display = "0.1.0" if os.environ["OFFICIAL_RELEASE"] == "true" else "0.1.0-dev+g" + os.environ["GITHUB_SHA"][:12]
         outputs = {name: f"/nix/store/fixture-{name}" for name in files}
         build = dict(system=system, version="0.1.0", revision=os.environ["GITHUB_SHA"], outputs=outputs,
                      locks={p: candidate["sha256"](Path(p)) for p in ("Cargo.lock", "flake.lock")})
         (evidence / "build.json").write_text(json.dumps(build))
         (evidence / "check-outputs.json").write_text(json.dumps([dict(drvPath="fixture.drv", outputs=outputs)]))
         (evidence / "provenance.txt").write_text(
-            f'source={build["revision"]}\nsystem={system}\nref=refs/tags/{TAG}\nversion=0.1.0\n'
-            f'identifier={TAG}\ncli-artifact={os.environ["CLI_ID"]}\ndaemon-artifact={os.environ["DAEMON_ID"]}\n'
+            f'source={build["revision"]}\nsystem={system}\nref={os.environ["GITHUB_REF"]}\nversion=0.1.0\n'
+            f'identifier={identifier}\ncli-artifact={os.environ["CLI_ID"]}\ndaemon-artifact={os.environ["DAEMON_ID"]}\n'
             'run=https://github.com/example/project/actions/runs/123 attempt=2\n')
         inputs = {"build.json": evidence / "build.json"}
         for name, filename in files.items():
@@ -76,7 +80,7 @@ class CandidateTest(unittest.TestCase):
             exe.write_text(f'#!{self.shell}\nset -eu\n'
                            '[[ $PATH == /usr/bin:/bin && -d $HOME && -z ${GITHUB_SHA:-} ]]\n'
                            'case "$1" in\n'
-                           f'  --version) echo "{name} 0.1.0";;\n'
+                           f'  --version) echo "{name} {display}";;\n'
                            '  list) [[ ${0##*/} == peerunlock ]];;\n  *) exit 1;;\nesac\n')
             exe.chmod(0o755)
             ext = ".zip" if system == "aarch64-darwin" else ".tar.gz"
@@ -172,6 +176,21 @@ class CandidateTest(unittest.TestCase):
         for wrong in ("v0.2.0", "v0.1.0-rc.1"):
             with patch.dict(os.environ, IDENTIFIER=wrong), self.assertRaisesRegex(ValueError, "package version"):
                 self.verify()
+        Path("Cargo.toml").write_text('[workspace.package]\nversion = "0.2.0"\n')
+        with self.assertRaisesRegex(ValueError, "workspace package version"):
+            self.verify()
+
+    def test_branch_candidate_runs_both_development_executables(self):
+        with patch.dict(os.environ, IDENTIFIER="a"*12, GITHUB_REF="refs/heads/main", GITHUB_REF_TYPE="branch",
+                        OFFICIAL_RELEASE="false"):
+            self.row("x86_64-linux")
+            self.verify()
+
+    def test_tag_dispatch_rejects_release_version(self):
+        with patch.dict(os.environ, OFFICIAL_RELEASE="false"):
+            self.row("x86_64-linux", display="0.1.0")
+            with self.assertRaisesRegex(ValueError, "unexpected peerunlock version"):
+                self.verify()
 
     def test_missing_duplicate_and_old_upload_ids(self):
         for change in (dict(BUILD_ATTEMPT="1"), dict(CLI_ID=""), dict(DAEMON_ID="101"),
@@ -220,24 +239,71 @@ class CandidateTest(unittest.TestCase):
                 with self.subTest(ext=ext, entries=entries), self.assertRaisesRegex(ValueError, "members or modes"):
                     candidate["unpack"](archive, self.root, "peerunlock", "unused")
 
+    def test_cargo_build_identity_across_incremental_builds(self):
+        repo = self.root / "project"
+        crate = repo / "crates/core"
+        (crate / "src").mkdir(parents=True)
+        (repo / "Cargo.toml").write_text('[workspace]\nmembers=["crates/core"]\nresolver="3"\n'
+                                        '[workspace.package]\nversion="0.2.3"\n')
+        (crate / "Cargo.toml").write_text('[package]\nname="fixture"\nversion.workspace=true\nedition="2024"\n')
+        shutil.copy(os.environ.get("VERSION_SCRIPT", ROOT / "crates/core/build.rs"), crate / "build.rs")
+        (crate / "src/main.rs").write_text('fn main() { println!("{}", env!("PEERUNLOCK_DISPLAY_VERSION")); }')
+        os.chdir(repo)
+        os.environ.pop("PEERUNLOCK_BUILD_ID", None)
+        os.environ.update(CARGO_HOME=str(self.root / "cargo"), CARGO_TARGET_DIR=str(self.root / "target"))
+
+        def display():
+            return subprocess.check_output(["cargo", "run", "--offline", "--quiet"], text=True).strip()
+
+        self.assertEqual(display(), "0.2.3-dev+unknown")
+        subprocess.run(["git", "init", "-q"], check=True)
+        self.assertEqual(display(), "0.2.3-dev+unknown.dirty")
+        subprocess.run(["git", "add", "."], check=True)
+        subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                        "-c", "commit.gpgsign=false", "commit", "-qm", "fixture"], check=True)
+        revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+        clean = f"0.2.3-dev+g{revision[:12]}"
+        self.assertEqual(display(), clean)
+        Path("untracked").touch()
+        self.assertEqual(display(), clean + ".dirty")
+        Path("untracked").unlink()
+        self.assertEqual(display(), clean)
+        cases = {revision: clean, revision + "-dirty": clean + ".dirty", "0" * 40 + "-dirty": "0.2.3-dev+unknown.dirty",
+                 "unknown": "0.2.3-dev+unknown", "v0.2.4@" + revision: "0.2.3-dev+unknown",
+                 "v0.2.3@" + revision: "0.2.3"}
+        for identity, expected in cases.items():
+            with self.subTest(identity=identity), patch.dict(os.environ, PEERUNLOCK_BUILD_ID=identity):
+                self.assertEqual(display(), expected)
+
     def test_clean_checkout_identifier_and_tag_attribution(self):
         repo = self.root / "repo"
         subprocess.run(["git", "init", "-q", repo], check=True)
         os.chdir(repo)
         git = ["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
                "-c", "commit.gpgsign=false"]
-        subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "fixture"], check=True)
+        Path("Cargo.toml").write_text('[workspace.package]\nversion = "0.1.0"\n')
+        subprocess.run([*git, "add", "Cargo.toml"], check=True)
+        subprocess.run([*git, "commit", "-q", "-m", "fixture"], check=True)
         revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
-        subprocess.run([*git, "tag", "-a", TAG, "-m", "fixture"], check=True)
         system, arch = {"x86_64": ("x86_64-linux", "X64"), "aarch64": ("aarch64-linux", "ARM64"),
                         "arm64": ("aarch64-darwin", "ARM64")}[platform.machine()]
         output = self.root / "github-env"
         os.environ.update(GITHUB_SHA=revision, GITHUB_ENV=str(output), SYSTEM=system, RUNNER_ARCH=arch)
+        # Supply the tag object queries without creating any release tag.
+        real_git = shutil.which("git")
+        fixture_git = self.bin / "git"
+        fixture_git.write_text(f'#!{self.shell}\n'
+                               f'if [[ "$*" == "rev-parse --verify refs/tags/{TAG}^{{commit}}" ]]; then echo {revision};\n'
+                               f'elif [[ "$*" == "cat-file -t refs/tags/{TAG}" ]]; then echo "${{TAG_TYPE:-tag}}";\n'
+                               f'else exec "{real_git}" "$@"; fi\n')
+        fixture_git.chmod(0o755)
+        os.environ.update(PATH=str(self.bin) + os.pathsep + os.environ["PATH"], GITHUB_EVENT_NAME="workflow_dispatch")
         cmd = [self.shell, CI / "source.sh"]
         subprocess.run(cmd, check=True)
-        with patch.dict(os.environ, GITHUB_REF_TYPE="branch"):
+        with patch.dict(os.environ, GITHUB_REF_TYPE="branch", GITHUB_REF="refs/heads/main"):
             subprocess.run(cmd, check=True)
-        self.assertEqual(output.read_text().splitlines(), [f"IDENTIFIER={TAG}", f"IDENTIFIER={revision[:12]}"])
+        self.assertEqual(output.read_text().splitlines(), ["OFFICIAL_RELEASE=false", f"IDENTIFIER={TAG}",
+                                                          "OFFICIAL_RELEASE=false", f"IDENTIFIER={revision[:12]}"])
         for env in (dict(GITHUB_SHA="c" * 40), dict(GITHUB_REF="refs/tags/v0.2.0"),
                     dict(GITHUB_REF_NAME="v0.1.0-rc.1"), dict(GITHUB_REF_NAME="v0.1.0\nBAD=value")):
             with patch.dict(os.environ, env):
@@ -248,6 +314,15 @@ class CandidateTest(unittest.TestCase):
                                                       (False, False, True, 1)):
                 event.write_text(json.dumps(dict(created=created, forced=forced, deleted=deleted)))
                 self.assertEqual(subprocess.run(cmd, capture_output=True).returncode, expected)
+        event.write_text(json.dumps(dict(created=True, forced=False, deleted=False)))
+        with patch.dict(os.environ, GITHUB_EVENT_NAME="push", GITHUB_EVENT_PATH=str(event),
+                        GITHUB_REPOSITORY="peerunlock/peerunlock"):
+            self.assertNotEqual(subprocess.run(cmd, capture_output=True).returncode, 0)
+            subprocess.run([*git, "update-ref", "refs/remotes/origin/main", revision], check=True)
+            subprocess.run(cmd, check=True)
+            self.assertIn("OFFICIAL_RELEASE=true", output.read_text().splitlines())
+            with patch.dict(os.environ, TAG_TYPE="commit"):
+                self.assertNotEqual(subprocess.run(cmd, capture_output=True).returncode, 0)
         Path("untracked").touch()
         self.assertNotEqual(subprocess.run(cmd).returncode, 0)
 

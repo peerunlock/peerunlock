@@ -1,7 +1,11 @@
 # Evaluated both to prebuild offline inputs and inside the installer with the
 # public IDs generated in the independent client. No private files are inputs.
-{ nixpkgs, craneSrc, system, peers, identityFile ? "/etc/peerunlock/identity", measure ? false }:
-let daemon = nixpkgs.legacyPackages.${system}.callPackage ../package.nix { inherit craneSrc; name = "peerunlockd"; };
+{ nixpkgs, craneSrc, buildIdentity, system, peers, identityFile ? "/etc/peerunlock/identity", measure ? false }:
+let
+  daemon = nixpkgs.legacyPackages.${system}.callPackage ../package.nix {
+    inherit craneSrc buildIdentity;
+    name = "peerunlockd";
+  };
 in import (nixpkgs.outPath + "/nixos") {
   inherit system;
   configuration = { config, lib, pkgs, modulesPath, utils, ... }:

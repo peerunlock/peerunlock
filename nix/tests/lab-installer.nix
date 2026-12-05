@@ -1,10 +1,10 @@
-{ pkgs, nixpkgs, craneSrc, lab }:
+{ pkgs, nixpkgs, craneSrc, buildIdentity, lab }:
 let
   # Exercise the same immutable source the packaged launcher uses for enrollment.
   media = relayOnly: import "${lab.enrollmentSource}/nix/lab/media.nix" {
     inherit nixpkgs craneSrc;
     settings = {
-      inherit relayOnly;
+      inherit relayOnly buildIdentity;
       measureResources = relayOnly;
       peers.client = pkgs.lib.concatStrings (pkgs.lib.replicate 64 "1");
       rootUuid = "655cf0ae-6e83-4bfc-9c03-99e6b5757342";

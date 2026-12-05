@@ -1,119 +1,35 @@
 # Publishing PeerUnlock v0.1.0
 
-Run the release app from the root of the clean, reviewed upstream checkout.
+**Pushing the annotated tag authorizes publication.** The maintainer selects the reviewed commit and completes the release-time checks. GitHub Actions then qualifies the tagged artifacts, stages a private draft, publishes it as the regular latest release and checks its public downloads. Use one release operator and restrict creation, movement and deletion of release tags to maintainers.
+
+## Before authorizing the tag
+
+1. Select the final reviewed commit on upstream main. Record its full SHA and the resolved Nixpkgs revisions alongside the qualification results. Review the release title and body in the tagged source. [Release notes](releases/v0.1.0.md)
+2. Refresh RustSec and the relevant upstream transport, TLS/provider, native runtime and host advisories. Review the production graph, pins, inventories and license decisions. Hold the release for unresolved applicable advisories or redistribution questions. [Advisory and license assessment](../review/31-final-security-dependency-licensing.md) · [Notice review](../CONTRIBUTING.md#maintaining-the-archive-notices)
+3. On the native KVM qualification host, run the existing comprehensive gate, `nix flake check -L`, at the clean final revision. Apply the existing published-stable policy with `nix run .#qualify -- run stable-26.11 --confirm-release` for changed production inputs. Retain the resolved stable revision. Reuse completed derivations with identical inputs. Hosted CI covers the applicable native host checks on the release platforms. The six Linux VM checks remain the maintainer's responsibility, including encrypted boot, the recovery reserve, smoke, connectivity and both unlock/cache configurations. The release app runs only Git preflight and tag authorization. [Qualification policy](../CONTRIBUTING.md#maintainer-qualification) · [Baseline reuse](../review/28-qualification-closure.md#release-handoff)
+
+The maintainer reported a successful comprehensive run for the preceding implementation. Executable identification changes the final package inputs and their consumers. Record the new gate receipt. The pre-tag checkout builds the development identity for the reviewed SHA. The tag workflow checks the release identity and bytes on all three native platforms. Previous physical deployment, hybrid exchange, backend and Apple Silicon observations retain their recorded scope. Five fresh executable hashes are required in the tag evidence. The three reviewed license document digests still apply. [Review 33](../review/33-release-preparation.md)
+
+## Authorize and follow publication
+
+From the root of that clean checkout, with the official upstream as `origin` and its SSH push URL configured, run
 
 ```sh
 nix run .#release
 ```
 
-Use your existing Git push credentials and GitHub CLI maintainer login. Nix supplies the tools. Before confirming the tag, compare the displayed full commit with the maintainer review and complete the release-date advisory, licensing and comprehensive qualification checks below. The app reads the workspace version, checks upstream main ancestry and asks for explicit confirmation to create and push the annotated tag.
+Compare the displayed tag and **full revision** with your review. Type `release v0.1.0 <full-revision>` exactly to authorize publication, or press Enter to decline. The app validates the fetch and push destinations, fetches main, checks ancestry, checks the workspace version and release notes, and requires the tag to be absent locally and upstream. It repeats preflight after confirmation and pushes that single annotated tag object using Git SSH authentication. The app prints the Actions and release URLs. An existing tag stops a repeated invocation.
 
-Run the same command again after CI finishes. It prints the native run link and finds the successful attempt's immutable draft receipt. Review the native evidence, including the five executable comparisons and three license digests, and the displayed release notes and six asset digests. A second confirmation publishes the verified draft as a regular, latest release. The app downloads the public manifest and five archives without credentials and verifies their bytes. Repeating the command on a public release repeats verification while the Actions receipt is available.
+Open the tag-push run in Actions. The canonical workflow requires all three native builds, all three fresh-runner executions and the checksum collector to succeed in the same attempt. Builders use the locked production recipe. Fresh runners check the exact archive set, executable bytes and modes, licensed contents and displayed versions. The collector binds the manifest to the immutable IDs of all five verified archives. Ordinary branch pushes, pull requests and candidate dispatches have read-only access.
 
-Use a single release operator. Restrict release tag creation to maintainers and protect tags against movement or deletion. The reviewed workflow and GitHub's artifact service are trusted inputs. Only the tag's draft job has `contents: write`. PeerUnlock remains experimental. The current draft workflow authorizes `v0.1.0` as a regular release.
+Only the publication job has `contents: write`. It uses the temporary repository `GITHUB_TOKEN` and read access to the attempt and its artifacts. It checks the upstream tag and commit, canonical workflow and successful prerequisite jobs. It downloads the five archives and manifest by immutable ID and checks their bytes before creating the private draft. Uploaded asset IDs and SHA-256 digests must match the verified set. The job retains a receipt, checks its artifact ID and digest, rechecks the draft and tag, and promotes the exact release ID with `draft=false`, `prerelease=false` and `make_latest=true`. A separate step checks all six anonymous HTTPS downloads. Executable testing takes place on read-only runners.
 
-## Detailed procedure for troubleshooting and recovery
-
-The reference commands below use Bash, Python 3.11 or later and an authenticated GitHub CLI.
-
-### Select and qualify the source
-
-Start in the project root with the final reviewed changes committed on the upstream main branch. Confirm that `origin` is the official repository. Enter the **full SHA from the maintainer review**. Run these blocks in order and stop on any failure. Keep the evidence directory outside the checkout.
-
-```bash
-set -euo pipefail
-repo=peerunlock/peerunlock
-tag=v0.1.0
-evidence=$(mktemp -d)
-git remote get-url origin
-git fetch origin main
-read -r reviewed_sha
-[[ $reviewed_sha =~ ^[0-9a-f]{40}$ ]]
-test "$(git rev-parse HEAD)" = "$reviewed_sha"
-git merge-base --is-ancestor "$reviewed_sha" origin/main
-python3 -B tools/ci/release.py preflight
-```
-
-Preflight checks the clean checkout, workspace version, release notes title, and absence of the tag locally and remotely and of any release or draft for it. The canonical release description is the tagged [release notes file](releases/v0.1.0.md). Its heading becomes the title and the remaining Markdown becomes the body, with documentation links resolved against the tag.
-
-Refresh RustSec and the applicable upstream advisories for the shipped transport, TLS/provider, native runtime and host prerequisites at the release date. Review changes since the licensed candidate, including new advisories on unchanged pins. Compare package inventories, source pins and notices with the accepted licensing decisions. Record dispositions with the resolved source and baseline. Hold publication if an applicable advisory or redistribution question is unresolved. [Advisory and license assessment](../review/31-final-security-dependency-licensing.md) · [Notice maintenance](../CONTRIBUTING.md#maintaining-the-archive-notices)
-
-```bash
-cargo audit --json > "$evidence/cargo-audit.json"
-git diff bf269e3d59756307f8d12809b5df871ba61f5821 "$reviewed_sha" -- \
-  Cargo.toml Cargo.lock crates flake.lock nix/rust-builds.nix nix/licenses nix/candidate-archive.nix
-nix flake check -L 2>&1 | tee "$evidence/locked-gate.log"
-```
-
-Apply the existing comprehensive gate on the required baselines and applicable native platforms. Retain successful derivations for identical inputs. For an applicable published-stable rerun use `nix run .#qualify -- run stable-26.11 --confirm-release`. The prior physical unlocks, Apple Silicon client and encrypted-boot receipts carry their recorded scope. The tag run verifies the three approved notice digests again. [Baseline and reuse policy](../CONTRIBUTING.md#qualify-a-nixpkgs-baseline) · [Scope of earlier qualification](../review/28-qualification-closure.md#release-handoff)
-
-### Request the tagged build
-
-Once authorized to tag, recheck preflight and push only the new annotated tag, without force. The native workflow checks the peeled commit, exact version and clean source. The draft step also checks that the commit is on the history of upstream main. An existing or moved tag requires investigation.
-
-```bash
-test "$(git rev-parse HEAD)" = "$reviewed_sha"
-python3 -B tools/ci/release.py preflight
-git tag -a "$tag" "$reviewed_sha" -m "PeerUnlock $tag"
-test "$(git rev-parse "refs/tags/$tag^{commit}")" = "$reviewed_sha"
-git push origin "refs/tags/$tag:refs/tags/$tag"
-gh run list --repo "$repo" --workflow ci.yml --event push --commit "$reviewed_sha" \
-  --json databaseId,headBranch,headSha,status,url
-```
-
-Choose the run for the tag and the reviewed SHA from the listing. Enter its numeric run ID. Confirm all eight jobs passed on the same attempt. The per-system `evidence-<system>-<run>-<attempt>` bundles identify the checks, package outputs, locks, executable hashes, audit inventories and native inspections. Match their archive IDs with the verifier logs and compare the five executable hashes and three license digests with the accepted candidate. Investigate any differences. Archive names for this run contain the tag. [Previous five archive receipts](../review/31-final-security-dependency-licensing.md#five-archive-receipts)
-
-```bash
-read -r run_id
-gh run watch "$run_id" --repo "$repo" --exit-status
-gh run view "$run_id" --repo "$repo" --json attempt,headSha,jobs,url > "$evidence/run.json"
-attempt=$(jq -er .attempt "$evidence/run.json")
-gh run view "$run_id" --repo "$repo" --attempt "$attempt" --log > "$evidence/jobs.log"
-gh api "repos/$repo/actions/runs/$run_id/artifacts?per_page=100" > "$evidence/artifacts.json"
-```
-
-Retain the three evidence bundles and draft receipt before the 14-day Actions retention expires. For each zipped evidence artifact take the numeric ID from its successful producer's upload log, and download it using `gh api "repos/$repo/actions/artifacts/$id/zip" > "$evidence/$id.zip"`. Its SHA-256 must match the artifact index for that ID.
-
-### Inspect the draft and authorize publication
-
-Open the tagged run's summary. It supplies the numeric **draft receipt artifact ID**. The receipt binds the GitHub release ID and its six asset IDs and digests to the verified source, run and attempt. Enter that ID and inspect the draft from the same clean checkout.
-
-```bash
-read -r receipt_id
-python3 -B tools/ci/release.py inspect "$receipt_id" | tee "$evidence/inspection.txt"
-gh api "repos/$repo/actions/artifacts/$receipt_id/zip" > "$evidence/draft-receipt.zip"
-```
-
-In the repository's Releases view, inspect the draft title, notes and six uploaded assets. Expect two Linux client tarballs, two Linux daemon tarballs, one Apple Silicon client ZIP and the sorted `SHA256SUMS`. The archives each contain the executable and `LICENSES.txt`. GitHub supplies its own source archives. Keep the engineering evidence in Actions.
-
-**Only after the maintainer approves publication**, run the following command. It rechecks the tag object and peeled SHA, successful attempt, receipt, draft ID, notes and exact asset IDs and digests. It publishes by release ID and checks GitHub's latest-release pointer. No workflow event performs this public transition.
-
-```bash
-python3 -B tools/ci/release.py publish "$receipt_id"
-```
-
-### Verify the public downloads
-
-From a new directory, use the ordinary public download URLs without credentials. Authenticate the downloaded manifest against the receipt just inspected, then check every archive against that manifest. All five checksum rows must pass. Equality with the fresh runners' archive bytes carries forward their executable, membership, mode and license checks. SHA-256 alone does not authenticate the publisher or provide an independent signature.
-
-```bash
-mkdir "$evidence/public"
-(
-  cd "$evidence/public"
-  base="https://github.com/$repo/releases/download/$tag"
-  curl --fail --silent --show-error --location "$base/SHA256SUMS" -o SHA256SUMS
-  awk '$1 == "SHA256SUMS" && $3 == "asset" {sub(/^sha256:/, "", $2); print $2 "  SHA256SUMS"}' \
-    "$evidence/inspection.txt" | sha256sum --check --strict -
-  while read -r digest archive; do
-    curl --fail --silent --show-error --location "$base/$archive" -o "$archive"
-  done < SHA256SUMS
-  sha256sum --check --strict SHA256SUMS
-)
-```
+Retain the successful tag-push URL, full commit, attempt, three native evidence bundles and the `draft-<run>-<attempt>` receipt from Actions before the 14-day retention expires. Record the public URL, release ID and the successful download verification step. GitHub's automatic source archives are separate from the six uploaded assets. [Native workflow](../.github/workflows/native.yml) · [Publication workflow](../.github/workflows/ci.yml)
 
 ## Failure and recovery
 
-- If a push was interrupted and only a local tag exists, inspect its annotation, peeled commit, upstream tag and release state before completing the exact tag push in the reference procedure. An ambiguous run, draft or receipt requires investigation. After receipt expiry, use the retained inspection and receipt for public-download verification.
-- For a failed build, fresh verification or checksum job, inspect the log. After a transient failure, use `gh run rerun "$run_id" --repo "$repo"` to re-run **all** jobs. The handoffs reject earlier attempts' outputs. Dispatches remain useful for diagnosis. The release requires the tag-push run.
-- A failed upload, interrupted job or missing receipt can leave a private incomplete draft. The next staging attempt refuses an existing draft or public release. Inspect the release ID, tag and assets in Releases. Only after confirming ownership and that it is still a draft, discard that failed draft through GitHub, keeping the tag. Re-run all jobs for the original tag push. Use the new successful attempt's receipt.
-- If the publication request times out, inspect `gh release view "$tag" --repo "$repo" --json isDraft,isPrerelease,tagName,assets,url` and `gh api "repos/$repo/releases/latest"` before any further action. If public, verify the downloads. If still a draft, inspect again before authorizing publication. For an unexpected public release, moved tag or public checksum discrepancy, stop and investigate. Never replace published assets in place or move the tag to repair a build. A source correction requires a new reviewed release decision.
+- **Interrupted tag push.** Inspect the exact local annotation, peeled commit and upstream ref. Use `git ls-remote --tags origin refs/tags/v0.1.0 'refs/tags/v0.1.0^{}'` and check the Actions and Releases pages. If the reviewed local tag exists and upstream creation definitely failed, complete the original non-forced push with `git push --no-follow-tags origin refs/tags/v0.1.0:refs/tags/v0.1.0`. A conflicting object or an unexplained release requires investigation.
+- **Failed qualification.** Inspect the failed step. After a transient failure, select **Re-run all jobs** on the original tag-push run. The collector and publisher reject mixed attempts. A dispatch remains available for diagnosis.
+- **Incomplete private draft or missing receipt.** Staging refuses an existing draft or release for the tag. In the repository Releases view, confirm ownership, release ID, tag, uploaded assets and that the release is still private. Discard only that failed draft, keep the tag and re-run all jobs for its original push.
+- **Lost publication response.** Inspect the Releases page, regular/latest classification, asset IDs and digests against the retained receipt before taking further action. Public metadata is available from the repository's anonymous Releases API. A confirmed private draft follows the private-draft procedure. If public, verify the six downloads using the receipt from that exact attempt.
+- **Public download failure.** Treat publication as public with verification failed or incomplete. From the reviewed checkout, extract the retained receipt's single `draft.json` into an evidence directory. Run `RUNNER_TEMP=/absolute/path/to/evidence python3 -B tools/ci/release.py verify-downloads` to repeat just the anonymous download check. Record its outcome separately from the original run. Investigate a mismatch, unexpected public release or moved tag. Preserve the public release and assets. Any source correction requires a new reviewed release decision.

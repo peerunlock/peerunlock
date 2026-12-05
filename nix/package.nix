@@ -1,6 +1,7 @@
 {
   pkgs,
   name,
+  buildIdentity ? "unknown",
   # Standalone module/package imports use the root lock without evaluating a flake.
   craneSrc ?
     let
@@ -14,7 +15,7 @@
     }
 }:
 let
-  package = (import ./rust-builds.nix { inherit pkgs craneSrc; }).production;
+  package = (import ./rust-builds.nix { inherit pkgs craneSrc buildIdentity; }).production;
   output = if name == "peerunlock" then package.out else package.daemon;
 in
 assert name == "peerunlock" || (pkgs.stdenv.hostPlatform.isLinux && name == "peerunlockd");

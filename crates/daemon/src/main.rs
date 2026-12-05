@@ -103,7 +103,7 @@ fn execute() -> Result<(), String> {
         .value_parser(value_parser!(PathBuf))
         .help("Identity file (default /var/lib/peerunlockd/identity.key)");
     let args = Command::new(NAME)
-        .version(env!("CARGO_PKG_VERSION"))
+        .version(peerunlock_core::BUILD_VERSION)
         .propagate_version(true)
         .subcommand_required(true)
         .arg(file.clone())

@@ -137,9 +137,11 @@ gh workflow run ci.yml --ref main
 gh run list --workflow ci.yml --event workflow_dispatch --limit 1
 ```
 
-Use `gh run watch RUN_ID --exit-status` and confirm the head SHA. PRs and main pushes build x86_64 Linux and Apple Silicon. A dispatch or matching version tag also builds aarch64 Linux, runs the applicable host-side initrd/installer checks and verifies the downloads on three fresh native runners.
+Follow the run in Actions and confirm the head SHA. The optional CLI equivalent is `gh run watch RUN_ID --exit-status`. PRs and main pushes build x86_64 Linux and Apple Silicon. A dispatch or matching version tag also builds aarch64 Linux, runs the applicable host-side initrd/installer checks and verifies the downloads on three fresh native runners.
 
-On the **successful attempt** of the Actions run, select the archive for the program and host. A branch dispatch uses the unique source prefix from `git rev-parse --short=12 HEAD`. A tag uses its complete name and must equal `v` plus the package version, including any version suffix. Maintainers use `nix run .#release` from the reviewed checkout. Only a new `v0.1.0` tag push stages a draft. [Maintainer release procedure](docs/RELEASING.md)
+On the **successful attempt** of the Actions run, select the archive for the program and host. A branch dispatch uses the unique source prefix from `git rev-parse --short=12 HEAD`. A tag uses its complete name and must equal `v` plus the package version, including any version suffix. Maintainers use `nix run .#release` from the reviewed checkout. Only a new, authorized upstream `v0.1.0` tag push allows CI to publish the verified draft as the regular latest release. [Maintainer release procedure](docs/RELEASING.md)
+
+The Cargo package version comes from the root workspace manifest. Both executables report that bare version for the verified release build. Clean development builds append `-dev+g` and the first 12 commit hex digits. Dirty builds append `.dirty`. Missing revision metadata gives `-dev+unknown` (or `-dev+unknown.dirty` when dirtiness is known). Ordinary Cargo samples the workspace's Git checkout. Nix supplies its source revision and tracked-source dirty state at evaluation. A plain source archive lacks that history. A branch candidate or dispatch on a tag uses development identification. Keep the full source SHA and checksum receipts alongside the short display string.
 
 | Program | Direct downloads |
 | --- | --- |

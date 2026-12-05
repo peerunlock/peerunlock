@@ -10,6 +10,10 @@ if [[ $build_system != "$SYSTEM" || ( -n $eval_system && $eval_system != "$SYSTE
 fi
 nix --version
 
+prefix=.#
+if [[ $OFFICIAL_RELEASE == true ]]; then
+  prefix+="lib.releaseFor.$GITHUB_SHA.\"$GITHUB_REF_NAME\"."
+fi
 checks=(peerunlock formatting clippy workspace-tests)
 if [[ $SYSTEM == *-linux ]]; then
   checks+=(peerunlockd qualify)
@@ -19,7 +23,7 @@ if [[ $SYSTEM == *-linux ]]; then
   fi
 fi
 targets=()
-for check in "${checks[@]}"; do targets+=(".#checks.$SYSTEM.$check"); done
+for check in "${checks[@]}"; do targets+=("${prefix}checks.$SYSTEM.$check"); done
 printf 'Selected %s\n' "${targets[@]}"
 
 # Sample available blocks on the store volume during builds, including failed jobs.
@@ -39,18 +43,18 @@ receipt="$RUNNER_TEMP/evidence"
 mkdir -p "$receipt"
 nix build "${locked[@]}" --no-link -L --json "${targets[@]}" > "$receipt/check-outputs.json"
 if [[ $SYSTEM == aarch64-darwin ]]; then
-  cli=$(nix eval "${locked[@]}" --raw ".#packages.$SYSTEM.peerunlock.outPath")/bin/peerunlock
+  cli=$(nix eval "${locked[@]}" --raw "${prefix}packages.$SYSTEM.peerunlock.outPath")/bin/peerunlock
   /usr/bin/codesign --verify --strict --verbose=2 "$cli"
   /usr/bin/codesign --display --verbose=4 "$cli" 2> "$receipt/signature.txt"
 fi
 if [[ $CANDIDATE != true ]]; then exit 0; fi
 
-version=$(nix eval "${locked[@]}" --raw ".#packages.$SYSTEM.peerunlock.version")
+version=$(nix eval "${locked[@]}" --raw "${prefix}packages.$SYSTEM.peerunlock.version")
 if [[ $GITHUB_REF_TYPE == tag ]]; then
   [[ $GITHUB_REF_NAME == "v$version" ]] ||
     { echo "Tag must equal v$version" >&2; exit 1; }
 fi
-nix build "${locked[@]}" --no-link -L --json ".#packages.$SYSTEM.candidate-archive" > "$receipt/archive-output.json"
+nix build "${locked[@]}" --no-link -L --json "${prefix}packages.$SYSTEM.candidate-archive" > "$receipt/archive-output.json"
 archive=$(jq -er '.[0].outputs.out' "$receipt/archive-output.json")
 cp -R "$archive/evidence/"* "$receipt/"
 mkdir -p "$RUNNER_TEMP/dist"

@@ -1,4 +1,4 @@
-{ pkgs, craneSrc }:
+{ pkgs, craneSrc, buildIdentity ? "unknown" }:
 let
   host = pkgs.stdenv.hostPlatform;
   targetPkgs = if host.isLinux && !host.isStatic then pkgs.pkgsStatic else pkgs;
@@ -43,6 +43,7 @@ let
   });
 
   production = crane.mkCargoDerivation (releaseArgs // {
+    env = releaseArgs.env // { PEERUNLOCK_BUILD_ID = buildIdentity; };
     cargoArtifacts = releaseDeps;
     outputs = [ "out" ] ++ lib.optional platform.isLinux "daemon";
     nativeBuildInputs = [

@@ -1,5 +1,8 @@
 //! Shared identity management and networking.
 
+/// Executable build identity. The Cargo package version remains the workspace version.
+pub const BUILD_VERSION: &str = env!("PEERUNLOCK_DISPLAY_VERSION");
+
 pub mod identity;
 pub mod network;
 

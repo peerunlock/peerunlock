@@ -1,7 +1,11 @@
 { nixpkgs, craneSrc, settings }:
 let
   system = "x86_64-linux";
-  daemon = nixpkgs.legacyPackages.${system}.callPackage ../package.nix { inherit craneSrc; name = "peerunlockd"; };
+  daemon = nixpkgs.legacyPackages.${system}.callPackage ../package.nix {
+    inherit craneSrc;
+    inherit (settings) buildIdentity;
+    name = "peerunlockd";
+  };
   installed = nixpkgs.lib.nixosSystem {
     inherit system;
     modules = [

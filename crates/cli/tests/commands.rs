@@ -88,8 +88,16 @@ fn client_command_contract() {
             .status
             .success()
     );
-    for args in [vec!["--help"], vec!["-h"], vec!["--version"], vec!["-V"]] {
-        assert!(invoke(binary, home, &args).status.success());
+    for flag in ["--help", "-h"] {
+        assert!(invoke(binary, home, &[flag]).status.success());
+    }
+    for flag in ["--version", "-V"] {
+        let output = invoke(binary, home, &[flag]);
+        assert!(output.status.success());
+        assert_eq!(
+            output.stdout,
+            format!("peerunlock {}\n", peerunlock_core::BUILD_VERSION).as_bytes()
+        );
     }
     for args in [
         vec![],

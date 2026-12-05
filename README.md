@@ -1,6 +1,6 @@
 # PeerUnlock
 
-**Peer-to-peer remote unlocking for encrypted Linux servers.**
+**Peer-to-peer remote disk unlocking at boot. No SSH, VPNs, port forwarding, or dedicated key servers.**
 
 When a server restarts, its disk passphrase prompt can appear before remote
 login is available. PeerUnlock lets you answer that prompt from your laptop

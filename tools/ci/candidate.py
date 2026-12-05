@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import tomllib
 import zipfile
 
 
@@ -94,8 +95,11 @@ def verify():
     names = filenames(system, env["IDENTIFIER"])
     require(build["system"] == system and build["revision"] == env["GITHUB_SHA"],
             "Nix archive source or system mismatch")
+    package_version = tomllib.loads((checkout / "Cargo.toml").read_text())["workspace"]["package"]["version"]
+    require(build["version"] == package_version, "archive differs from workspace package version")
     if env["GITHUB_REF_TYPE"] == "tag":
         require(env["IDENTIFIER"] == "v" + build["version"], "archive package version differs from tag")
+    display = package_version if env["OFFICIAL_RELEASE"] == "true" else f'{package_version}-dev+g{build["revision"][:12]}'
     require(build["locks"] == {p: sha256(checkout / p) for p in ("Cargo.lock", "flake.lock")},
             "Nix archive lockfile mismatch")
     require(set(build["outputs"]) == set(names), "incorrect package output set")
@@ -135,7 +139,8 @@ def verify():
             if system == "aarch64-darwin":
                 subprocess.run(["/usr/bin/codesign", "--verify", "--strict", "--verbose=2", exe], check=True)
             version = subprocess.check_output([exe, "--version"], env=clean_env, text=True).rstrip("\n")
-            require(version == f'{name} {build["version"]}', f"unexpected {name} version")
+            require(version == f"{name} {display}", f"unexpected {name} version: {version!r}")
+            print(f"{names[name]} reports {version}")
         subprocess.run([Path(tmp) / "peerunlock/peerunlock", "list"], env=clean_env, check=True)
     ids = dict(zip(names.values(), handoff().split(",")))
     return dict(**context(system), archives=sums, ids=ids)

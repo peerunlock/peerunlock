@@ -93,6 +93,12 @@ measure_apps() {
   runtime_sizes "$label"
 }
 
+# A clean-to-dirty transition now changes both embedded versions. Keep that
+# transition out of the comparisons that measure changes to source files alone.
+if [[ -n $measure && -z $(git status --porcelain) ]]; then
+  echo "Using a documentation-only dirty baseline for the source probes." >&2
+  printf '\n' >> README.md
+fi
 snapshot base
 probe() {
   local label=$1 file=$2 edit=$3

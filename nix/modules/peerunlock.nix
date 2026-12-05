@@ -161,8 +161,11 @@ in {
     };
     package = mkOption {
       type = types.package;
-      default = pkgs.callPackage ../package.nix { name = "peerunlockd"; };
-      defaultText = lib.literalExpression ''pkgs.callPackage ../package.nix { name = "peerunlockd"; }'';
+      default = pkgs.callPackage ../package.nix {
+        name = "peerunlockd";
+        buildIdentity = config._module.args.peerunlockBuildIdentity or "unknown";
+      };
+      defaultText = "peerunlockd built with the importing package set and available source identity";
       description = "Linux package providing bin/peerunlockd, built with the importing configuration's pkgs by default.";
     };
   };

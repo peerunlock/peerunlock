@@ -102,7 +102,7 @@ fn arguments() -> ArgMatches {
         .long("enrollment-dir").value_name("DIR").value_parser(value_parser!(PathBuf))
         .help("Private directory for server pins (default peerunlock/enrollment in the XDG config directory)");
     Command::new(NAME)
-        .version(env!("CARGO_PKG_VERSION"))
+        .version(peerunlock_core::BUILD_VERSION)
         .propagate_version(true)
         .subcommand_required(true)
         .arg(file.clone())

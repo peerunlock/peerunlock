@@ -193,7 +193,7 @@ def create(args, resources):
     settings = {"peers": {f"client-{i}": peer for i, peer in enumerate(args.authorized_peer, 1)},
                 "rootUuid": str(uuid.uuid4()), "swapUuid": str(uuid.uuid4()), "relayOnly": args.relay_only,
                 "cpus": args.cpus, "memoryMiB": args.memory_mib, "diskGiB": args.disk_gib,
-                "measureResources": args.measure_resources}
+                "measureResources": args.measure_resources, "buildIdentity": resources["buildIdentity"]}
     files = (*FILES, QEMU_LOG)
     for file in files:
         file.touch(mode=0o600, exist_ok=False)
