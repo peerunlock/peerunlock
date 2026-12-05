@@ -52,6 +52,6 @@ with peer UDP disabled and a verified relay path after Pong.
 Subsequently the maintainer sampled a direct authenticated status exchange over cellular, and an agent-run controlled relay fixture returned an authenticated Pong with direct sockets disabled. The direct cellular sample was for status. [Physical direct exchange](23-physical-deployment.md#delayed-unlock-from-an-independent-cellular-connection) · [Controlled relay fixture](25-sec-006-007-transport-remediation.md#local-evidence)
 
 The [maintainer commands](../CONTRIBUTING.md#maintainer-qualification) cover
-the package builds, standalone VM check and full flake gate. The [manual procedure](../README.md#ping-between-two-machines)
+the package builds, standalone VM check and full flake gate. The [manual procedure](../CONTRIBUTING.md#ping-between-two-machines)
 covers direct and relay observations. Disk secrets, encrypted devices and
 early boot are outside this milestone.

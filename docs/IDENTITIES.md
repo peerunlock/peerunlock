@@ -1,7 +1,7 @@
 # Identity storage and provisioning
 
 This document describes the current file-based identity implementation.
-For the basic commands, see the [README](../README.md#persistent-identities).
+For the basic commands, see the [quickstart](guides/QUICKSTART.md#set-up-the-two-machines).
 
 Both `init` and `id` print only the public endpoint ID and a newline to stdout.
 Successful `init` also reports the identity file location on stderr.

@@ -252,7 +252,7 @@ including on the slowest supported builder. Qualify the proposed 1-second local
 handoff, 60-second observation and 70-second client result budgets.
 See the [implementation and qualification record](review/03-local-unlocking.md).
 
-For real-world qualification use the [two-machine procedure](README.md#ping-between-two-machines)
+For real-world qualification use the [two-machine procedure](#ping-between-two-machines)
 and record the build, network conditions, successful exchange and observed path
 in the [milestone review](review/01-authenticated-connectivity.md).
 
@@ -267,6 +267,49 @@ Identify individual package builds or VM checks for diagnosis. Update
 `Cargo.lock` when changing dependencies and change `flake.lock` only intentionally.
 
 Leave commits, pushes and releases to the maintainer unless explicitly authorized.
+
+### Ping between two machines
+
+Run these commands as ordinary users with the binaries on PATH. On the client
+and server respectively, create disposable identities and exchange **only the
+printed public IDs** through a trusted channel. Keep each shell open.
+
+Client:
+
+```sh
+client_dir=$(mktemp -d)
+peerunlock --identity-file "$client_dir/key" init
+```
+
+Server:
+
+```sh
+server_dir=$(mktemp -d)
+peerunlockd --identity-file "$server_dir/key" init
+read -r client_id   # Paste the verified client public ID
+peerunlockd --identity-file "$server_dir/key" serve --authorized-peer "$client_id"
+```
+
+Repeat `--authorized-peer CLIENT_ID` for each additional client. Restart the
+daemon with the revised list to revoke access. “Local endpoint bound” reports
+local readiness. Discovery publication and relay registration can take longer.
+
+Back on the client:
+
+```sh
+read -r server_id   # Paste the verified server public ID
+peerunlock --enrollment-dir "$client_dir/enrollment" pair homeserver "$server_id"
+peerunlock --enrollment-dir "$client_dir/enrollment" list
+peerunlock --identity-file "$client_dir/key" --enrollment-dir "$client_dir/enrollment" ping homeserver
+peerunlock --identity-file "$client_dir/key" ping "$server_id"
+```
+
+For direct-path qualification use separate networks that permit peer UDP.
+For relay qualification repeat the same ping from a test network that blocks
+peer UDP (IPv4 and IPv6) while permitting DNS and outbound HTTPS to Iroh's
+public services. Record the authenticated ID, Pong and reported current path.
+The path is Iroh's selection at the instant after the exchange and may change.
+Only count a path when its label is observed. Stop the daemon with Ctrl-C.
 
 ### Collect initrd resource evidence
 

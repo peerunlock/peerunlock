@@ -3,7 +3,7 @@
 The client implements `init`, `id`, `pair`, `unpair`, `list`,
 `ping <name-or-server-id>`, `status [name-or-server-id]` and `unlock <name-or-server-id>`. The daemon
 implements `init`, `id` and `serve --authorized-peer CLIENT_ID`. For a runnable two-machine example,
-see the [README](../README.md#ping-between-two-machines). The [NixOS initrd guide](NIXOS.md) covers early-boot setup. Post-boot presence remains future work. See the [systemd backend](SYSTEMD.md) for runtime disk unlocking.
+see the [two-machine procedure](../CONTRIBUTING.md#ping-between-two-machines). The [NixOS initrd guide](NIXOS.md) covers early-boot setup. Post-boot presence remains future work. See the [systemd backend](SYSTEMD.md) for runtime disk unlocking.
 
 PeerUnlock has two primary workflows: pair once, then unlock remotely when
 needed. The first target is a Linux CLI and a LUKS-encrypted NixOS server with a
