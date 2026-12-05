@@ -1,6 +1,6 @@
 # 31. Final security, dependency and redistribution assessment
 
-**Experimental v0.1.0 · 5 December 2026 · Current recommendation A. Proceed to native release preparation.** The consolidated archive implementation and redistribution decisions are recorded in [section 10](#10-authorized-implementation-and-closure-5-december-2026). Final native receipts and checksums are outstanding.
+**Experimental v0.1.0 · 5 December 2026 · Current recommendation A. Native candidate qualification is complete. Proceed to tagged release preparation.** The consolidated archive implementation and redistribution decisions are recorded in [section 10](#10-authorized-implementation-and-closure-5-december-2026). The [native candidate receipts](#11-native-candidate-qualification) are available. Tagged release downloads and their final checksums remain outstanding.
 
 **Initial assessment before the authorized implementation (C).** The candidate archives examined at that time contain PeerUnlock's own licenses. They omit, among other things, the agreement for the embedded trust anchors, BSD attributions and upstream AWS notices. Each standalone download needs to carry the applicable material. A second, Darwin-specific question concerns the provenance and terms of the compiled Objective-C bindings. Section 8 gives the narrow closure test for each finding.
 
@@ -209,7 +209,53 @@ The implementation check verified all 370 external registry archive SHA-256 valu
 
 Changes comprise the six files under `nix/licenses/` (derivation, generator, two catalogs, supplemental pins and reviewed digests), `nix/candidate-archive.nix`, `nix/tools/candidate-archive.py`, `tools/ci/candidate.py`, the archive and license tests in `nix/tests/`, their registration in `flake.nix`, and the updates to CONTRIBUTING, README, the NixOS guide and this report. The existing workflow invokes the updated verifier. The production source filter and derivation, dependency pins, initrd closure inputs and project licensing files are unchanged.
 
-**Proceed to native release preparation.** Construct the five candidates at the selected revision and run the existing fresh-runner handoff, including Darwin import/signature checks, the ARM native evidence, the archive licenses and final SHA256SUMS. Preserve the release qualification provenance and the ARM encrypted-boot/physical-server and macOS notarization limitations in section 9. No additional physical unlock or comprehensive VM repetition is called for by the notice change. No new security blocker or unresolved redistribution right was identified for the reviewed scope. The jail performed no Nix, privileged VM, encrypted-device or publication operation.
+**Handoff recorded before the native run.** Construct the five candidates at the selected revision and run the existing fresh-runner handoff, including Darwin import/signature checks, the ARM native evidence, the archive licenses and final SHA256SUMS. Preserve the release qualification provenance and the ARM encrypted-boot/physical-server and macOS notarization limitations in section 9. No additional physical unlock or comprehensive VM repetition is called for by the notice change. No new security blocker or unresolved redistribution right was identified for the reviewed scope. The jail performed no Nix, privileged VM, encrypted-device or publication operation.
+
+## 11. Native candidate qualification
+
+GitHub records a successful manual dispatch of `.github/workflows/ci.yml` on `main` at `bf269e3d59756307f8d12809b5df871ba61f5821`. Run **47541483198**, attempt **1**, completed on 5 December 2026 at 16:29:22 UTC. The seven successful jobs were `linux-x64 / build`, `linux-x64 / verify`, `linux-arm / build`, `linux-arm / verify`, `mac / build`, `mac / verify` and `checksums`. The three producer receipts independently identify that clean checkout, both lockfile digests in section 1 and Nix 2.36.0. Both Linux runners used Ubuntu 24.04.5 LTS. The Apple Silicon runner used macOS 15.8.2 (24H232). [Workflow attempt](https://github.com/peerunlock/peerunlock/actions/runs/47541483198/attempts/1) · [Job records](https://api.github.com/repos/peerunlock/peerunlock/actions/runs/47541483198/attempts/1/jobs) · [GitHub artifact digests](https://api.github.com/repos/peerunlock/peerunlock/actions/runs/47541483198/artifacts)
+
+### Five archive receipts
+
+Independently hashed all five maintainer-supplied archives against GitHub and the supplied manifest (`sha256sum --check SHA256SUMS`). Opened each as data and verified the only two members were regular files, the executable at mode 0755 and `LICENSES.txt` at 0644. Each executable’s measured SHA-256 matched the producer receipt in the table. The producer receipts identify the separate CLI and daemon upload IDs. Their package outputs match the successful check outputs. Each fresh-runner verifier checked its downloads and notice digest, ran each program’s `--version` and ran the client’s offline `list` with an empty home and system-only PATH. [Verifier at the candidate revision](https://github.com/peerunlock/peerunlock/blob/bf269e3d59756307f8d12809b5df871ba61f5821/tools/ci/candidate.py)
+
+| Archive | Artifact ID | Archive SHA-256 | Executable SHA-256 |
+| --- | ---: | --- | --- |
+| `peerunlock-bf269e3d5975-x86_64-linux-musl.tar.gz` | 15941907422 | `26c1c0cb4491b683e370ea630802777eb2536bf62487b4b6e625a559297baf01` | `2d54d329b682067f087617896ffe3b44e670aa4e0eeaab80595040e4dde663e2` |
+| `peerunlockd-bf269e3d5975-x86_64-linux-musl.tar.gz` | 15941752466 | `fa3e793e8fc4f8b3faf303578774dc5c333236d9dac36ab5c194058e373fdc5c` | `3bdb27e1ea0ca4f8dd5e77282440eab3bc1aacd64048b3bb0bff731cc82ace56` |
+| `peerunlock-bf269e3d5975-aarch64-linux-musl.tar.gz` | 15941672598 | `5a3456d4411571001bdcd45c10b86a39c021bd069cc40625ae823bd0c3be34a6` | `1bf6d9542b001d2ecaf4d7053627b8fb4934a7f9886385b447d2bb03220d5eae` |
+| `peerunlockd-bf269e3d5975-aarch64-linux-musl.tar.gz` | 15941926616 | `a23e11d7dd02e3eb45ed82675ec7aeb28528b0d078178806b201da0cea76015a` | `063273178982df2e61cef9bbaebe6d3bf1511aaac62c208e73902e633be3472a` |
+| `peerunlock-bf269e3d5975-aarch64-darwin.zip` | 15942140943 | `b2ad083b23897d70a07e6b539c88458d5e1e01372e2bcbd48cb0fef93a436887` | `3757503dd51f97293002b998002a78a0f67cddc9ce883faa6274c8e4cba6ea01` |
+
+The supplied five-row manifest matched the sorted reconstruction from the producer receipts byte for byte. Its 573 bytes have SHA-256 `53182427d765c03e1db3bbe99de81249394ef70e3f9e2a51a8f35e7f064debb6`, matching GitHub’s `SHA256SUMS` artifact 15941678037. Each evidence ZIP also matched its GitHub digest.
+
+| Evidence ZIP | Artifact ID | SHA-256 |
+| --- | ---: | --- |
+| `x86_64-linux` | 15941737552 | `aaa7a829ce366a0c10e45852cfdfd920e71b7a8083167ba12dcbb05040cd5bdd` |
+| `aarch64-linux` | 15941578853 | `ce187c34734cdff39227256eddf497f44cf040913cdb90363aeb0a4b635a6501` |
+| `aarch64-darwin` | 15942230762 | `21fe3f7ef25696d3581b32c9a6b595687ec6120ad55dc4c593f9f6a255db48d6` |
+
+**Production executable comparison.** Both x86_64 Linux file digests and both package output paths exactly match the corresponding Review 30 after-builds. The licensing commit changed archive assembly and verification while preserving production sources, both locks and the production package recipe. For ARM64 Linux and Darwin, the earlier published receipts at `cf231574e4ce` precede the CLI output and test-source changes. Their three executable digests differ. No corresponding full-file digest from the intervening post-Review-30 builds was recorded for those three programs. This run establishes their comparison baseline. [Review 30 executable measurements](30-rust-test-source-separation.md#implementation-results) · [Earlier three-platform receipts](28-qualification-closure.md#hosted-receipts-independently-inspected) · [Licensing commit diff](https://github.com/peerunlock/peerunlock/compare/0af56bad9d899c28b2573a265f9254d9269d12df...bf269e3d59756307f8d12809b5df871ba61f5821)
+
+### Notices delivered to users
+
+Inspected the three distinct `LICENSES.txt` documents extracted from the five archives. The CLI and daemon copies on each Linux architecture are byte-identical. All three SHA-256 values match the platform-specific digests committed before the run. Each document identifies its platform, opens with PeerUnlock’s dual-license choice and then groups named components and copyright holders above the applicable terms. The sections are searchable UTF-8 text with visible dividers. Long upstream license bodies and source comments retain their original formatting. [Reviewed digests](../nix/licenses/reviewed.json) · [Component catalog](../nix/licenses/crates.txt) · [Runtime and source notices](../nix/licenses/runtime.txt)
+
+| Platform | Bytes | Notice sections | Extracted LICENSES.txt SHA-256 |
+| --- | ---: | ---: | --- |
+| x86_64 Linux | 551,077 | 229 | `d8af2b1dc839cc9e41df801c100c7bdc647d792865f7b5492d321059215015ce` |
+| ARM64 Linux | 548,462 | 217 | `5aa1ee46c45a9cffb19fcf46d2baeee54a03f0a8f2a3e41494f2cda7f484f428` |
+| Apple Silicon | 470,694 | 188 | `cd1c9f0d85d94a518c1637544aeac8366cac5ddc4b5d53dcfcf0e3c421ce385d` |
+
+Every applicable distributed crate and runtime label in the reviewed catalogs occurs in a section heading, and every section has content. The input graphs include 229, 228 and 239 external crates respectively, of which 10, 10 and 9 are classified as host-only. Across all three texts, checks covered the project’s full MIT and Apache grants and contributor attribution, Iroh’s Tailscale terms, AWS-LC, s2n, Fiat and jitterentropy notices, Rust and compiler-builtins, Unicode and the webpki-roots data agreement. Both Linux texts include musl, LLVM unwind and the GCC Runtime Library Exception 3.1. The ARM text also includes AArch64 atomics, CPU detection and string assembly credits. The Mac text retains the objc2-family MIT attributions to Steven Sheldon and Mads Marquart, and the Servo and Amagicom wrapper credits. Inspection found no missing catalog association, unreadable section or platform digest mismatch.
+
+### Platform evidence
+
+**ARM64 Linux.** Independent `readelf` inspection of the downloaded Linux executables confirmed the expected architectures and absence of interpreters and shared-library dependencies. The two ARM64 symbol rows also matched their native receipts exactly. Both ARM headers identify AArch64 ELF64 executables. Neither lists a program interpreter or a dynamic section. Both native symbol receipts identify a defined, 3,488-byte global hidden function named `aws_lc_0_47_0_sha3_keccak4_f1600_alt2`. This confirms the optimized code is present. It does not establish safe dispatch on a guest masking SHA3. The Neoverse V1/V2/V3 guest limitation remains. The build included the native workspace, packages and host-side initrd-module check. ARM64 encrypted boot and physical server deployment remain unqualified.
+
+**Apple Silicon.** The downloaded executable’s thin arm64 Mach-O header agrees with the load-command receipt. It names system dyld, libSystem, libobjc, libiconv and the SystemConfiguration, CoreFoundation, Foundation and Security frameworks, with minimum macOS 14.0 and SDK 14.4. The package and fresh-runner strict signature checks succeeded. The primary embedded CodeDirectory SHA-256 independently matches the signature receipt, `12514e6c0fd9ef18f10836a15089a023b60a7531b89be96207399523738b724d`. The signature is ad hoc with no Team ID. Notarization and execution on older macOS releases remain outside qualification.
+
+**Review 31’s native candidate qualification is closed** for these five SHA-named downloads. At the selected release tag, verify the actual version-named downloads, notice bytes, executable hashes and final manifest with their tag and artifact provenance. The candidate inspection used the existing hosted receipts and did not rerun CI, local Nix qualification or physical deployment.
 
 ## Appendix A. Resolved package and license index
 
@@ -296,4 +342,4 @@ cargo tree --locked --offline -p peerunlock --target x86_64-unknown-linux-musl -
 cargo tree --locked --offline -p peerunlock --target x86_64-unknown-linux-musl -e normal,build
 ```
 
-**Final recommendation A. Proceed to native release preparation under the implementation disposition in section 10.**
+**Final recommendation A. Proceed to tagged release preparation using the implementation disposition in section 10 and the candidate evidence in section 11.**

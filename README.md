@@ -2,6 +2,8 @@
 
 Peer-to-peer remote disk unlocking without SSH, VPNs, port forwarding, or dedicated key servers.
 
+**New to PeerUnlock?** Follow [Your first remote unlock](docs/guides/QUICKSTART.md) to set up a NixOS server and a Linux or Apple Silicon laptop. The [user guides](docs/guides/README.md) cover installation, identity management and recovery for experimental v0.1.0.
+
 **Development status.** In Milestone 4.1 the maintainer qualified encrypted boot through production Iroh discovery and public relays from an independent client on the lab LAN and a cellular connection. Two independently installed QEMU/KVM guests used stock EFI systemd-boot, an installation-time initrd identity and separate LUKS2 root and swap sharing a passphrase. All four remote boots reached the normal system with encrypted swap active, and local console recovery succeeded on both guests. Both relay-only boots enforced a block on external peer UDP. A later physical deployment demonstrated a direct status connection over cellular and verified disconnected console recovery. [VM qualification](review/06-production-network.md) · [Physical qualification](review/23-physical-deployment.md)
 
 PeerUnlock is experimental. Stage B qualified the 64 MiB initrd service limit, abnormal restart and independent console recovery. SEC-002 is mitigated for experimental v0.1.0. The maintainer accepted the residual risk that a reachable adversary can still deny remote unlocking. [SEC-002 qualification](review/10-sec-002-containment.md)
