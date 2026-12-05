@@ -3,7 +3,7 @@ use iroh::{
     Endpoint, EndpointId, SecretKey,
     endpoint::{Connection, presets},
 };
-use peerunlock_core::network::{CONNECT, bind, receive};
+use peerunlock_core::network::{CONNECT, bind, receive, verified_peer_group};
 use peerunlock_protocol::{ALPN, DENIED, Message, Status};
 use std::{
     path::{Path, PathBuf},
@@ -83,6 +83,7 @@ impl Fixture {
     async fn connection(&self) -> Connection {
         let conn = self.server.accept().await.unwrap().await.unwrap();
         assert_eq!(conn.remote_id(), self.client);
+        assert_eq!(verified_peer_group(&conn), Some("X25519MLKEM768"));
         conn
     }
 
@@ -144,9 +145,7 @@ async fn unlock_requires_authorized_pending_status_and_terminal_input() {
             assert_eq!(out.status.code(), Some(1));
             let diagnostic = String::from_utf8(out.stderr).unwrap();
             assert!(diagnostic.contains(error));
-            assert!(
-                !diagnostic.contains("Authenticated server") && !diagnostic.contains("Passphrase:")
-            );
+            assert!(!diagnostic.contains("Unlock home") && !diagnostic.contains("Passphrase:"));
             assert!(out.stdout.is_empty());
             f.no_submission().await;
         })
@@ -363,13 +362,15 @@ mod pty {
         }
     }
 
-    async fn prompt(f: &Fixture, mut cmd: Command, tty: &Input) -> tokio::process::Child {
+    async fn prompt(
+        f: &Fixture,
+        mut cmd: Command,
+        tty: &Input,
+        label: &str,
+    ) -> tokio::process::Child {
         assert!(tty.echo());
         let child = cmd.stdin(tty.slave.try_clone().unwrap()).spawn().unwrap();
-        let prompt = format!(
-            "Authenticated server {} is awaiting unlock.\r\nPassphrase: ",
-            f.server.id()
-        );
+        let prompt = format!("Unlock {label}\r\nPassphrase: ");
         f.status_reply(Message::StatusResponse(Status::Awaiting(ID)))
             .await;
         tty.expect(prompt.as_bytes());
@@ -434,7 +435,7 @@ mod pty {
             ] {
                 let mut cmd = f.unlock("home");
                 cmd.stderr(stderr);
-                let child = prompt(&f, cmd, &tty).await;
+                let child = prompt(&f, cmd, &tty, "home").await;
                 tty.type_bytes(b"fixture-prefix\x03");
                 let out = child.wait_with_output().await.unwrap();
                 assert_eq!(out.status.code(), Some(1));
@@ -554,7 +555,7 @@ mod pty {
                 (b"fixture-prefix".to_vec(), Some(Signal::TERM), cancelled),
                 (b"fixture-prefix".to_vec(), Some(Signal::HUP), cancelled),
             ] {
-                let child = prompt(&f, f.unlock("home"), &tty).await;
+                let child = prompt(&f, f.unlock("home"), &tty, "home").await;
                 tty.type_bytes(&bytes);
                 if let Some(signal) = signal {
                     kill_process(Pid::from_raw(child.id().unwrap() as i32).unwrap(), signal)
@@ -567,9 +568,7 @@ mod pty {
                 let stderr = String::from_utf8(out.stderr).unwrap();
                 assert!(stderr.contains(diagnostic));
                 assert!(!stderr.contains("fixture-prefix"));
-                assert!(
-                    !stderr.contains("Authenticated server") && !stderr.contains("Passphrase:")
-                );
+                assert!(!stderr.contains("Unlock home") && !stderr.contains("Passphrase:"));
                 assert!(out.stdout.is_empty());
             }
             f.no_submission().await;
@@ -586,7 +585,7 @@ mod pty {
         let f = Fixture::new().await;
         let tty = Input::foreground();
         timeout(CONNECT, async {
-            let child = prompt(&f, f.unlock("home"), &tty).await;
+            let child = prompt(&f, f.unlock("home"), &tty, "home").await;
             // No second connection while the operator is still thinking.
             assert!(
                 timeout(peerunlock_core::network::REQUEST, f.server.accept())
@@ -605,7 +604,7 @@ mod pty {
             tty.assert_restored();
             tty.expect_completion();
 
-            let child = prompt(&f, f.unlock("home"), &tty).await;
+            let child = prompt(&f, f.unlock("home"), &tty, "home").await;
             drop(tty.master);
             let out = child.wait_with_output().await.unwrap();
             assert_eq!(out.status.code(), Some(1));
@@ -647,7 +646,7 @@ mod pty {
         timeout(CONNECT, async {
             for reject_submission in [false, true] {
                 let child = if reject_submission {
-                    let child = prompt(&f, f.unlock("home"), &tty).await;
+                    let child = prompt(&f, f.unlock("home"), &tty, "home").await;
                     tty.type_bytes(&[SAMPLE, b"\r"].concat());
                     child
                 } else {
@@ -692,25 +691,35 @@ mod pty {
         let f = Fixture::new().await;
         let tty = Input::foreground();
         let explicit = f.server.id().to_string();
+        let abbreviated = format!("{}...{}", &explicit[..12], &explicit[56..]);
+        let missing_reply = "No valid reply. Passphrase delivery and unlock are unconfirmed.";
         // Send literal wire codes so the CLI interpretation is independent of the encoder.
         for (i, (wire_code, exit_code, diagnostic)) in [
-            (Some(0), 0, "Which attempt unlocked it is unknown."),
-            (Some(1), 7, "new password request"),
+            (Some(0), 0, "Target unlocked."),
+            (Some(1), 7, "Another password request is pending."),
             (Some(2), 4, "Stale unlock request."),
             (Some(3), 4, "No eligible remote unlock request."),
             (Some(4), 4, "Local backend temporarily busy."),
-            (Some(5), 4, "backend unavailable"),
-            (Some(6), 4, "NUL byte"),
-            (Some(7), 5, "could not verify"),
-            (Some(8), 5, "interrupted before a valid result"),
-            (None, 5, "interrupted"),
+            (Some(5), 4, "Local backend unavailable or operation failed."),
+            (
+                Some(6),
+                4,
+                "Passphrase contains a NUL byte unsupported by this backend.",
+            ),
+            (Some(7), 5, "Unlock could not be confirmed."),
+            (Some(8), 5, missing_reply),
+            (None, 5, missing_reply),
         ]
         .into_iter()
         .enumerate()
         {
             timeout(CONNECT, async {
-                let child =
-                    prompt(&f, f.unlock(if i == 0 { "home" } else { &explicit }), &tty).await;
+                let (target, label) = if i == 0 {
+                    ("home", "home")
+                } else {
+                    (explicit.as_str(), abbreviated.as_str())
+                };
+                let child = prompt(&f, f.unlock(target), &tty, label).await;
                 if i == 0 {
                     for args in [
                         vec!["unpair", "home"],
@@ -750,17 +759,11 @@ mod pty {
                     (out.stderr, out.stdout)
                 };
                 assert!(empty.is_empty());
-                let result = String::from_utf8(result).unwrap();
-                assert!(result.contains(diagnostic));
-                if exit_code == 0 {
-                    assert!(
-                        result.contains("status (X25519MLKEM768) and submission (X25519MLKEM768)")
-                    );
-                }
+                // Exact bytes also exclude prompt text, extra receipts and secret material.
+                // Keep captured bytes out of the failure diagnostic.
                 assert!(
-                    !result.contains("fixture")
-                        && !result.contains("Authenticated server")
-                        && !result.contains("Passphrase:")
+                    result == format!("{diagnostic}\n").as_bytes(),
+                    "unexpected result text for {wire_code:?}"
                 );
             })
             .await

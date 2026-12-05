@@ -84,7 +84,8 @@ for case in (("pressure",) if reserve else ("observe", "pressure", "limit", "sto
                 client.wait_for_file("/run/held-no-pending-verified", timeout=short)
                 client.wait_until_succeeds("test -s /run/boot-result", timeout=boot_limit)
                 result = client.succeed("cat /run/boot-result", timeout=short)
-                assert result.startswith("5 ") and "interrupted before a valid result" in result
+                assert result.startswith("5 ") and result.rstrip("\n").endswith(
+                    " No valid reply. Passphrase delivery and unlock are unconfirmed.")
                 (server.out_dir / "restart-observe-client.txt").write_text(result)
                 release()
                 expect("duplicate-checked")

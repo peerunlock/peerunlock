@@ -104,8 +104,18 @@ check stops the command before the prompt. An unconfigured daemon reports `statu
 
 Run `unlock` in the foreground on a local terminal or an SSH session with an
 allocated PTY. After an awaiting response, the CLI verifies hidden input,
-then displays the authenticated server ID and passphrase prompt on the terminal
-supplying stdin. Redirecting stderr to a file or pipe captures diagnostics.
+then displays the enrolled alias and passphrase prompt on the terminal supplying
+stdin. An explicit ID is displayed as the first 12 and last 8 lowercase hex digits
+of the authenticated ID, separated by three dots. Both connections use the full pin.
+
+```text
+$ peerunlock unlock home
+Unlock home
+Passphrase:
+Target unlocked.
+```
+
+Redirecting stderr to a file or pipe captures diagnostics.
 The prompt and its closing newline stay on the input terminal. Results still
 use stdout or stderr according to the exit status.
 
@@ -126,8 +136,8 @@ pending input. A hangup during entry aborts submission. Loss of the terminal
 or an uncatchable kill can prevent restoration.
 
 The client dials the same verified ID again and checks the negotiated group
-on this second connection before sending the passphrase. On exit 0 it reports
-the groups verified for status and submission. Changes to enrollment during
+on this second connection before sending the passphrase. Successful hybrid
+verification is silent on both connections. Changes to enrollment during
 entry cannot redirect it. The daemon independently checks authorization and
 the current request. Multiple clients may have seen the same ID. At most one
 can submit an accepted attempt for it. Status and passphrase entry reserve
@@ -142,7 +152,7 @@ attempt. If an outcome is unknown, check locally before deciding what to do.
 | 1 | Before submission, status, authorization, input, setup or connection failed, or there was no eligible remote unlock request. |
 | 2 | Invalid command syntax. |
 | 4 | The server rejected the submission. Its message distinguishes a stale ID, no eligible remote request, temporary backend contention, local failure and a NUL byte unsupported by systemd. |
-| 5 | Outcome unknown, either reported by the server or because a valid result was lost after writing may have started. |
+| 5 | An authenticated Unknown result prints `Unlock could not be confirmed.` If submission may have begun and the client lacks a valid result, it prints `No valid reply. Passphrase delivery and unlock are unconfirmed.` |
 | 7 | A new password request is pending. Start a fresh interaction if appropriate. |
 
 Exit 3 belongs to aggregate `status` when some queries succeed and others fail.

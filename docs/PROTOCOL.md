@@ -152,11 +152,11 @@ server. An ID grants no authority.
 1. Resolve one alias or explicit endpoint ID. Retain this address and the client
    identity for the operation. Authenticate and request status on connection one.
 2. Validate the response and FIN, then close connection one. Only an awaiting
-   status leads to a prompt. The CLI displays the authenticated peer ID and
-   passphrase prompt on the verified input terminal after disabling and checking
-   echo. That descriptor also reads the passphrase, restores and checks the
-   saved settings, and finishes the prompt before the next connection opens.
-   Human entry has no network deadline.
+   status leads to a prompt. After disabling and checking echo, the CLI displays
+   the locally resolved alias or an abbreviation of the authenticated ID, then
+   the passphrase prompt on the verified input terminal. That descriptor also
+   reads the passphrase, restores and checks the saved settings, and finishes
+   the prompt before the next connection opens. Human entry has no network deadline.
 3. Dial the retained ID on connection two. Complete a fresh authenticated
    handshake and obtain separately authorized stream credit. Write the complete
    282-byte padded frame in one application write, then send FIN. There is

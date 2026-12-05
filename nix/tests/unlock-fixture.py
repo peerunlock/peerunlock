@@ -114,9 +114,9 @@ def interact(action, identity="client"):
             overlap = run("peerunlock", "--identity-file", "/run/spare.key", "--enrollment-dir", "/run/test-pins",
                           "status", "installed", "--direct-addr", address)
             print(f"Concurrent status: {overlap.decode().strip()}, unlock CLI still running: {attempt.isalive()}")
-            finish(attempt, b"A new password request is pending.", 7)
+            finish(attempt, b"Another password request is pending.", 7)
         else:
-            answer(attempt, "incorrect", b"A new password request is pending.", 7)
+            answer(attempt, "incorrect", b"Another password request is pending.", 7)
         answer(child, "vault", b"Stale unlock request.", 4)
     elif action == "cancel":
         child.sendcontrol("c")
@@ -137,9 +137,9 @@ def interact(action, identity="client"):
         gate(action)
         start = time.monotonic()
         enter(child, "vault")
-        messages = [b"Target observed unlocked. Which attempt unlocked it is unknown.",
-                    b"Unlock outcome unknown. Submission was interrupted before a valid result.",
-                    b"Unlock outcome unknown. The server could not verify the attempt."]
+        messages = [b"Target unlocked.",
+                    b"No valid reply. Passphrase delivery and unlock are unconfirmed.",
+                    b"Unlock could not be confirmed."]
         index = child.expect_exact([*messages, pexpect.EOF, pexpect.TIMEOUT])
         assert index < len(messages)
         child.expect(pexpect.EOF)
@@ -148,15 +148,15 @@ def interact(action, identity="client"):
         Path("/run/boot-result").write_text(
             f"{child.exitstatus} {time.monotonic() - start:.3f} {messages[index].decode()}\n")
     elif action in ("timeout", "service-failed", "lost-result"):
-        message = (b"Submission was interrupted before a valid result." if action == "lost-result"
-                   else b"The server could not verify the attempt.")
+        message = (b"No valid reply. Passphrase delivery and unlock are unconfirmed." if action == "lost-result"
+                   else b"Unlock could not be confirmed.")
         answer(child, "incorrect" if action == "service-failed" else "vault", message, 5)
         Path(f"/run/{action}-verified").touch()
     elif action == "observe-console":
-        answer(child, "incorrect", b"Target observed unlocked. Which attempt unlocked it is unknown.", 0)
+        answer(child, "incorrect", b"Target unlocked.", 0)
         Path("/run/observe-console-verified").touch()
     elif action == "correct":
-        answer(child, "vault", b"Target observed unlocked.", 0)
+        answer(child, "vault", b"Target unlocked.", 0)
     else:
         raise ValueError("unknown fixture action")
 

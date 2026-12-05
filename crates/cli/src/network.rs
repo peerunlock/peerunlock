@@ -109,7 +109,6 @@ fn connect_error(error: ConnectError) -> QueryError {
 #[derive(Debug)]
 pub struct PeerConnection {
     conn: Connection,
-    group: &'static str,
 }
 
 impl std::ops::Deref for PeerConnection {
@@ -130,11 +129,11 @@ pub async fn connect(
         .await
         .map_err(|_| QueryError::TimedOut)?
         .map_err(connect_error)?;
-    let Some(group) = verified_peer_group(&conn) else {
+    if verified_peer_group(&conn).is_none() {
         conn.close(0u32.into(), b"");
         return Err(QueryError::KeyExchange);
-    };
-    Ok(PeerConnection { conn, group })
+    }
+    Ok(PeerConnection { conn })
 }
 
 pub fn current_path(conn: &Connection) -> Option<&'static str> {
@@ -197,7 +196,6 @@ pub async fn status(conn: &PeerConnection, limit: Duration) -> Result<Status, Qu
 
 pub struct Observation {
     pub server: EndpointId,
-    pub group: &'static str,
     pub status: Status,
     pub path: Option<&'static str>,
 }
@@ -206,7 +204,6 @@ pub async fn query(ep: &Endpoint, addr: EndpointAddr) -> Result<Observation, Que
     let conn = connect(ep, addr, CONNECT).await?;
     let result = status(&conn, REQUEST).await.map(|status| Observation {
         server: conn.remote_id(),
-        group: conn.group,
         status,
         path: current_path(&conn),
     });
@@ -252,10 +249,6 @@ pub struct SubmissionConnection {
 pub struct OutcomeUnknown;
 
 impl SubmissionConnection {
-    pub fn group(&self) -> &'static str {
-        self.conn.group
-    }
-
     pub async fn open(ep: &Endpoint, addr: EndpointAddr) -> Result<Self, QueryError> {
         let conn = connect(ep, addr, CONNECT).await?;
         let (send, recv) = timeout(REQUEST, open_stream(&conn))

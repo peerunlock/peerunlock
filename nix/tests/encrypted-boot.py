@@ -293,7 +293,8 @@ def disconnected_boot():
     result = client.succeed("cat /run/boot-result", timeout=short).strip()
     if measure:
         (server.out_dir / "link-loss-client.txt").write_text(result + "\n")
-    assert result.startswith("5 ") and "interrupted before a valid result" in result
+    assert result.startswith("5 ") and result.endswith(
+        " No valid reply. Passphrase delivery and unlock are unconfirmed.")
     verify(1, 1, scenario="link-loss")
     server.succeed("test -f /run/fixture-link-loss-complete", "grep -x 0 /run/fixture-vlan-carrier", timeout=short)
     print(f"Disconnected boot: {result}; remote entries 1, retired requests 1, console entries 0; "

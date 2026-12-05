@@ -152,7 +152,7 @@ fn execute() -> Result<ExitCode, String> {
         let dir = store_path()?;
         enrollment::list(&dir).map_err(|e| format!("enrollment at {}: {e}", dir.display()))
     };
-    let targets = match command {
+    let (targets, alias) = match command {
         "init" | "id" => {
             println!("{}", load_identity(command == "init")?.public());
             return Ok(ExitCode::SUCCESS);
@@ -181,18 +181,19 @@ fn execute() -> Result<ExitCode, String> {
         }
         "ping" | "status" | "unlock" => {
             if let Some(target) = options.get_one::<String>("name-or-server-id") {
-                let id = match target.parse::<EndpointId>() {
-                    Ok(id) => id,
+                let (id, alias) = match target.parse::<EndpointId>() {
+                    Ok(id) => (id, None),
                     Err(_) => {
                         enrollment::validate_name(target)?;
-                        *list()?
+                        let id = *list()?
                             .get(target)
-                            .ok_or_else(|| enrollment::unknown(target))?
+                            .ok_or_else(|| enrollment::unknown(target))?;
+                        (id, Some(target.as_str()))
                     }
                 };
-                BTreeMap::from([(target.clone(), id)])
+                (BTreeMap::from([(target.clone(), id)]), alias)
             } else {
-                list()?
+                (list()?, None)
             }
         }
         _ => unreachable!("Clap only accepts declared commands"),
@@ -216,7 +217,7 @@ fn execute() -> Result<ExitCode, String> {
                     .map(|()| ExitCode::SUCCESS)
             } else if command == "unlock" {
                 let server = *targets.values().next().expect("unlock requires one target");
-                run_unlock(&ep, network::address(server, direct)).await
+                run_unlock(&ep, network::address(server, direct), alias).await
             } else {
                 run_status(&ep, targets, direct).await
             };
@@ -301,7 +302,11 @@ async fn run_status(
     })
 }
 
-async fn run_unlock(ep: &Endpoint, addr: iroh::EndpointAddr) -> Result<ExitCode, String> {
+async fn run_unlock(
+    ep: &Endpoint,
+    addr: iroh::EndpointAddr,
+    alias: Option<&str>,
+) -> Result<ExitCode, String> {
     use peerunlock_protocol::{Status, UnlockResult};
     use tokio::signal::unix::{SignalKind, signal};
 
@@ -320,18 +325,24 @@ async fn run_unlock(ep: &Endpoint, addr: iroh::EndpointAddr) -> Result<ExitCode,
             Status::NotAwaiting => return Err("no eligible remote unlock request"),
             Status::Awaiting(id) => id,
         };
-        let secret = terminal::prompt(observation.server).await?;
+        let target = match alias {
+            Some(name) => name.to_owned(),
+            None => {
+                let hex = observation.server.to_string();
+                format!("{}...{}", &hex[..12], &hex[hex.len() - 8..])
+            }
+        };
+        let secret = terminal::prompt(&target).await?;
         let submission = network::SubmissionConnection::open(ep, addr)
             .await
             .map_err(error_text)?;
-        Ok((submission, id, secret, observation.group))
+        Ok((submission, id, secret))
     };
-    let (submission, id, secret, status_group) = tokio::select! {
+    let (submission, id, secret) = tokio::select! {
         biased;
         _ = &mut cancelled => return Err("cancelled before submission".into()),
         result = prepare => result.map_err(|reason| format!("passphrase not submitted: {reason}"))?,
     };
-    let submission_group = submission.group();
     let outcome = tokio::select! {
         result = submission.submit(id, secret) => result,
         _ = cancelled => Err(network::OutcomeUnknown),
@@ -341,31 +352,19 @@ async fn run_unlock(ep: &Endpoint, addr: iroh::EndpointAddr) -> Result<ExitCode,
         Ok(UnlockResult::NoPending) => (4, "No eligible remote unlock request."),
         Ok(UnlockResult::Busy) => (4, "Local backend temporarily busy."),
         Ok(UnlockResult::Unavailable) => (4, "Local backend unavailable or operation failed."),
-        Ok(UnlockResult::ObservedUnlocked) => (
-            0,
-            "Target observed unlocked. Which attempt unlocked it is unknown.",
-        ),
-        Ok(UnlockResult::NewRequest) => (
-            7,
-            "A new password request is pending. Start a fresh unlock interaction.",
-        ),
+        Ok(UnlockResult::ObservedUnlocked) => (0, "Target unlocked."),
+        Ok(UnlockResult::NewRequest) => (7, "Another password request is pending."),
         Ok(UnlockResult::UnsupportedPassphrase) => (
             4,
             "Passphrase contains a NUL byte unsupported by this backend.",
         ),
-        Ok(UnlockResult::Unknown) => (
-            5,
-            "Unlock outcome unknown. The server could not verify the attempt.",
-        ),
+        Ok(UnlockResult::Unknown) => (5, "Unlock could not be confirmed."),
         Err(_) => (
             5,
-            "Unlock outcome unknown. Submission was interrupted before a valid result.",
+            "No valid reply. Passphrase delivery and unlock are unconfirmed.",
         ),
     };
     if code == 0 {
-        println!(
-            "Verified peer key exchange for status ({status_group}) and submission ({submission_group})."
-        );
         println!("{message}");
     } else {
         eprintln!("{message}");

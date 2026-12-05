@@ -111,8 +111,9 @@ a controlling terminal. It checks the filesystem device, inode and foreground
 group on both descriptors. Interactive stderr must also match the verified
 node and group. Files and pipes can capture diagnostics. The Linux rustix
 lookup requires procfs. The one reopened descriptor owns termios, the
-authenticated server ID and prompt, byte input, restoration and the final
-newline. The CLI verifies echo suppression before displaying the ID or prompt.
+target line and prompt, byte input, restoration and the final newline.
+The CLI verifies echo suppression before displaying the locally validated
+alias or abbreviated authenticated ID and prompting for input.
 Noncanonical input avoids canonical line truncation. A direct descriptor
 read fills a 64-byte zeroizing scratch buffer. The input loop builds a
 preallocated 255-byte zeroizing vector, preserves bytes, rejects overflow and

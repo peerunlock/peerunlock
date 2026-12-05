@@ -2,7 +2,9 @@
 
 **Maintainer disposition A. Retain the qualified backend for experimental v0.1.0.** The essential boundary is the last local send. The daemon must associate one current publication with the configured disk, the intended invocation of the trusted helper, and the particular kernel socket that will receive the bytes. Systemd's password-agent API supplies an address and descriptions. It supplies no authenticated association between those three objects. PeerUnlock obtains that association from the protected publication directory, the publisher's process and descriptors, and a connected datagram socket. Removing any one of those relationships on the strength of a matching request ID or a successful mapping observation would weaken the boundary.
 
-Two restrictions have a clear, narrower interpretation. A fresh interactive agent need not require the optional cache-read hint to be present. The documented attach command can omit its trailing key-file and options operands when the effective values are empty. Neither change fixes a failure on the qualified deployment. The maintainer deferred both candidates. The CLI assessment below proposes presentation changes only. Keep the direct LUKS2 profile, executable pin and closed acquisition-option set for this release. A more portable mapping observer and a more direct kernel proof of socket ownership merit separate investigation. This assessment found no release-blocking recipient-redirection, duplicate-delivery or outcome defect under the project's stated trust assumptions.
+Two restrictions have a clear, narrower interpretation. A fresh interactive agent need not require the optional cache-read hint to be present. The documented attach command can omit its trailing key-file and options operands when the effective values are empty. Neither change fixes a failure on the qualified deployment. The maintainer deferred both candidates. Keep the direct LUKS2 profile, executable pin and closed acquisition-option set for this release. A more portable mapping observer and a more direct kernel proof of socket ownership merit separate investigation. This assessment found no release-blocking recipient-redirection, duplicate-delivery or outcome defect under the project's stated trust assumptions.
+
+The maintainer subsequently approved the CLI presentation changes with revised wording for Unknown. [Implemented CLI contract](#implemented-cli-contract)
 
 ## Evidence and scope
 
@@ -194,6 +196,8 @@ The final Git review showed only this report registered with intent-to-add, an e
 
 ## Supplement. Routine CLI output and diagnostic evidence
 
+This supplement records the pre-implementation assessment. The final decision and exact messages appear under [Implemented CLI contract](#implemented-cli-contract).
+
 **Proposed successful interaction for an enrolled server**
 
 ```text
@@ -251,3 +255,29 @@ The wire carries a single terminal result. There is no progress receipt. In the 
 The maintainer's acceptance covers retaining the backend. The cache-hint and optional-argv changes, aliases and new storage shapes, alternative identity probes and kernel recipient-binding alternatives remain deferred. The output proposal requires separate authorization and preserves the application protocol, all result and exit codes, and both transport and backend state transitions.
 
 **Supplement validation on the current CLI.** All 11 tests in `cargo test --offline --locked -p peerunlock --test unlock` passed on Linux, including the packaged-CLI-compatible PTY harness exercised here with the Cargo-built executable. The targeted core full/resumed handshake test and daemon classical-client credit-denial test also passed. These runs establish the baseline behavior and security controls. The proposed strings were not implemented or run.
+
+## Implemented CLI contract
+
+Implementation began at `96da65b4cc9681e862a57b82a3f99892bdaabeb5` on `main`, level with the local `origin/main`. The index and working tree were clean, including untracked files. The maintainer approved the presentation change for experimental v0.1.0 and selected wording for Unknown that reflects only the general wire result.
+
+After authenticating the status connection and verifying hidden input, the CLI writes `Unlock home` for the locally resolved alias `home`, followed by a newline and the literal `Passphrase: ` prompt on the same foreground terminal. An explicit ID displays the first 12 and last 8 lowercase hex digits of the authenticated ID with three literal dots between them. Submission uses the complete ID retained at initial resolution. Both connections require `X25519MLKEM768`. Ordinary success prints only the result on stdout.
+
+| Result | Exact result line | Stream | Exit |
+| --- | --- | --- | --- |
+| ObservedUnlocked | `Target unlocked.` | stdout | 0 |
+| NewRequest | `Another password request is pending.` | stderr | 7 |
+| Stale | `Stale unlock request.` | stderr | 4 |
+| NoPending | `No eligible remote unlock request.` | stderr | 4 |
+| Busy | `Local backend temporarily busy.` | stderr | 4 |
+| Unavailable | `Local backend unavailable or operation failed.` | stderr | 4 |
+| UnsupportedPassphrase | `Passphrase contains a NUL byte unsupported by this backend.` | stderr | 4 |
+| Authenticated Unknown | `Unlock could not be confirmed.` | stderr | 5 |
+| Missing or invalid reply after submission may have begun | `No valid reply. Passphrase delivery and unlock are unconfirmed.` | stderr | 5 |
+
+Exit 0 reports the observed configured mapping. Its cause and boot completion remain unknown. A fresh request identifies another eligible publication. An authenticated Unknown reports only an inconclusive outcome. The operator can check the machine independently before deciding on another interaction. The existing status, authorization, key exchange, terminal and pre-submission cancellation diagnostics retain their exit codes. [Protocol results](../docs/PROTOCOL.md#acceptance-duplicates-and-results) · [Systemd outcome observation](../docs/SYSTEMD.md)
+
+The PTY peer checks completed handshake metadata on the status and submission connections of the same successful interaction. Its exact-output matrix covers all eight result codes, an invalid reply and post-write cancellation, alongside full-pin retention during re-pairing. The classical-only controls still check each client leg and the daemon's pre-credit boundary. The packaged CLI no longer prints a successful negotiation receipt. For manual qualification, record per-connection group metadata as unmeasured unless it was directly observed on that run. [PTY fixture](../crates/cli/tests/unlock.rs) · [Manual lab procedure](../docs/LAB.md)
+
+**Implementation validation.** Workspace formatting, locked build, tests and all-target Clippy with warnings denied passed on Linux, including all 11 unlock integration tests against the Cargo-built CLI. The three changed Python fixtures compiled. An unprivileged check with synthetic results exercised renewal, timeout, service failure, lost reply, console observation, success, all three boot receipts and both drivers’ link-loss receipt checks. The offline lab suite passed all 14 tests. The offline qualifier passed 16 tests and skipped its archive test because GNU cpio was unavailable.
+
+**Maintainer qualification.** On 2026-12-05 the maintainer reported that the comprehensive gate, `nix flake check`, passed for the CLI presentation change.

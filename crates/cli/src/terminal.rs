@@ -176,13 +176,10 @@ impl Drop for Terminal {
     }
 }
 
-pub(super) async fn prompt(server: iroh::EndpointId) -> Result<Passphrase, &'static str> {
+pub(super) async fn prompt(target: &str) -> Result<Passphrase, &'static str> {
     let mut terminal = Terminal::hide()?;
-    write!(
-        terminal.tty,
-        "Authenticated server {server} is awaiting unlock.\nPassphrase: "
-    )
-    .map_err(|_| "cannot display passphrase prompt")?;
+    write!(terminal.tty, "Unlock {target}\nPassphrase: ")
+        .map_err(|_| "cannot display passphrase prompt")?;
     let input = terminal.read().await;
     terminal.finish()?;
     input
