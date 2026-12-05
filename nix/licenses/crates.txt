@@ -1,0 +1,252 @@
+# Scope | Cargo package and version | selected license and notice paths (@ = supplemental input, $ = project)
+# host-only = parser, name conversion or manifest lookup, verified absent from the target graph
+all|aead-0.5.2|LICENSE-APACHE
+all|aes-0.8.4|LICENSE-APACHE
+all|aes-gcm-0.10.3|LICENSE-APACHE
+all|anstyle-1.0.14|LICENSE-APACHE
+all|arc-swap-1.9.5|LICENSE-APACHE
+all|arrayvec-0.7.9|LICENSE-APACHE
+all|atomic-waker-1.1.2|LICENSE-APACHE LICENSE-THIRD-PARTY
+all|aws-lc-rs-1.19.0|LICENSE @bindings-notice
+all|aws-lc-sys-0.47.0|LICENSE aws-lc/LICENSE aws-lc/third_party/fiat/LICENSE @fiat-authors @aws-notice @s2n-license @s2n-notice @jitterentropy
+all|backon-1.6.0|LICENSE
+all|base16ct-1.0.0|LICENSE-APACHE
+all|base64-0.22.1|LICENSE-APACHE
+all|base64-0.23.1|LICENSE-APACHE
+all|base64ct-1.8.3|LICENSE-APACHE
+all|bitflags-2.13.2|LICENSE-APACHE
+all|blake3-1.8.8|LICENSE_A2
+all|block-buffer-0.12.1|LICENSE-APACHE
+aarch64-darwin|block2-0.6.2|@objc2-mit @objc2-authors-mit @block2-0.6.2
+all|bytes-1.12.2|LICENSE
+all|cfg-if-1.0.5|LICENSE-APACHE
+all|chacha20-0.10.2|LICENSE-APACHE
+all|cipher-0.4.4|LICENSE-APACHE
+all|clap-4.6.10|LICENSE-APACHE
+all|clap_builder-4.6.10|LICENSE-APACHE
+all|clap_lex-1.1.2|LICENSE-APACHE
+all|cmov-0.5.4|LICENSE-APACHE
+all|cobs-0.3.0|LICENSE-APACHE
+all|const-oid-0.10.3|LICENSE-APACHE
+all|constant_time_eq-0.6.2|LICENSE-APACHE
+all|convert_case-0.10.0|host-only
+all|cordyceps-0.3.5|LICENSE
+aarch64-darwin|core-foundation-0.10.1|LICENSE-APACHE @core-foundation-0.10.1-copyright
+aarch64-darwin|core-foundation-sys-0.8.7|LICENSE-APACHE @core-foundation-sys-0.8.7-copyright
+all|cpufeatures-0.2.17|LICENSE-APACHE
+all|cpufeatures-0.3.1|LICENSE-APACHE
+all|crypto-common-0.1.7|LICENSE-APACHE
+all|crypto-common-0.2.2|LICENSE-APACHE
+all|ctr-0.9.2|LICENSE-APACHE
+all|ctutils-0.4.8|LICENSE-APACHE
+all|curve25519-dalek-5.1.0|LICENSE ACKNOWLEDGEMENTS.md
+x86_64-linux|curve25519-dalek-derive-0.1.1|LICENSE-APACHE
+all|data-encoding-2.11.1|LICENSE
+all|data-encoding-macro-0.1.21|LICENSE
+all|data-encoding-macro-internal-0.1.19|LICENSE
+all|der-0.8.3|LICENSE-APACHE
+aarch64-darwin|deranged-0.5.9|LICENSE-Apache
+all|derive_more-2.1.1|LICENSE
+all|derive_more-impl-2.1.1|LICENSE
+all|diatomic-waker-0.2.3|LICENSE-APACHE
+all|digest-0.11.3|LICENSE-APACHE
+aarch64-darwin|dispatch2-0.3.1|@objc2-mit @objc2-authors-mit @dispatch2-0.3.1
+all|displaydoc-0.2.7|LICENSE-APACHE
+all|ed25519-3.0.0|LICENSE-APACHE
+all|ed25519-dalek-3.0.0|LICENSE
+all|enum-assoc-1.4.2|$LICENSE-APACHE
+all|equivalent-1.0.3|LICENSE-APACHE
+all|errno-0.3.15|LICENSE-APACHE
+all|fastrand-2.5.0|LICENSE-APACHE
+all|fixedbitset-0.5.9|LICENSE-APACHE
+all|foldhash-0.2.0|LICENSE
+all|form_urlencoded-1.2.3|LICENSE-APACHE
+all|futures-buffered-0.2.14|LICENSE
+all|futures-channel-0.3.34|LICENSE-APACHE
+all|futures-core-0.3.34|LICENSE-APACHE
+all|futures-io-0.3.34|LICENSE-APACHE
+all|futures-lite-2.6.1|LICENSE-APACHE LICENSE-THIRD-PARTY
+all|futures-macro-0.3.34|LICENSE-APACHE
+all|futures-sink-0.3.34|LICENSE-APACHE
+all|futures-task-0.3.34|LICENSE-APACHE
+all|futures-util-0.3.34|LICENSE-APACHE
+all|generic-array-0.14.7|LICENSE
+all|getrandom-0.4.3|LICENSE-APACHE
+all|ghash-0.5.1|LICENSE-APACHE
+all|hashbrown-0.17.2|LICENSE-APACHE
+all|heck-0.5.0|host-only
+all|http-1.5.0|LICENSE-APACHE
+all|http-body-1.1.0|LICENSE
+all|http-body-util-0.1.5|LICENSE
+all|httparse-1.10.1|LICENSE-APACHE
+all|httpdate-1.0.3|LICENSE-APACHE
+all|hybrid-array-0.4.15|LICENSE-APACHE
+all|hyper-1.13.0|LICENSE
+all|hyper-rustls-0.27.10|LICENSE-APACHE
+all|hyper-util-0.1.21|LICENSE
+all|icu_collections-2.4.0|LICENSE
+all|icu_locale_core-2.4.0|LICENSE
+all|icu_normalizer-2.4.0|LICENSE
+all|icu_normalizer_data-2.4.0|LICENSE
+all|icu_properties-2.4.0|LICENSE
+all|icu_properties_data-2.4.0|LICENSE
+all|icu_provider-2.4.0|LICENSE
+all|identity-hash-0.1.0|LICENSE-APACHE
+all|idna-1.1.0|LICENSE-APACHE
+all|idna_adapter-1.2.2|LICENSE-APACHE
+linux|indexmap-2.14.2|host-only
+aarch64-darwin|indexmap-2.14.2|LICENSE-APACHE
+all|inout-0.1.4|LICENSE-APACHE
+all|ipnet-2.12.3|LICENSE-APACHE
+all|iroh-1.6.0|@iroh LICENSE-BSD3
+all|iroh-base-1.6.0|@iroh
+all|iroh-dns-1.6.0|@iroh
+all|iroh-metrics-1.0.3|LICENSE-APACHE
+all|iroh-metrics-derive-1.0.1|@iroh-metrics
+all|iroh-relay-1.6.0|@iroh LICENSE-BSD3
+all|itoa-1.0.19|LICENSE-APACHE
+all|libc-0.2.191|LICENSE-APACHE
+linux|linux-raw-sys-0.12.1|LICENSE-APACHE COPYRIGHT
+all|litemap-0.8.3|LICENSE
+all|log-0.4.35|LICENSE-APACHE
+all|lru-0.18.5|LICENSE
+all|lru-0.19.2|LICENSE
+all|lru-slab-0.1.3|LICENSE-APACHE
+all|mac-addr-0.3.0|LICENSE
+aarch64-darwin|memchr-2.8.3|LICENSE-MIT
+all|mio-1.2.5|LICENSE
+all|n0-dns-resolver-0.1.1|LICENSE-APACHE
+all|n0-error-1.0.3|LICENSE-APACHE
+all|n0-error-macros-1.0.3|@n0-error
+all|n0-future-0.3.2|LICENSE-APACHE
+all|n0-watcher-1.0.1|LICENSE-APACHE
+all|netdev-0.48.1|LICENSE
+linux|netlink-packet-core-0.9.0|LICENSE-MIT
+linux|netlink-packet-route-0.33.0|LICENSE-MIT
+linux|netlink-proto-0.13.0|LICENSE-MIT
+linux|netlink-sys-0.9.0|LICENSE-MIT
+all|netwatch-0.20.3|@net-tools
+all|noq-1.6.0|LICENSE-APACHE
+all|noq-proto-1.6.0|LICENSE-APACHE
+all|noq-udp-1.6.0|LICENSE-APACHE
+aarch64-darwin|num-conv-0.2.2|LICENSE-Apache
+all|num_enum-0.7.6|LICENSE-APACHE
+all|num_enum_derive-0.7.6|LICENSE-APACHE
+aarch64-darwin|objc2-0.6.5|@objc2-mit @objc2-authors-mit @objc2-0.6.5
+aarch64-darwin|objc2-core-foundation-0.3.2|@objc2-mit @objc2-authors-mit @objc2-core-foundation-0.3.2
+aarch64-darwin|objc2-encode-4.1.0|@objc2-mit @objc2-authors-mit @objc2-encode-4.1.0
+aarch64-darwin|objc2-system-configuration-0.3.2|@objc2-mit @objc2-authors-mit @objc2-core-foundation-0.3.2
+all|once_cell-1.21.4|LICENSE-APACHE
+all|opaque-debug-0.3.1|LICENSE-APACHE
+linux|openssl-probe-0.2.2|LICENSE-APACHE
+all|papaya-0.2.5|LICENSE.md
+all|parking-2.2.1|LICENSE-APACHE LICENSE-THIRD-PARTY
+all|pem-rfc7468-1.0.0|LICENSE-APACHE
+all|percent-encoding-2.3.2|LICENSE-APACHE
+all|pin-project-1.2.0|LICENSE-APACHE
+all|pin-project-internal-1.2.0|LICENSE-APACHE
+all|pin-project-lite-0.2.19|LICENSE-APACHE
+all|pkcs8-0.11.0|LICENSE-APACHE
+aarch64-darwin|plist-1.10.5|LICENCE
+all|polyval-0.6.2|LICENSE-APACHE
+all|portable-atomic-1.15.0|LICENSE-APACHE
+all|postcard-1.2.0|LICENSE-APACHE
+all|postcard-derive-0.2.3|LICENSE-APACHE
+all|potential_utf-0.1.6|LICENSE
+aarch64-darwin|powerfmt-0.2.1|LICENSE-Apache
+all|proc-macro-crate-3.5.0|host-only
+all|proc-macro2-1.0.107|LICENSE-APACHE
+aarch64-darwin|quick-xml-0.42.0|LICENSE-MIT.md
+all|quote-1.0.47|LICENSE-APACHE
+all|rand-0.10.4|LICENSE-APACHE COPYRIGHT
+all|rand_core-0.10.1|LICENSE-APACHE COPYRIGHT
+all|rand_pcg-0.10.3|LICENSE-APACHE COPYRIGHT
+all|reqwest-0.13.5|LICENSE-APACHE
+all|rustc-hash-2.1.3|LICENSE-APACHE
+all|rustix-1.1.6|LICENSE-APACHE COPYRIGHT
+all|rustls-0.23.46|LICENSE-APACHE
+linux|rustls-native-certs-0.8.5|LICENSE-APACHE
+all|rustls-pki-types-1.16.0|LICENSE-APACHE
+all|rustls-platform-verifier-0.7.1|LICENSE-APACHE
+all|rustls-webpki-0.103.17|LICENSE
+all|rustversion-1.0.23|LICENSE-APACHE
+all|ryu-1.0.23|LICENSE-APACHE
+aarch64-darwin|security-framework-3.7.0|LICENSE-APACHE
+aarch64-darwin|security-framework-sys-2.17.0|LICENSE-APACHE
+all|seize-0.5.1|LICENSE
+all|serde-1.0.229|LICENSE-APACHE
+all|serde_bytes-0.11.19|LICENSE-APACHE
+all|serde_core-1.0.229|LICENSE-APACHE
+all|serde_derive-1.0.229|LICENSE-APACHE
+all|serdect-0.4.3|LICENSE-APACHE
+all|sha1_smol-1.0.1|LICENSE AUTHORS
+all|sha2-0.11.3|LICENSE-APACHE
+all|signal-hook-registry-1.4.8|LICENSE-APACHE
+all|signature-3.0.0|LICENSE-APACHE
+all|simdutf8-0.1.5|LICENSE-Apache
+all|simple-dns-0.13.1|LICENSE
+all|slab-0.4.12|LICENSE
+all|slotmap-1.1.1|LICENSE
+all|smallvec-1.16.6|LICENSE-APACHE
+all|socket2-0.6.5|LICENSE-APACHE
+all|spez-0.1.2|LICENSE
+all|spin-0.10.1|LICENSE
+all|spki-0.8.1|LICENSE-APACHE
+all|stable_deref_trait-1.2.1|LICENSE-APACHE
+all|strum-0.28.0|LICENSE
+all|strum_macros-0.28.0|LICENSE
+all|subtle-2.6.1|LICENSE
+all|syn-2.0.119|LICENSE-APACHE
+all|syn-3.0.10|LICENSE-APACHE
+all|sync_wrapper-1.0.2|LICENSE
+all|synstructure-0.14.0|LICENSE
+aarch64-darwin|system-configuration-0.8.0|LICENSE-APACHE
+aarch64-darwin|system-configuration-sys-0.6.0|LICENSE-APACHE
+all|tempfile-3.27.0|LICENSE-APACHE
+all|thiserror-2.0.21|LICENSE-APACHE
+all|thiserror-impl-2.0.21|LICENSE-APACHE
+aarch64-darwin|time-0.3.55|LICENSE-Apache
+aarch64-darwin|time-core-0.1.9|LICENSE-Apache
+all|tinystr-0.8.5|LICENSE
+all|tinyvec-1.13.3|LICENSE-APACHE.md
+all|tokio-1.54.1|LICENSE
+all|tokio-macros-2.7.2|LICENSE
+all|tokio-rustls-0.26.6|LICENSE-APACHE
+all|tokio-stream-0.1.19|LICENSE
+all|tokio-util-0.7.20|LICENSE
+all|tokio-websockets-0.13.3|LICENSE
+all|toml_datetime-1.1.3+spec-1.1.0|host-only
+all|toml_edit-0.25.21+spec-1.1.0|host-only
+all|toml_parser-1.1.7+spec-1.1.0|host-only
+all|tower-0.5.3|LICENSE
+all|tower-http-0.6.11|LICENSE
+all|tower-layer-0.3.3|LICENSE
+all|tower-service-0.3.3|LICENSE
+all|tracing-0.1.44|LICENSE
+all|tracing-attributes-0.1.31|LICENSE
+all|tracing-core-0.1.36|LICENSE
+all|try-lock-0.2.5|LICENSE
+all|typenum-1.20.1|LICENSE-APACHE
+all|unicode-ident-1.0.27|LICENSE-APACHE LICENSE-UNICODE
+all|unicode-segmentation-1.13.3|host-only
+all|unicode-xid-0.2.6|host-only
+all|universal-hash-0.5.1|LICENSE-APACHE
+all|untrusted-0.9.0|LICENSE.txt
+all|url-2.5.9|LICENSE-APACHE
+all|utf8_iter-1.1.0|LICENSE-APACHE COPYRIGHT
+all|utf_types-1.0.0|LICENSE-APACHE COPYRIGHT
+all|want-0.3.2|LICENSE
+all|webpki-roots-1.0.12|LICENSE
+all|winnow-1.0.5|host-only
+all|writeable-0.6.4|LICENSE
+all|yoke-0.8.4|LICENSE
+all|yoke-derive-0.8.4|LICENSE
+linux|zerocopy-0.8.66|LICENSE-APACHE
+linux|zerocopy-derive-0.8.66|LICENSE-APACHE
+all|zerofrom-0.1.8|LICENSE
+all|zerofrom-derive-0.1.8|LICENSE
+all|zeroize-1.9.2|LICENSE-APACHE
+all|zeroize_derive-1.5.0|LICENSE-APACHE
+all|zerotrie-0.2.5|LICENSE
+all|zerovec-0.11.9|LICENSE
+all|zerovec-derive-0.11.7|LICENSE

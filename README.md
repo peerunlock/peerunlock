@@ -195,6 +195,8 @@ unlocking. Server deployment still requires a compatible systemd initrd,
 cryptsetup and identity provisioning. The first-party NixOS module ships in this repository. The maintainer confirmed comprehensive qualification on published NixOS 26.11. [Baseline record](review/05-encrypted-boot.md#nixpkgs-baselines)
 All five experimental executables passed hosted native build and standalone execution checks. A standalone Apple Silicon CLI also unlocked the physical hybrid-enabled server. ARM64 Linux encrypted boot and physical server operation remain unqualified. [Platform qualification matrix](review/28-qualification-closure.md#platform-qualification-matrix) · [Static packaging decision and evidence](review/20-static-linux-linking.md)
 
+ARM64 Linux guests reporting a Neoverse V1, V2 or V3 CPU must expose its SHA3 instructions. Guests that mask SHA3 are outside the supported CPU profile. The bundled AWS-LC can select those instructions during hybrid key establishment and terminate the process. [Upstream dispatch correction](https://github.com/aws/aws-lc/pull/3720)
+
 The root gate runs Cargo tests in its dedicated
 `workspace-tests` check.
 The [qualification instructions](CONTRIBUTING.md#maintainer-qualification) cover the individual VM checks and KVM requirements. The [milestone review](review/01-authenticated-connectivity.md) records observed paths and outstanding tests.

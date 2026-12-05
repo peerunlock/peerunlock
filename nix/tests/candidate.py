@@ -35,8 +35,15 @@ class CandidateTest(unittest.TestCase):
                          CLI_ID="101", DAEMON_ID="102", EVIDENCE_ID="103")
         env.start()
         self.addCleanup(env.stop)
-        for name in (*candidate["LICENSES"], "Cargo.lock", "flake.lock"):
+        for name in ("Cargo.lock", "flake.lock"):
             Path(name).write_text(name + "\n")
+        digests = {}
+        for system in candidate["SYSTEMS"]:
+            notices = self.root / (system + ".txt")
+            notices.write_text("Reviewed notices for " + system + "\n")
+            digests[system] = candidate["sha256"](notices)
+        Path("nix/licenses").mkdir(parents=True)
+        Path("nix/licenses/reviewed.json").write_text(json.dumps({"licenses": digests}))
         self.shell = shutil.which("bash")
         self.bin = self.root / "tools"
         self.bin.mkdir()
@@ -72,13 +79,12 @@ class CandidateTest(unittest.TestCase):
             exe.chmod(0o755)
             ext = ".zip" if system == "aarch64-darwin" else ".tar.gz"
             archive = dist / filename
-            licenses = [Path(p) for p in candidate["LICENSES"]]
-            assemble(exe, archive, *licenses)
+            licenses = self.root / (system + ".txt")
+            assemble(exe, archive, licenses)
             os.utime(exe, (123456789, 123456789))
-            for license_file in licenses:
-                os.utime(license_file, (123456789, 123456789))
+            os.utime(licenses, (123456789, 123456789))
             second = temp / ("again" + ext)
-            assemble(exe, second, *licenses)
+            assemble(exe, second, licenses)
             self.assertEqual(second.read_bytes(), archive.read_bytes())
             audit = f"audit/{name}.json"
             (evidence / audit).write_text('{"packages": []}')
@@ -129,6 +135,16 @@ class CandidateTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "archive set"):
             candidate["checksums"](receipts)
 
+    def test_reject_other_platform_notices_even_with_producer_hash(self):
+        dist, evidence = self.row("x86_64-linux")
+        archive = next(dist.glob("peerunlock-*.tar.gz"))
+        old = candidate["sha256"](archive)
+        assemble(dist.parent / "peerunlock", archive, self.root / "aarch64-linux.txt")
+        hashes = evidence / "hashes"
+        hashes.write_text(hashes.read_text().replace(old, candidate["sha256"](archive)))
+        with self.assertRaisesRegex(ValueError, "incorrect LICENSES.txt"):
+            self.verify()
+
     def test_missing_duplicate_and_old_upload_ids(self):
         for change in (dict(BUILD_ATTEMPT="1"), dict(CLI_ID=""), dict(DAEMON_ID="101"),
                        dict(EVIDENCE_ID=""), dict(DAEMON_ID="12x"), dict(SYSTEM="aarch64-darwin")):
@@ -143,7 +159,7 @@ class CandidateTest(unittest.TestCase):
                 self.verify()
         exe = next(dist.iterdir())
         for file in (Path("Cargo.lock"), Path("flake.lock"), exe, evidence / "audit/peerunlock.json",
-                     evidence / "hashes", evidence / "build.json", Path("LICENSE-MIT")):
+                     evidence / "hashes", evidence / "build.json"):
             original = file.read_bytes()
             file.write_bytes(original + b'x')
             with self.subTest(file=file), self.assertRaises(ValueError):
@@ -155,9 +171,12 @@ class CandidateTest(unittest.TestCase):
 
     def test_reject_nonexecutable_and_extra_member(self):
         for ext in (".tar.gz", ".zip"):
-            for members in ([("peerunlock", 0o644)], [("peerunlock", 0o755), ("bin/other", 0o755)]):
+            executable = ("peerunlock", 0o755)
+            notices = ("LICENSES.txt", 0o644)
+            for entries in ([("peerunlock", 0o644), notices], [executable], [executable, notices, ("bin/other", 0o755)],
+                            [executable, ("LICENSE-MIT", 0o644), ("LICENSE-APACHE", 0o644)],
+                            [executable, ("LICENSES.txt", 0o755)]):
                 archive = self.root / ("bad" + ext)
-                entries = members + [(p, 0o644) for p in candidate["LICENSES"]]
                 if ext == ".zip":
                     with zipfile.ZipFile(archive, "w") as output:
                         for name, mode in entries:
@@ -170,8 +189,8 @@ class CandidateTest(unittest.TestCase):
                             item = tarfile.TarInfo(name)
                             item.mode = mode
                             output.addfile(item)
-                with self.subTest(ext=ext, members=members), self.assertRaisesRegex(ValueError, "members or modes"):
-                    candidate["unpack"](archive, self.root, "peerunlock", self.root)
+                with self.subTest(ext=ext, entries=entries), self.assertRaisesRegex(ValueError, "members or modes"):
+                    candidate["unpack"](archive, self.root, "peerunlock", "unused")
 
     def test_clean_checkout_identifier_and_tag_attribution(self):
         repo = self.root / "repo"

@@ -146,7 +146,7 @@ On the **successful attempt** of the Actions run, select the archive for the pro
 | CLI | `peerunlock-<identifier>-x86_64-linux-musl.tar.gz`, `peerunlock-<identifier>-aarch64-linux-musl.tar.gz`, `peerunlock-<identifier>-aarch64-darwin.zip` |
 | Daemon | `peerunlockd-<identifier>-x86_64-linux-musl.tar.gz`, `peerunlockd-<identifier>-aarch64-linux-musl.tar.gz` |
 
-Download `SHA256SUMS` beside the archives. With all five in one directory, run `sha256sum -c SHA256SUMS` on Linux or `shasum -a 256 -c SHA256SUMS` on macOS. For a single download, compare its SHA-256 with the row bearing its exact filename. Unpack once with `tar -xzf FILE.tar.gz` or `unzip FILE.zip`. The executable and the project's two license files are at the root.
+Download `SHA256SUMS` beside the archives. With all five in one directory, run `sha256sum -c SHA256SUMS` on Linux or `shasum -a 256 -c SHA256SUMS` on macOS. For a single download, compare its SHA-256 with the row bearing its exact filename. Unpack once with `tar -xzf FILE.tar.gz` or `unzip FILE.zip`. Each archive contains its executable and a self-contained `LICENSES.txt` at the root. Keep both when redistributing it.
 
 Each `evidence-<system>-<run>-<attempt>` bundle contains the corresponding build and inspection records. If a candidate job fails, select **Re-run all jobs** or start a new dispatch. A partial rerun that would reuse an earlier producer or verification receipt fails. Direct filenames are stable across attempts, so take the manifest only from a successful checksum job in the matching attempt. [Handoff and qualification limits](review/27-native-nix-ci.md#candidate-handoff-and-remaining-qualification)
 
@@ -284,3 +284,25 @@ on a native Linux KVM host with a short, disk-backed `TMPDIR` and KVM access for
 the invoking user. The driver executes fresh installed boots and prints a unique
 evidence directory. For local cgroup-reader and enforcement-evidence regressions,
 run `python3 -B nix/tests/resource-evidence.py`.
+
+### Maintaining the archive notices
+
+The archive derivation resolves the frozen production Cargo tree for its target. Both Linux programs share the same third-party selections on their respective architectures. The package catalog includes the normal proc-macro branch to cover generated implementations. Identified host-only manifest parsers and name-conversion tools contribute no target implementation. A second tree without proc macros checks those exclusions. Build-only tools, test fixtures, the optional Ring provider and host-supplied system libraries are outside that catalog. Native and standard-library sources have a separate inventory. [Crate selections](nix/licenses/crates.txt) · [Runtime selections](nix/licenses/runtime.txt) · [Supplemental source pins](nix/licenses/sources.json)
+
+When a pin, feature, release recipe or incorporated source changes, compare each program’s target tree, enabled features and installed inventory with Review 31. Review native build lists, generated data and runtime inputs separately. Select the grants and actual notices for each new or changed component. Record missing crate texts from immutable upstream revisions with SHA-256. A source range in the runtime catalog is inclusive and must contain the applicable notice and conditions. Update the reviewed input hashes after that inspection. [Review 31](review/31-final-security-dependency-licensing.md)
+
+To inspect proposed text on a native release builder before accepting its digest, use the locked flake inputs from the checkout:
+
+```sh
+nix build --impure --out-link proposed-licenses --expr '
+  let
+    project = builtins.getFlake (toString ./.);
+    system = builtins.currentSystem;
+  in import ./nix/licenses {
+    inherit system;
+    pkgs = project.inputs.nixpkgs.legacyPackages.${system};
+    reviewOutput = true;
+  }'
+```
+
+Compare the complete proposed text with the last reviewed document, including component associations, notices and exceptions. Enter the approved SHA-256 under the matching system in `nix/licenses/reviewed.json`. Candidate builds always enforce that digest. The fresh runner checks it from the source checkout again after unpacking. Generated notices belong in software archives. Component inventories, native inspection and release receipts stay in the evidence download.

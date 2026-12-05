@@ -1,4 +1,4 @@
-"""Assemble one standalone executable and its project licenses for Nix."""
+"""Assemble one standalone executable and its consolidated distribution notices for Nix."""
 import gzip
 from pathlib import Path
 import stat
@@ -7,12 +7,12 @@ import tarfile
 import zipfile
 
 
-def assemble(executable, archive, mit, apache):
+def assemble(executable, archive, licenses):
     mode = executable.stat().st_mode
     if not stat.S_ISREG(mode) or not mode & stat.S_IXUSR:
         raise ValueError(f"expected an installed executable: {executable}")
     files = [(executable.name, executable, 0o755),
-             ("LICENSE-MIT", mit, 0o644), ("LICENSE-APACHE", apache, 0o644)]
+             ("LICENSES.txt", licenses, 0o644)]
     if archive.suffix == ".zip":
         with zipfile.ZipFile(archive, "w") as output:
             for name, path, mode in files:

@@ -14,7 +14,6 @@ import zipfile
 
 
 SYSTEMS = ("x86_64-linux", "aarch64-linux", "aarch64-darwin")
-LICENSES = ("LICENSE-MIT", "LICENSE-APACHE")
 
 
 def require(condition, message):
@@ -49,7 +48,7 @@ def handoff():
     return ",".join(ids)
 
 
-def unpack(archive, dest, name, checkout):
+def unpack(archive, dest, name, license_digest):
     # Check all members before allowing the native unpacker to create files.
     if archive.suffix == ".zip":
         with zipfile.ZipFile(archive) as source:
@@ -59,12 +58,10 @@ def unpack(archive, dest, name, checkout):
         with tarfile.open(archive, "r:gz") as source:
             entries = [(i.name, stat.S_IFREG | i.mode if i.isfile() else 0) for i in source]
         command = ["tar", "-xzf", str(archive)]
-    expected = [(name, stat.S_IFREG | 0o755)] + [(p, stat.S_IFREG | 0o644) for p in LICENSES]
+    expected = [(name, stat.S_IFREG | 0o755), ("LICENSES.txt", stat.S_IFREG | 0o644)]
     require(sorted(entries) == sorted(expected), f"unexpected members or modes in {archive.name}")
     subprocess.run(command, cwd=dest, check=True, umask=0o022)
-    for license_name in LICENSES:
-        require((dest / license_name).read_bytes() == (checkout / license_name).read_bytes(),
-                f"incorrect {license_name} in {archive.name}")
+    require(sha256(dest / "LICENSES.txt") == license_digest, f"incorrect LICENSES.txt in {archive.name}")
     require((dest / name).stat().st_mode == stat.S_IFREG | 0o755, f"lost executable mode on {name}")
 
 
@@ -82,6 +79,7 @@ def verify():
     evidence = temp / "evidence"
     dist = temp / "dist"
     checkout = Path.cwd()
+    license_digest = json.loads((checkout / "nix/licenses/reviewed.json").read_text())["licenses"][system]
     remaining = (evidence / "hashes").read_text().splitlines()
 
     def verified_hash(path, label):
@@ -127,7 +125,7 @@ def verify():
             sums[filename] = verified_hash(archive, name + extension)
             dest = Path(tmp) / name
             dest.mkdir()
-            unpack(archive, dest, name, checkout)
+            unpack(archive, dest, name, license_digest)
             verified_hash(dest / name, name)
         require(not remaining, "unexpected entries in producer checksums")
         for name in names:

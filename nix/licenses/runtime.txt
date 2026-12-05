@@ -1,0 +1,227 @@
+# Scope | component | source-root:relative-file (optional #first-last, inclusive)
+aarch64-darwin|core-foundation-0.10.1|vendor:core-foundation-0.10.1/src/array.rs#1-2
+aarch64-darwin|core-foundation-0.10.1|vendor:core-foundation-0.10.1/src/characterset.rs#1-2
+aarch64-darwin|core-foundation-0.10.1|vendor:core-foundation-0.10.1/src/error.rs#1-2
+aarch64-darwin|core-foundation-sys-0.8.7|vendor:core-foundation-sys-0.8.7/src/array.rs#1-2
+aarch64-darwin|core-foundation-sys-0.8.7|vendor:core-foundation-sys-0.8.7/src/attributed_string.rs#1-2
+aarch64-darwin|core-foundation-sys-0.8.7|vendor:core-foundation-sys-0.8.7/src/bag.rs#1-2
+aarch64-darwin|core-foundation-sys-0.8.7|vendor:core-foundation-sys-0.8.7/src/characterset.rs#1-2
+aarch64-darwin|core-foundation-sys-0.8.7|vendor:core-foundation-sys-0.8.7/src/error.rs#1-2
+aarch64-darwin|system-configuration-0.8.0|vendor:system-configuration-0.8.0/src/dynamic_store.rs#1-1
+aarch64-darwin|system-configuration-sys-0.6.0|vendor:system-configuration-sys-0.6.0/src/lib.rs#1-1
+aarch64-linux|GCC 16.2.0 AArch64 CPU detection and out-of-line atomics|project:@gcc-arm-lse#1-24 project:@gcc-arm-lse-init#1-24 project:@gcc-arm-cpu#1-23
+aarch64-linux|musl 1.2.6|musl:src/string/aarch64/memcpy.S#4-5
+all|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/asn1/asn1_lib.c#1-2
+all|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/asn1/posix_time.c#1-2
+all|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/asn1/posix_time.c#70-72
+all|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/bio/bio_addr.c#1-2
+all|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/bio/pair.c#1-2
+all|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/bio/socket_helper.c#1-2
+all|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/blake2/blake2.c#1-2
+all|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/bn_extra/bn_asn1.c#1-2
+all|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/bytestring/asn1_compat.c#1-2
+all|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/bytestring/unicode.c#1-2
+all|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/chacha/chacha.c#4-4
+all|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/cipher_extra/cts.c#1-2
+all|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/cipher_extra/e_aes_cbc_hmac_sha1.c#1-2
+all|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/cipher_extra/e_aes_cbc_hmac_sha256.c#1-2
+all|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/cipher_extra/e_aesctrhmac.c#1-2
+all|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/cipher_extra/tls_cbc.c#1-2
+all|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/decrepit/cast/cast.c#1-2
+all|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/decrepit/dh/dh_decrepit.c#1-2
+all|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/decrepit/obj/obj_decrepit.c#1-2
+all|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/dh_extra/dh_asn1.c#2-3
+all|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/dh_extra/params.c#1-2
+all|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/dsa/dsa.c#1-3
+all|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/ec_extra/ec_asn1.c#2-3
+all|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/ec_extra/ec_derive.c#1-2
+all|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/ec_extra/hash_to_curve.c#1-2
+all|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/ecdh_extra/ecdh_extra.c#1-11
+all|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/ecdsa_extra/ecdsa_asn1.c#1-2
+all|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/err/err.c#1-3
+all|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/evp_extra/p_dh.c#1-2
+all|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/evp_extra/p_dh_asn1.c#1-2
+all|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/evp_extra/p_hmac_asn1.c#2-3
+all|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/evp_extra/p_kem_asn1.c#1-2
+all|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/evp_extra/print.c#1-2
+all|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/evp_extra/scrypt.c#1-2
+all|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/ex_data.c#1-3
+all|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/ocsp/ocsp_asn.c#1-2
+all|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/ocsp/ocsp_extension.c#1-4
+all|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/ocsp/ocsp_http.c#1-2
+all|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/ocsp/ocsp_http.c#4-5
+all|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/ocsp/ocsp_print.c#1-2
+all|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/pem/pem_all.c#1-3
+all|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/pem/pem_x509.c#2-3
+all|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/pkcs8/p5_pbev2.c#2-3
+all|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/pkcs8/pkcs8.c#2-3
+all|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/poly1305/poly1305_arm.c#4-5
+all|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/refcount_win.c#1-2
+all|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/rsa_extra/rsa_print.c#1-2
+all|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/x509/v3_alt.c#2-3
+all|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/x509/v3_conf.c#2-3
+all|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/x509/v3_crld.c#2-3
+all|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/x509/v3_ncons.c#2-3
+all|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/x509/x509_vpm.c#2-3
+all|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/x509/x_algor.c#2-3
+all|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/x509/x_spki.c#5-5
+all|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/third_party/jitterentropy/jitterentropy-library/src/jitterentropy-base.c#4-29
+all|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/third_party/jitterentropy/jitterentropy-library/src/jitterentropy-gcd.c#3-19
+all|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/third_party/jitterentropy/jitterentropy-library/src/jitterentropy-noise.c#3-18
+all|PeerUnlock 0.1.0|project:LICENSE-MIT project:LICENSE-APACHE
+all|Rust 1.99.1 (standard library, core, alloc and panic runtimes)|project:@rust-COPYRIGHT project:@rust-LICENSE-MIT project:@rust-LICENSE-APACHE
+all|Rust backtrace 0.3.76|std:backtrace/LICENSE-MIT
+all|Rust compiler-builtins 0.1.160|std:compiler-builtins/LICENSE.txt project:@compiler-rt-license project:@compiler-rt-credits
+all|Rust compiler-builtins libm|std:compiler-builtins/libm/LICENSE.txt
+all|Rust compiler-builtins libm|std:compiler-builtins/libm/src/math/acos.rs#4-10
+all|Rust compiler-builtins libm|std:compiler-builtins/libm/src/math/acosf.rs#7-13
+all|Rust compiler-builtins libm|std:compiler-builtins/libm/src/math/approx/cbrtf64.rs#4-12
+all|Rust compiler-builtins libm|std:compiler-builtins/libm/src/math/atan2.rs#4-11
+all|Rust compiler-builtins libm|std:compiler-builtins/libm/src/math/cbrt.rs#3-4
+all|Rust compiler-builtins libm|std:compiler-builtins/libm/src/math/cos.rs#4-10
+all|Rust compiler-builtins libm|std:compiler-builtins/libm/src/math/exp.rs#4-9
+all|Rust compiler-builtins libm|std:compiler-builtins/libm/src/math/exp2.rs#3-25
+all|Rust compiler-builtins libm|std:compiler-builtins/libm/src/math/hypot.rs#3-5
+all|Rust compiler-builtins libm|std:compiler-builtins/libm/src/math/k_cos.rs#4-10
+all|Rust compiler-builtins libm|std:compiler-builtins/libm/src/math/k_tan.rs#4-9
+all|Rust compiler-builtins libm|std:compiler-builtins/libm/src/math/k_tanf.rs#4-9
+all|Rust compiler-builtins libm|std:compiler-builtins/libm/src/math/rem_pio2.rs#4-12
+all|Rust core Unicode data|project:@rust-Unicode-3.0.txt
+all|Rust portable SIMD|std:portable-simd/LICENSE-MIT
+all|Rust standard library: Crossbeam channels|std:std/src/sync/mpmc/mod.rs#114-140
+all|Rust standard library: addr2line-0.27.1|std:vendor/addr2line-0.27.1/LICENSE-APACHE
+all|Rust standard library: adler2-2.0.1|std:vendor/adler2-2.0.1/LICENSE-APACHE
+all|Rust standard library: cfg-if-1.0.4|std:vendor/cfg-if-1.0.4/LICENSE-APACHE
+all|Rust standard library: foldhash-0.2.0|std:vendor/foldhash-0.2.0/LICENSE
+all|Rust standard library: gimli-0.34.0|std:vendor/gimli-0.34.0/LICENSE-APACHE
+all|Rust standard library: hashbrown-0.17.1|std:vendor/hashbrown-0.17.1/LICENSE-APACHE
+all|Rust standard library: libc-0.2.189|std:vendor/libc-0.2.189/LICENSE-APACHE
+all|Rust standard library: memchr-2.8.3|std:vendor/memchr-2.8.3/LICENSE-MIT
+all|Rust standard library: miniz_oxide-0.9.1|std:vendor/miniz_oxide-0.9.1/LICENSE-APACHE.md
+all|Rust standard library: object-0.39.1|std:vendor/object-0.39.1/LICENSE-APACHE
+all|Rust standard library: rustc-demangle-0.1.28|std:vendor/rustc-demangle-0.1.28/LICENSE-APACHE
+all|Rust stdarch|std:stdarch/LICENSE-APACHE
+all|curve25519-dalek-5.1.0|vendor:curve25519-dalek-5.1.0/src/backend/serial/curve_models.rs#4-5
+all|curve25519-dalek-5.1.0|vendor:curve25519-dalek-5.1.0/src/backend/serial/fiat_u64/field.rs#4-4
+all|curve25519-dalek-5.1.0|vendor:curve25519-dalek-5.1.0/src/backend/serial/scalar_mul/pippenger.rs#4-4
+all|curve25519-dalek-5.1.0|vendor:curve25519-dalek-5.1.0/src/backend/serial/scalar_mul/precomputed_straus.rs#4-4
+all|curve25519-dalek-5.1.0|vendor:curve25519-dalek-5.1.0/src/backend/serial/u64.rs#4-5
+all|curve25519-dalek-5.1.0|vendor:curve25519-dalek-5.1.0/src/backend/vector/ifma/constants.rs#4-4
+all|curve25519-dalek-5.1.0|vendor:curve25519-dalek-5.1.0/src/edwards.rs#4-5
+all|curve25519-dalek-5.1.0|vendor:curve25519-dalek-5.1.0/src/field.rs#4-5
+all|ed25519-dalek-3.0.0|vendor:ed25519-dalek-3.0.0/src/batch.rs#4-4
+all|rustls-webpki-0.103.17|vendor:rustls-webpki-0.103.17/src/cert.rs#1-1
+all|rustls-webpki-0.103.17|vendor:rustls-webpki-0.103.17/src/crl/mod.rs#1-1
+all|rustls-webpki-0.103.17|vendor:rustls-webpki-0.103.17/src/end_entity.rs#1-1
+all|rustls-webpki-0.103.17|vendor:rustls-webpki-0.103.17/src/subject_name/dns_name.rs#1-1
+all|rustls-webpki-0.103.17|vendor:rustls-webpki-0.103.17/src/subject_name/mod.rs#1-1
+all|rustls-webpki-0.103.17|vendor:rustls-webpki-0.103.17/src/time.rs#1-1
+all|seize-0.5.1|vendor:seize-0.5.1/src/raw/tls/mod.rs#1-7
+all|spin-0.10.1|vendor:spin-0.10.1/src/barrier.rs#7-8
+all|subtle-2.6.1|vendor:subtle-2.6.1/src/lib.rs#4-4
+all|untrusted-0.9.0|vendor:untrusted-0.9.0/src/input.rs#1-1
+arm64|AWS-LC 5.12.0 generated assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/chacha/asm/chacha-armv8.pl#2-8
+arm64|AWS-LC 5.12.0 generated assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/cipher_extra/asm/chacha20_poly1305_armv8.pl#3-4
+arm64|AWS-LC 5.12.0 generated assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/fipsmodule/aes/asm/aesv8-armx.pl#2-8
+arm64|AWS-LC 5.12.0 generated assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/fipsmodule/aes/asm/vpaes-armv8.pl#2-3
+arm64|AWS-LC 5.12.0 generated assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/fipsmodule/bn/asm/armv8-mont.pl#2-8
+arm64|AWS-LC 5.12.0 generated assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/fipsmodule/bn/asm/bn-armv8.pl#2-3
+arm64|AWS-LC 5.12.0 generated assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/fipsmodule/ec/asm/p256-armv8-asm.pl#2-8
+arm64|AWS-LC 5.12.0 generated assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/fipsmodule/ec/asm/p256_beeu-armv8-asm.pl#1-2
+arm64|AWS-LC 5.12.0 generated assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/fipsmodule/md5/asm/md5-armv8.pl#2-4
+arm64|AWS-LC 5.12.0 generated assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/fipsmodule/modes/asm/aesv8-gcm-armv8-unroll8.pl#2-8
+arm64|AWS-LC 5.12.0 generated assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/fipsmodule/modes/asm/aesv8-gcm-armv8.pl#3-9
+arm64|AWS-LC 5.12.0 generated assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/fipsmodule/modes/asm/ghash-neon-armv8.pl#2-7
+arm64|AWS-LC 5.12.0 generated assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/fipsmodule/modes/asm/ghashv8-armx.pl#2-8
+arm64|AWS-LC 5.12.0 generated assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/fipsmodule/sha/asm/keccak1600-armv8.pl#2-7
+arm64|AWS-LC 5.12.0 generated assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/fipsmodule/sha/asm/sha512-armv8.pl#2-7
+arm64|AWS-LC 5.12.0 generated assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/test/asm/trampoline-armv8.pl#2-4
+arm64|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/fipsmodule/ml_dsa/mldsa/native/aarch64/src/mldsa_intt_aarch64_asm.S#1-6
+arm64|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/fipsmodule/ml_dsa/mldsa/native/aarch64/src/mldsa_pointwise_montgomery_aarch64_asm.S#1-2
+arm64|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/fipsmodule/ml_dsa/mldsa/native/aarch64/src/mldsa_poly_caddq_aarch64_asm.S#2-3
+arm64|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/fipsmodule/ml_dsa/mldsa/native/aarch64/src/mldsa_polyz_unpack_17_aarch64_asm.S#2-4
+arm64|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/fipsmodule/ml_kem/mlkem/native/aarch64/src/mlkem_intt_aarch64_asm.S#1-5
+arm64|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/fipsmodule/ml_kem/mlkem/native/aarch64/src/mlkem_polyvec_basemul_acc_montgomery_cached_k2_aarch64_asm.S#2-3
+arm64|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/generated-src/linux-aarch64/crypto/fipsmodule/sha256-armv8.S#7-8
+arm64|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/third_party/s2n-bignum/s2n-bignum-imported/arm/aes-xts/aes_xts_decrypt.S#1-2
+arm64|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/third_party/s2n-bignum/s2n-bignum-imported/arm/mldsa/mldsa_caddq.S#1-3
+arm64|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/third_party/s2n-bignum/s2n-bignum-imported/arm/mldsa/mldsa_intt.S#1-6
+arm64|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/third_party/s2n-bignum/s2n-bignum-imported/arm/mldsa/mldsa_rej_uniform_VARIABLE_TIME.S#1-4
+arm64|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/third_party/s2n-bignum/s2n-bignum-imported/arm/sha3/sha3_keccak2_f1600.S#1-5
+linux|GCC 16.2.0 startup and runtime objects|project:@gcc-startup#1-25 project:@gcc-libgcc#3-24 project:@gcc-gpl project:@gcc-exception
+linux|LLVM libunwind (Rust and Nixpkgs runtime sources)|project:@unwind-license project:@llvm-unwind
+linux|musl 1.2.6|musl:COPYRIGHT
+linux|musl 1.2.6|musl:src/complex/__cexp.c#3-25
+linux|musl 1.2.6|musl:src/complex/catan.c#3-15
+linux|musl 1.2.6|musl:src/complex/ccosh.c#3-25
+linux|musl 1.2.6|musl:src/complex/csqrt.c#3-25
+linux|musl 1.2.6|musl:src/complex/ctanh.c#3-25
+linux|musl 1.2.6|musl:src/crypt/crypt_blowfish.c#15-47
+linux|musl 1.2.6|musl:src/crypt/crypt_des.c#21-53
+linux|musl 1.2.6|musl:src/crypt/crypt_md5.c#12-12
+linux|musl 1.2.6|musl:src/crypt/crypt_md5.c#156-178
+linux|musl 1.2.6|musl:src/crypt/crypt_sha256.c#1-8
+linux|musl 1.2.6|musl:src/crypt/crypt_sha256.c#16-16
+linux|musl 1.2.6|musl:src/crypt/crypt_sha512.c#1-8
+linux|musl 1.2.6|musl:src/crypt/crypt_sha512.c#16-16
+linux|musl 1.2.6|musl:src/math/__cos.c#4-10
+linux|musl 1.2.6|musl:src/math/__cosdf.c#8-14
+linux|musl 1.2.6|musl:src/math/__cosl.c#5-12
+linux|musl 1.2.6|musl:src/math/__rem_pio2.c#4-12
+linux|musl 1.2.6|musl:src/math/__rem_pio2l.c#4-13
+linux|musl 1.2.6|musl:src/math/__tan.c#4-9
+linux|musl 1.2.6|musl:src/math/__tanl.c#5-11
+linux|musl 1.2.6|musl:src/math/atan2.c#4-11
+linux|musl 1.2.6|musl:src/math/cbrt.c#4-12
+linux|musl 1.2.6|musl:src/math/cbrtl.c#4-15
+linux|musl 1.2.6|musl:src/math/exp.c#4-5
+linux|musl 1.2.6|musl:src/math/exp2f.c#4-5
+linux|musl 1.2.6|musl:src/math/exp2l.c#3-25
+linux|musl 1.2.6|musl:src/math/fmaf.c#3-25
+linux|musl 1.2.6|musl:src/misc/fmtmsg.c#1-2
+linux|musl 1.2.6|musl:src/regex/regcomp.c#4-28
+linux|musl 1.2.6|musl:src/stdlib/qsort.c#1-19
+x86_64-linux|AWS-LC 5.12.0 generated assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/chacha/asm/chacha-x86_64.pl#2-8
+x86_64-linux|AWS-LC 5.12.0 generated assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/cipher_extra/asm/aes128gcmsiv-x86_64.pl#3-5
+x86_64-linux|AWS-LC 5.12.0 generated assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/cipher_extra/asm/aesni-sha1-x86_64.pl#2-8
+x86_64-linux|AWS-LC 5.12.0 generated assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/cipher_extra/asm/aesni-sha256-x86_64.pl#2-8
+x86_64-linux|AWS-LC 5.12.0 generated assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/cipher_extra/asm/chacha20_poly1305_x86_64.pl#3-4
+x86_64-linux|AWS-LC 5.12.0 generated assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/fipsmodule/aes/asm/aesni-x86_64.pl#2-8
+x86_64-linux|AWS-LC 5.12.0 generated assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/fipsmodule/aes/asm/aesni-xts-avx512.pl#2-3
+x86_64-linux|AWS-LC 5.12.0 generated assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/fipsmodule/aes/asm/vpaes-x86_64.pl#2-3
+x86_64-linux|AWS-LC 5.12.0 generated assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/fipsmodule/bn/asm/rsaz-2k-avx512.pl#1-5
+x86_64-linux|AWS-LC 5.12.0 generated assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/fipsmodule/bn/asm/rsaz-3k-avx512.pl#1-5
+x86_64-linux|AWS-LC 5.12.0 generated assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/fipsmodule/bn/asm/rsaz-avx2.pl#2-6
+x86_64-linux|AWS-LC 5.12.0 generated assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/fipsmodule/bn/asm/x86_64-mont.pl#2-8
+x86_64-linux|AWS-LC 5.12.0 generated assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/fipsmodule/bn/asm/x86_64-mont5.pl#2-8
+x86_64-linux|AWS-LC 5.12.0 generated assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/fipsmodule/ec/asm/p256-x86_64-asm.pl#2-11
+x86_64-linux|AWS-LC 5.12.0 generated assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/fipsmodule/ec/asm/p256_beeu-x86_64-asm.pl#1-8
+x86_64-linux|AWS-LC 5.12.0 generated assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/fipsmodule/md5/asm/md5-x86_64.pl#6-6
+x86_64-linux|AWS-LC 5.12.0 generated assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/fipsmodule/modes/asm/aesni-gcm-avx512.pl#1-3
+x86_64-linux|AWS-LC 5.12.0 generated assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/fipsmodule/modes/asm/aesni-gcm-x86_64.pl#2-8
+x86_64-linux|AWS-LC 5.12.0 generated assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/fipsmodule/modes/asm/ghash-ssse3-x86_64.pl#2-4
+x86_64-linux|AWS-LC 5.12.0 generated assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/fipsmodule/modes/asm/ghash-x86_64.pl#2-8
+x86_64-linux|AWS-LC 5.12.0 generated assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/fipsmodule/rand/asm/rdrand-x86_64.pl#3-4
+x86_64-linux|AWS-LC 5.12.0 generated assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/fipsmodule/sha/asm/sha1-x86_64.pl#2-8
+x86_64-linux|AWS-LC 5.12.0 generated assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/fipsmodule/sha/asm/sha512-x86_64.pl#2-8
+x86_64-linux|AWS-LC 5.12.0 generated assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/test/asm/trampoline-x86_64.pl#2-4
+x86_64-linux|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/fipsmodule/ml_dsa/mldsa/native/x86_64/src/mldsa_intt_avx2_asm.S#16-18
+x86_64-linux|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/fipsmodule/ml_dsa/mldsa/native/x86_64/src/mldsa_intt_avx2_asm.S#2-4
+x86_64-linux|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/fipsmodule/ml_dsa/mldsa/native/x86_64/src/mldsa_nttunpack_avx2_asm.S#16-18
+x86_64-linux|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/fipsmodule/ml_dsa/mldsa/native/x86_64/src/mldsa_pointwise_acc_l4_avx2_asm.S#2-3
+x86_64-linux|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/fipsmodule/ml_dsa/mldsa/native/x86_64/src/mldsa_poly_decompose_32_avx2_asm.S#15-22
+x86_64-linux|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/fipsmodule/ml_dsa/mldsa/native/x86_64/src/mldsa_poly_decompose_88_avx2_asm.S#15-22
+x86_64-linux|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/fipsmodule/ml_kem/mlkem/native/x86_64/src/mlkem_intt_avx2_asm.S#2-3
+x86_64-linux|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/fipsmodule/ml_kem/mlkem/native/x86_64/src/mlkem_intt_avx2_asm.S#20-28
+x86_64-linux|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/fipsmodule/ml_kem/mlkem/native/x86_64/src/mlkem_ntt_avx2_asm.S#20-24
+x86_64-linux|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/fipsmodule/ml_kem/mlkem/native/x86_64/src/mlkem_nttfrombytes_avx2_asm.S#15-17
+x86_64-linux|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/fipsmodule/ml_kem/mlkem/native/x86_64/src/mlkem_reduce_avx2_asm.S#15-23
+x86_64-linux|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypto/hrss/asm/poly_rq_mul.S#1-3
+x86_64-linux|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/third_party/s2n-bignum/s2n-bignum-imported/x86_att/curve25519/bignum_madd_n25519.S#1-2
+x86_64-linux|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/third_party/s2n-bignum/s2n-bignum-imported/x86_att/mldsa/mldsa_caddq.S#1-2
+x86_64-linux|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/third_party/s2n-bignum/s2n-bignum-imported/x86_att/mldsa/mldsa_caddq.S#17-18
+x86_64-linux|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/third_party/s2n-bignum/s2n-bignum-imported/x86_att/mldsa/mldsa_nttunpack.S#13-22
+x86_64-linux|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/third_party/s2n-bignum/s2n-bignum-imported/x86_att/mldsa/mldsa_rej_uniform_VARIABLE_TIME.S#16-28
+x86_64-linux|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/third_party/s2n-bignum/s2n-bignum-imported/x86_att/mldsa/mldsa_rej_uniform_eta2_VARIABLE_TIME.S#1-3
+x86_64-linux|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/third_party/s2n-bignum/s2n-bignum-imported/x86_att/sha3/sha3_keccak_f1600.S#1-3
+x86_64-linux|musl 1.2.6|musl:src/setjmp/x86_64/longjmp.s#1-1
