@@ -1,6 +1,8 @@
 # 33. Release preparation and publication infrastructure
 
-**Ready for the maintainer’s v0.1.0 tag decision.** The maintainer confirmed that comprehensive qualification passed on both the locked baseline and published NixOS 26.11 for the preflight of `99ab5762fb18347c2c837c3830eed2c9748d74ae`. The full native dispatch verified the development identity and approved notices in all five downloads. The preflight identified no remaining release blocker. [Final preflight](#final-preflight)
+**v0.1.0 was published on 5 December 2026 as the regular latest release.** The maintainer promoted the verified draft after the tag workflow stopped. An independent anonymous download of the manifest and all five archives matched the original staging receipt. [Final publication and manual recovery](#final-publication-and-manual-recovery)
+
+The maintainer confirmed that comprehensive qualification passed on both the locked baseline and published NixOS 26.11 for the preflight of `99ab5762fb18347c2c837c3830eed2c9748d74ae`. The full native dispatch verified the development identity and approved notices in all five downloads. The preflight identified no remaining release blocker. [Final preflight](#final-preflight)
 
 The final corrections began at clean `b53681203bcb8c44f1a890327a9239ca2e3e6054`. The original preparation began at `fcbe4ce2911c24f88ae66dd1788cd5cc8071f39e`. At that time the checkout and public GitHub listings showed no v0.1.0 tag or public release. A private draft is visible to the publication job using the repository token.
 
@@ -18,7 +20,7 @@ The protected upstream tag push authorizes the public transition after qualifica
 
 The publish job uses a temporary repository token with `contents: write` and `actions: read`. The native jobs have read-only contents permission. Downloaded programs run there. The publisher treats downloads as data, checks the exact file set and sorted manifest, and refuses an existing release or draft. Both before staging and before promotion it resolves the canonical workflow ID and verifies the active tag-push attempt, the six successful native jobs and successful checksum job. The eighth job is the running publisher itself. The handoff binds the five archive IDs, manifest ID and digest to this attempt. [CI workflow](../.github/workflows/ci.yml) · [Checksum collector](../tools/ci/candidate.py)
 
-Staging records the annotated tag object, peeled SHA, run and attempt, artifact IDs, release ID and six asset IDs and digests. The publisher reads the uploaded receipt by its immutable ID, validates its run, digest and ZIP membership, and checks it against the staged receipt. It rechecks the live tag, title, notes, draft classification and exact uploaded assets before the regular/latest PATCH. It checks public state, the latest pointer and then all six anonymous downloads. Failed uploads can leave a private draft. A lost PATCH response or failed download calls for inspection of the public state and receipt. There is no automatic deletion, replacement or retry of publication. [Release helper](../tools/ci/release.py) · [Recovery procedure](../docs/RELEASING.md#failure-and-recovery)
+In the tagged implementation, staging recorded the annotated tag object, peeled SHA, run and attempt, artifact IDs, release ID and six asset IDs and digests. Before promotion, the publisher required an immediate REST lookup and download of its own receipt artifact. Promotion also required checks of the live tag, title, notes, draft classification and exact uploaded assets before the regular/latest PATCH. Subsequent checks covered public state, the latest pointer and all six anonymous downloads. [Tagged release helper](https://github.com/peerunlock/peerunlock/blob/v0.1.0/tools/ci/release.py) · [Same-job correction](#same-job-publication-receipt-correction)
 
 ## Package version and executable identity
 
@@ -125,3 +127,36 @@ The maintainer confirmed a successful comprehensive `nix flake check -L` followi
 The maintainer also confirmed that `nix run .#qualify -- run stable-26.11 --confirm-release` passed, completing published NixOS 26.11 qualification for this preflight. The confirmation supplied the command and result. The stable run’s resolved Nixpkgs SHA and release artifact URL remain unrecorded. [Release procedure](../docs/RELEASING.md#before-authorizing-the-tag)
 
 The advisory and notice reviews identified no blocker for the five candidate downloads within the documented platform limits. Upstream `main` still pointed at the reviewed commit when checked. The local and upstream tag listings had no `v0.1.0`, and the public releases list was empty. The maintainer owns the tag decision. An authorized tag push will produce its own bare `0.1.0` executable receipts, manifest and public download verification. Those results belong to the tag attempt. [Publication and recovery](../docs/RELEASING.md)
+
+## Final publication and manual recovery
+
+The upstream annotated tag `v0.1.0` resolves to tag object `d1340344ad8dafff8c842038a79f5063fd2380b5` and commit `959981f267f26ac5c98270a6385e4d427caff89d`. Both match the receipt and the local tag. Tag-push run **47574276591**, attempt **1**, passed three native builds, three fresh-runner verifications and the checksum job. The publisher staged and verified the six assets and uploaded its recovery receipt. The promotion step failed and Actions skipped anonymous download verification. The public job record identifies the failed step but supplies no underlying REST error. [Tag ref](https://api.github.com/repos/peerunlock/peerunlock/git/ref/tags/v0.1.0) · [Tag object](https://api.github.com/repos/peerunlock/peerunlock/git/tags/d1340344ad8dafff8c842038a79f5063fd2380b5) · [Publisher job](https://github.com/peerunlock/peerunlock/actions/runs/47574276591/job/145846468201)
+
+The maintainer confirmed verification of the upstream tag, the draft manifest and all five archives before manually publishing the existing draft. GitHub records publication at **2026-12-05 22:19:14 UTC**. Independent anonymous reads of the tag release and latest-release endpoints both returned ID **470693603**, tag `v0.1.0`, `draft=false` and `prerelease=false`. The public title matched the tagged source and the notes matched after normalizing CRLF line endings. All six assets were in the uploaded state with the IDs and digests in the original receipt. [Public release](https://github.com/peerunlock/peerunlock/releases/tag/v0.1.0) · [Release by tag](https://api.github.com/repos/peerunlock/peerunlock/releases/tags/v0.1.0) · [Latest release](https://api.github.com/repos/peerunlock/peerunlock/releases/latest)
+
+The recovered `draft-47574276591-1` ZIP (artifact **15955422886**, 680 bytes) matched GitHub’s recorded SHA-256 `c956dd84327f28ae2395d0e31e7665a5dffb9a3f49d74ab7e8330fbfa228a7a0`. Its sole member was the original 1,056-byte `draft.json`, SHA-256 `0bfde14d6de5ff22a3dfb0b1e99769c1066fff0ff9d4a3830fc0c42c0ad67019`, measured at recovery. The release helper’s `verify-downloads` command used this JSON to verify six fresh anonymous HTTPS downloads, including the manifest’s own digest and its exact sorted contents. A separate check matched the maintainer’s local copies and the tag run’s six input artifacts to the same receipt. [Receipt artifact metadata](https://api.github.com/repos/peerunlock/peerunlock/actions/artifacts/15955422886) · [Run artifacts](https://api.github.com/repos/peerunlock/peerunlock/actions/runs/47574276591/artifacts)
+
+| Verified public download | Actions input ID | Release asset ID | SHA-256 |
+| --- | ---: | ---: | --- |
+| `SHA256SUMS` | 15955268258 | 838433760 | `234de839167aa1ce35a2accbbd5467550db346a4d2d3e9b5e547265470fd0e54` |
+| `peerunlock-v0.1.0-aarch64-darwin.zip` | 15955727684 | 838433494 | `2b515a5743b83f9ee3937c64f6a96c4c9723c4ef2b92fb3631fe99c1afc02783` |
+| `peerunlock-v0.1.0-aarch64-linux-musl.tar.gz` | 15955822049 | 838433537 | `66688b2518182ee26bae0844833801067b85acb15b8dc625669dfa39b24f72ce` |
+| `peerunlock-v0.1.0-x86_64-linux-musl.tar.gz` | 15955373485 | 838433593 | `87f874faabdaa03ddfee1f7b3175941fe90c7dd42ae1b05054c9efd27710f6ad` |
+| `peerunlockd-v0.1.0-aarch64-linux-musl.tar.gz` | 15955627383 | 838433657 | `8452bb9b2371eb01c0e72ad34c66e17f5b5478e1515ccd22473a6d4bb3816f23` |
+| `peerunlockd-v0.1.0-x86_64-linux-musl.tar.gz` | 15956175985 | 838433716 | `81b4e21b712f76ccc5004489e797ed8cf67c7aea7e1d8ab8c08dd8a0038ba907` |
+
+The five executables in the receipt-matched archives had the following digests. Each archived `LICENSES.txt` matched its platform’s approved digest above. The tag attempt’s fresh native verifiers checked the release version on their respective platforms. The closure inspection hashed archive members without executing them. [Native job results](https://api.github.com/repos/peerunlock/peerunlock/actions/runs/47574276591/attempts/1/jobs)
+
+| Program | Platform | Executable SHA-256 |
+| --- | --- | --- |
+| `peerunlock` | `aarch64-darwin` | `112295a7079a428e728c82c64a1c01a3e3254aeb85d79d199fb171d117901d4b` |
+| `peerunlock` | `aarch64-linux` | `56e65d4a094810ab8d1ed65d5aea4fb14bdcb96200c2004af8ff965d05228bc8` |
+| `peerunlock` | `x86_64-linux` | `87acf628231152c9b3bf6919dc6652cff839ae1133e82540ed6f06f1fd4209df` |
+| `peerunlockd` | `aarch64-linux` | `642679f6e1dc27679cfa377b7e5f28a36b4324e906265de3f04673772cd42510` |
+| `peerunlockd` | `x86_64-linux` | `9b67193b63a0cf388c15243e1aeeb4e2cc597c6ba9f7a8685296638cb08f72ed` |
+
+## Same-job publication receipt correction
+
+The proposed correction uses the SHA-256 of the verified JSON bytes emitted by staging. Promotion requires a successful receipt upload, a positive artifact ID and a ZIP digest. The job summary records both the recovery artifact identity and the separate local JSON digest. The publisher hashes and parses the same local bytes, then checks the workflow attempt, six input artifact IDs, tag, release state and live asset identities and digests before issuing the PATCH. The artifact service retains the ZIP for recovery. The same-job path performs no receipt artifact lookup or download. [Workflow](../.github/workflows/ci.yml) · [Release helper](../tools/ci/release.py) · [Release procedure](../docs/RELEASING.md)
+
+Local regression results were **15/15 publication tests** and **11/11 candidate tests**. Actionlint 1.7.12 passed on the publication workflow, and `git diff --check` passed. The publication fixtures exercise failed and skipped receipt uploads, missing or malformed recovery outputs, changed local JSON bytes, changed live drafts and anonymous download failures. The v0.1.0 tag attempt ran the original publisher. Validation of the proposed change used the offline publication fixtures. [Publication tests](../nix/tests/publication.py)

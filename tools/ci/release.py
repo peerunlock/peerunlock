@@ -1,6 +1,5 @@
 """Stage, verify and publish the qualified files inside the authorized tag run."""
 import hashlib
-import io
 import json
 import os
 from pathlib import Path
@@ -9,7 +8,6 @@ import subprocess
 import sys
 import tempfile
 import tomllib
-import zipfile
 
 from candidate import SYSTEMS, filenames, manifest_text, require, sha256
 
@@ -136,7 +134,9 @@ def stage():
     receipt = dict(release=rid, revision=revision, tag_object=tag_object, run=number(env["GITHUB_RUN_ID"]),
                    attempt=number(env["GITHUB_RUN_ATTEMPT"]), actions_artifact_ids=verified_ids, assets=assets)
     check_release(receipt)
-    (temp / "draft.json").write_text(json.dumps(receipt))
+    data = json.dumps(receipt).encode()
+    (temp / "draft.json").write_bytes(data)
+    return hashlib.sha256(data).hexdigest()
 
 
 def check_run(run, workflow, revision):
@@ -166,27 +166,25 @@ def check_qualification(revision):
 
 def staged_receipt():
     env = os.environ
-    aid, run_id = number(env["RECEIPT_ID"]), number(env["GITHUB_RUN_ID"])
-    artifact = api(f"actions/artifacts/{aid}")
-    require(artifact["id"] == aid and not artifact["expired"]
-            and artifact["name"] == f'draft-{run_id}-{env["GITHUB_RUN_ATTEMPT"]}'
-            and artifact["workflow_run"]["id"] == run_id and artifact["workflow_run"]["head_sha"] == env["GITHUB_SHA"],
-            "unexpected draft receipt artifact or attempt")
-    data = gh(f"repos/{REPO}/actions/artifacts/{aid}/zip")
-    require("sha256:" + hashlib.sha256(data).hexdigest() == artifact["digest"], "draft receipt digest mismatch")
-    with zipfile.ZipFile(io.BytesIO(data)) as archive:
-        require(archive.namelist() == ["draft.json"], "unexpected draft receipt files")
-        receipt = json.loads(archive.read("draft.json"))
-    require(receipt == read_receipt(), "uploaded receipt differs from staged receipt")
-    return receipt
+    require(env["RECEIPT_UPLOAD_OUTCOME"] == "success", "draft receipt upload failed")
+    artifact_id = number(env["RECEIPT_ID"])
+    artifact_digest = env["RECEIPT_ARTIFACT_SHA256"]
+    require(re.fullmatch(r"[0-9a-f]{64}", artifact_digest), "invalid receipt artifact digest")
+    digest = env["DRAFT_JSON_SHA256"]
+    with open(env["GITHUB_STEP_SUMMARY"], "a") as summary:
+        print(f"Staged draft.json SHA-256: `{digest}`", file=summary)
+        print(f"\nRecovery artifact ID: `{artifact_id}` (ZIP SHA-256: `{artifact_digest}`)", file=summary)
+    data = (Path(env["RUNNER_TEMP"]) / "draft.json").read_bytes()
+    require(hashlib.sha256(data).hexdigest() == digest, "staged draft.json digest mismatch")
+    return json.loads(data)
 
 
 def publish():
     ids = handoff()
+    receipt = staged_receipt()
     revision = source()
     require(revision == os.environ["GITHUB_SHA"], "checkout differs from native run")
     check_qualification(revision)
-    receipt = staged_receipt()
     require((receipt["revision"], receipt["run"], receipt["attempt"], receipt["actions_artifact_ids"]) ==
             (revision, number(os.environ["GITHUB_RUN_ID"]), number(os.environ["GITHUB_RUN_ATTEMPT"]), ids),
             "draft receipt provenance mismatch")
@@ -225,7 +223,7 @@ if __name__ == "__main__":
     if command == "handoff":
         print("ids=" + ",".join(map(str, handoff())))
     elif command == "stage":
-        stage()
+        print("digest=" + stage())
     elif command == "publish":
         publish()
     elif command == "verify-downloads":

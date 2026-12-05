@@ -9,7 +9,6 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
-import zipfile
 from unittest.mock import patch
 
 sys.path.insert(0, os.environ.get("CI_TOOLS", str(Path(__file__).resolve().parents[2] / "tools/ci")))
@@ -52,6 +51,8 @@ class PublicationTest(unittest.TestCase):
         self.enterContext(patch.dict(os.environ, GITHUB_REPOSITORY=release.REPO, GITHUB_REF=release.REF,
                                      GITHUB_EVENT_NAME="push", IDENTIFIER=release.TAG, OFFICIAL_RELEASE="true", GITHUB_RUN_ATTEMPT="1",
                                      CHECKSUM_ATTEMPT="1", ARCHIVE_IDS="11,12,13,14,15", SUMS_ID="16", RECEIPT_ID="71",
+                                     RECEIPT_UPLOAD_OUTCOME="success", RECEIPT_ARTIFACT_SHA256="d" * 64,
+                                     GITHUB_STEP_SUMMARY=str(Path(temp.name) / "summary"),
                                      SUMS_DIGEST=release.sha256(sums), GITHUB_SHA=self.sha, GITHUB_RUN_ID="41",
                                      RUNNER_TEMP=temp.name))
         self.enterContext(patch.object(release, "git", side_effect=self.git))
@@ -117,10 +118,6 @@ class PublicationTest(unittest.TestCase):
         elif path == "releases/latest":
             self.assertFalse(self.draft["draft"])
             data = self.draft
-        elif path == "actions/artifacts/71":
-            data = self.meta
-        elif path == "actions/artifacts/71/zip":
-            return self.zip
         elif path == "actions/runs/41":
             data = self.run
         elif path == "actions/workflows/ci.yml":
@@ -133,20 +130,19 @@ class PublicationTest(unittest.TestCase):
         return json.dumps(data).encode()
 
     def stage(self):
-        release.stage()
+        digest = release.stage()
+        self.assertEqual(digest, hashlib.sha256(Path("draft.json").read_bytes()).hexdigest())
+        os.environ["DRAFT_JSON_SHA256"] = digest
         self.assertEqual(self.writes, ["create draft", *release.NAMES, "SHA256SUMS"])
-        buffer = io.BytesIO()
-        with zipfile.ZipFile(buffer, "w") as archive:
-            archive.write("draft.json")
-        self.zip = buffer.getvalue()
-        self.meta = dict(id=71, name="draft-41-1", workflow_run=dict(id=41, head_sha=self.sha),
-                         expired=False, digest="sha256:" + hashlib.sha256(self.zip).hexdigest())
         self.assertEqual(release.read_receipt()["actions_artifact_ids"], [11, 12, 13, 14, 15, 16])
 
     def test_stage_then_publish(self):
         self.stage()
         self.assertTrue(self.draft["draft"])
         release.publish()
+        summary = Path("summary").read_text()
+        for value in (os.environ["DRAFT_JSON_SHA256"], "71", os.environ["RECEIPT_ARTIFACT_SHA256"]):
+            self.assertIn(f"`{value}`", summary)
         with self.assertRaises(ValueError):
             release.publish()
         self.assertEqual(self.writes.count("publish"), 1)
@@ -179,9 +175,6 @@ class PublicationTest(unittest.TestCase):
                 release.publish()
         with patch.dict(self.jobs, jobs=self.jobs["jobs"][:-2]), self.assertRaisesRegex(ValueError, "incomplete"):
             release.publish()
-        for updates in [dict(id=72), dict(expired=True), dict(name="draft-41-2"), dict(digest="wrong")]:
-            with patch.dict(self.meta, updates), self.assertRaisesRegex(ValueError, "receipt"):
-                release.publish()
         for changes in [dict(actions_artifact_ids=[0]), dict(run=42), dict(attempt=2), dict(revision="other")]:
             receipt = dict(release.read_receipt(), **changes)
             with patch.object(release, "staged_receipt", return_value=receipt), self.assertRaisesRegex(ValueError, "provenance"):
@@ -190,6 +183,25 @@ class PublicationTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "remote tag"):
             release.publish()
         self.assertTrue(self.draft["draft"])
+
+    def test_receipt_upload_must_succeed_and_supply_recovery_outputs(self):
+        self.stage()
+        for changes in [dict(RECEIPT_UPLOAD_OUTCOME="failure"), dict(RECEIPT_UPLOAD_OUTCOME="skipped"),
+                        dict(RECEIPT_ID=""), dict(RECEIPT_ID="0"), dict(RECEIPT_ARTIFACT_SHA256=""),
+                        dict(RECEIPT_ARTIFACT_SHA256="z" * 64)]:
+            with self.subTest(changes=changes), patch.dict(os.environ, changes), self.assertRaises(ValueError):
+                release.publish()
+        self.assertTrue(self.draft["draft"])
+        self.assertNotIn("publish", self.writes)
+
+    def test_local_receipt_must_match_staged_bytes(self):
+        self.stage()
+        path = Path("draft.json")
+        path.write_bytes(path.read_bytes() + b"\n")
+        with self.assertRaisesRegex(ValueError, "draft.json digest mismatch"):
+            release.publish()
+        self.assertTrue(self.draft["draft"])
+        self.assertNotIn("publish", self.writes)
 
     def test_workflow_identity_and_tag_suffix(self):
         self.stage()
@@ -359,6 +371,18 @@ class PublicationTest(unittest.TestCase):
         self.assertNotIn("candidate.py verify", publication)
         self.assertIn("skip-decompress: true", publication)
         self.assertIn("digest-mismatch: error", publication)
+        stage, upload = publication.split("      - id: receipt\n")
+        upload, promote = upload.split("      - name: Publish verified regular release as latest\n")
+        self.assertIn('release.py stage >> "$GITHUB_OUTPUT"', stage)
+        self.assertIn("uses: actions/upload-artifact@", upload)
+        self.assertIn("path: ${{ runner.temp }}/draft.json", upload)
+        self.assertIn("if-no-files-found: error", upload)
+        self.assertNotIn("continue-on-error", upload)
+        for binding in ("DRAFT_JSON_SHA256: ${{ steps.stage.outputs.digest }}",
+                        "RECEIPT_UPLOAD_OUTCOME: ${{ steps.receipt.outcome }}",
+                        "RECEIPT_ID: ${{ steps.receipt.outputs.artifact-id }}",
+                        "RECEIPT_ARTIFACT_SHA256: ${{ steps.receipt.outputs.artifact-digest }}"):
+            self.assertIn(binding, promote)
         commands = [line.strip() for line in publication.splitlines() if "run: python3 -B" in line]
         self.assertEqual([line.split("release.py ")[1].split()[0] for line in commands],
                          ["handoff", "stage", "publish", "verify-downloads"])
