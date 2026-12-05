@@ -24,6 +24,11 @@
           mkPackage = name: pkgs.callPackage ./nix/package.nix { inherit name craneSrc; };
         in
         {
+          release = pkgs.writeShellApplication {
+            name = "release";
+            runtimeInputs = with pkgs; [ curl gh gitMinimal openssh python3 ];
+            text = ''exec python3 -B ${./tools/ci}/maintainer.py "$@"'';
+          };
           qualify = pkgs.writeShellApplication {
             name = "qualify";
             runtimeInputs = with pkgs; [ coreutils curl gitMinimal jq nix ];
@@ -54,6 +59,10 @@
           };
         });
       apps = forAll (system: {
+        release = {
+          type = "app";
+          program = "${self.packages.${system}.release}/bin/release";
+        };
         qualify = {
           type = "app";
           program = "${self.packages.${system}.qualify}/bin/qualify";
@@ -112,6 +121,7 @@
             SMOKE_GUEST = ./nix/tests/smoke-guest.py;
             ENCRYPTED_GUEST = ./nix/tests/encrypted-guest.py;
           } ''
+            ${packages.release}/bin/release --help
             ${packages.qualify}/bin/qualify --help
             ${packages.qualify}/bin/qualify list | LC_ALL=C sort > listed-checks
             diff -u <(printf '%s\n' "$EXPORTED_CHECKS") listed-checks

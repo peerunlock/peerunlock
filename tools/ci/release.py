@@ -23,8 +23,9 @@ def gh(endpoint, *args):
     return subprocess.check_output(["gh", "api", "--hostname", "github.com", endpoint, *args])
 
 
-def api(path, *args):
-    return json.loads(gh(f"repos/{REPO}/{path}", *args))
+def api(path="", *args):
+    endpoint = f"repos/{REPO}/{path}" if path else f"repos/{REPO}"
+    return json.loads(gh(endpoint, *args))
 
 
 def git(*args):
@@ -41,10 +42,14 @@ def release_ids():
     return [r["id"] for page in pages for r in page if r["tag_name"] == TAG]
 
 
+def workspace_tag():
+    version = tomllib.loads(Path("Cargo.toml").read_text())["workspace"]["package"]["version"]
+    return "v" + version
+
+
 def source():
     require(not git("status", "--porcelain"), "expected a clean reviewed checkout")
-    version = tomllib.loads(Path("Cargo.toml").read_text())["workspace"]["package"]["version"]
-    require(TAG == "v" + version, "workspace version differs from release tag")
+    require(TAG == workspace_tag(), "workspace version differs from release tag authorized for draft CI")
     return git("rev-parse", "--verify", "HEAD")
 
 
@@ -89,16 +94,16 @@ def distribution(directory, manifest_digest):
     return hashes
 
 
-def check_draft(receipt):
+def check_release(receipt, *, public=False):
     rid = number(receipt["release"])
     require(release_ids() == [rid], "unexpected existing release or draft")
-    draft = api(f"releases/{rid}")
-    expected = dict(notes(), id=rid)
-    require(all(draft[k] == v for k, v in expected.items()), "draft identity, notes or classification changed")
-    assets = {a["name"]: [a["id"], a["digest"]] for a in draft["assets"] if a["state"] == "uploaded"}
-    require(len(draft["assets"]) == 6 and sorted(assets) == sorted([*NAMES, "SHA256SUMS"])
-            and assets == receipt["assets"], "draft has unexpected asset identities or checksums")
-    return draft
+    record = api(f"releases/{rid}")
+    expected = dict(notes(), id=rid, draft=not public)
+    require(all(record[k] == v for k, v in expected.items()), "release identity, notes or classification changed")
+    assets = {a["name"]: [a["id"], a["digest"]] for a in record["assets"] if a["state"] == "uploaded"}
+    require(len(record["assets"]) == 6 and sorted(assets) == sorted([*NAMES, "SHA256SUMS"])
+            and assets == receipt["assets"], "release has unexpected asset identities or checksums")
+    return record
 
 
 def stage():
@@ -127,19 +132,30 @@ def stage():
         assets[name] = [number(uploaded["id"]), "sha256:" + digest]
     receipt = dict(release=rid, revision=revision, tag_object=tag_object, run=number(env["GITHUB_RUN_ID"]),
                    attempt=number(env["GITHUB_RUN_ATTEMPT"]), actions_artifact_ids=verified_ids, assets=assets)
-    check_draft(receipt)
+    check_release(receipt)
     (temp / "draft.json").write_text(json.dumps(receipt))
 
 
-def inspect_or_publish(artifact_id, publish):
+def check_run(run, workflow, revision):
+    path = workflow["path"]
+    require(path == ".github/workflows/ci.yml" and run["workflow_id"] == workflow["id"]
+            and run["path"] in (path, f"{path}@{TAG}", f"{path}@{REF}"),
+            "unexpected release workflow or ref")
+    require(run["event"] == "push" and run["head_branch"] == TAG and run["head_sha"] == revision,
+            "expected a tagged native CI push for this checkout")
+
+
+def inspect_or_publish(artifact_id, publish, *, public=False, expected_run=None):
+    require(not (public and publish), "release is already public")
     revision = source()
     artifact = api(f"actions/artifacts/{artifact_id}")
     run_id = number(artifact["workflow_run"]["id"])
     run = api(f"actions/runs/{run_id}")
     attempt = number(run["run_attempt"])
-    require(run["event"] == "push" and run["head_branch"] == TAG and run["path"] == ".github/workflows/ci.yml"
-            and run["head_sha"] == revision and run["status"] == "completed" and run["conclusion"] == "success",
-            "expected a successful tagged native CI run for this checkout")
+    if expected_run is not None:
+        require((revision, run_id, attempt) == expected_run, "receipt differs from selected workflow attempt")
+    check_run(run, api("actions/workflows/ci.yml"), revision)
+    require(run["status"] == "completed" and run["conclusion"] == "success", "expected a successful native CI run")
     jobs = api(f"actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100")
     expected_jobs = {f"{row} / {job}" for row in ("linux-x64", "linux-arm", "mac") for job in ("build", "verify")}
     expected_jobs.update(("checksums", "draft"))
@@ -156,26 +172,32 @@ def inspect_or_publish(artifact_id, publish):
         receipt = json.loads(archive.read("draft.json"))
     require((receipt["revision"], receipt["run"], receipt["attempt"]) == (revision, run_id, attempt),
             "draft receipt provenance mismatch")
-    draft = check_draft(receipt)
+    record = check_release(receipt, public=public)
     require(check_tag(revision) == receipt["tag_object"], "tag object changed since staging")
-    print(f'{draft["name"]}\n{draft["body"]}\n\nRevision {revision}, run {run_id}, attempt {attempt}')
+    print(f'{record["name"]}\n{record["body"]}\n\nRevision {revision}, run {run_id}, attempt {attempt}')
     for name, (asset_id, digest) in sorted(receipt["assets"].items()):
         print(f"{name}  {digest}  asset {asset_id}")
     if publish:
-        result = api(f'releases/{draft["id"]}', "-X", "PATCH", "-F", "draft=false",
+        result = api(f'releases/{record["id"]}', "-X", "PATCH", "-F", "draft=false",
                      "-F", "prerelease=false", "-f", "make_latest=true")
         require(result["draft"] is False and result["prerelease"] is False
-                and api("releases/latest")["id"] == draft["id"], "check public release status")
+                and api("releases/latest")["id"] == record["id"], "check public release status")
         print(result["html_url"])
+    return receipt
+
+
+def remote_tags():
+    return [r for r in api("git/matching-refs/tags/" + TAG) if r["ref"] == REF]
 
 
 def preflight():
-    print(f"Selected {source()} for {TAG}")
+    revision = source()
+    print(f"Selected {revision} for {TAG}")
     notes()
     require(not release_ids(), "existing release or draft")
-    remote = api("git/matching-refs/tags/" + TAG)
-    require(not any(r["ref"] == REF for r in remote) and not git("tag", "--list", TAG),
+    require(not remote_tags() and not git("tag", "--list", TAG),
             "release tag already exists")
+    return revision
 
 
 if __name__ == "__main__":

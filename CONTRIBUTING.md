@@ -139,7 +139,7 @@ gh run list --workflow ci.yml --event workflow_dispatch --limit 1
 
 Use `gh run watch RUN_ID --exit-status` and confirm the head SHA. PRs and main pushes build x86_64 Linux and Apple Silicon. A dispatch or matching version tag also builds aarch64 Linux, runs the applicable host-side initrd/installer checks and verifies the downloads on three fresh native runners.
 
-On the **successful attempt** of the Actions run, select the archive for the program and host. A branch dispatch uses the unique source prefix from `git rev-parse --short=12 HEAD`. A tag uses its complete name and must equal `v` plus the package version, including any version suffix. Only a new `v0.1.0` tag push stages a draft. [Maintainer release procedure](docs/RELEASING.md)
+On the **successful attempt** of the Actions run, select the archive for the program and host. A branch dispatch uses the unique source prefix from `git rev-parse --short=12 HEAD`. A tag uses its complete name and must equal `v` plus the package version, including any version suffix. Maintainers use `nix run .#release` from the reviewed checkout. Only a new `v0.1.0` tag push stages a draft. [Maintainer release procedure](docs/RELEASING.md)
 
 | Program | Direct downloads |
 | --- | --- |

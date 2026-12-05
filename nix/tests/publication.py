@@ -14,6 +14,7 @@ import zipfile
 
 sys.path.insert(0, os.environ.get("CI_TOOLS", str(Path(__file__).resolve().parents[2] / "tools/ci")))
 import release
+import maintainer
 
 
 class PublicationTest(unittest.TestCase):
@@ -34,12 +35,20 @@ class PublicationTest(unittest.TestCase):
         self.local_tag = release.TAG
         self.draft = None
         self.writes = []
-        self.run = dict(event="push", head_branch=release.TAG, path=".github/workflows/ci.yml",
-                        head_sha=self.sha, status="completed", conclusion="success", run_attempt=1)
+        self.workflow = dict(id=433919456, path=".github/workflows/ci.yml")
+        self.run = dict(id=41, workflow_id=433919456, event="push", head_branch=release.TAG,
+                        path=".github/workflows/ci.yml", head_sha=self.sha, status="completed",
+                        conclusion="success", run_attempt=1)
         names = ["linux-x64 / build", "linux-x64 / verify", "linux-arm / build", "linux-arm / verify",
                  "mac / build", "mac / verify", "checksums", "draft"]
         self.jobs = dict(total_count=8, jobs=[dict(name=n, status="completed", conclusion="success") for n in names])
-        self.meta = dict(id=71, workflow_run=dict(id=41, head_sha=self.sha), expired=False, name="draft-41-1")
+        self.meta = dict(id=71, workflow_run=dict(id=41, head_branch=release.TAG, head_sha=self.sha),
+                         expired=False, name="draft-41-1")
+        self.runs = [dict(self.run, head_branch="main", id=40), self.run]
+        self.artifacts = [self.meta]
+        self.origin = "git@github.com:peerunlock/peerunlock.git"
+        self.push_url = self.origin
+        self.git_writes = []
         Path("Cargo.toml").write_text('[workspace.package]\nversion = "0.1.0"\n')
         Path("docs/releases").mkdir(parents=True)
         Path("docs/releases/v0.1.0.md").write_text("# PeerUnlock v0.1.0\n\n[Guide](../guides/LINUX.md)\n")
@@ -49,17 +58,41 @@ class PublicationTest(unittest.TestCase):
                                      SUMS_DIGEST=release.sha256(sums), GITHUB_SHA=self.sha, GITHUB_RUN_ID="41",
                                      RUNNER_TEMP=temp.name))
         self.enterContext(patch.object(release, "git", side_effect=self.git))
+        self.enterContext(patch.object(maintainer, "git", side_effect=self.git))
         self.enterContext(patch.object(release, "gh", side_effect=self.gh))
 
     def git(self, *args):
-        return {("status", "--porcelain"): "", ("tag", "--list", release.TAG): self.local_tag, ("rev-parse", "--verify", "HEAD"): self.sha,
+        if args == ("tag", "-a", release.TAG, self.sha, "-m", "PeerUnlock " + release.TAG):
+            self.assertFalse(self.local_tag)
+            self.local_tag = release.TAG
+            self.git_writes.append("tag")
+            return ""
+        if args == ("push", "--no-follow-tags", "origin", self.tag_object + ":" + release.REF):
+            self.assertEqual(self.local_tag, release.TAG)
+            self.assertFalse(self.remote_tag)
+            self.remote_tag = self.tag_object
+            self.git_writes.append("push")
+            return ""
+        if args == ("fetch", "--no-tags", "origin", release.REF + ":" + release.REF):
+            self.assertFalse(self.local_tag)
+            self.local_tag = release.TAG
+            return ""
+        return {("rev-parse", "--show-prefix"): "", ("remote", "get-url", "--all", "origin"): self.origin,
+                ("remote", "get-url", "--push", "--all", "origin"): self.push_url,
+                ("fetch", "--no-tags", "origin", "refs/heads/main"): "",
+                ("merge-base", "--is-ancestor", self.sha, "FETCH_HEAD"): "",
+                ("status", "--porcelain"): "", ("tag", "--list", release.TAG): self.local_tag, ("rev-parse", "--verify", "HEAD"): self.sha,
+                ("rev-parse", "--verify", release.REF + "^{tag}"): self.tag_object,
+                ("rev-parse", "--verify", self.tag_object + "^{commit}"): self.sha,
                 ("rev-parse", "--verify", release.REF + "^{commit}"): self.sha,
                 ("rev-parse", "--verify", release.REF): self.tag_object}[args]
 
     def gh(self, endpoint, *args):
         path = endpoint.removeprefix("repos/" + release.REPO + "/")
-        if path == "git/matching-refs/tags/v0.1.0":
-            data = [dict(ref=release.REF)] if self.remote_tag else []
+        if endpoint == "repos/" + release.REPO:
+            data = dict(permissions=dict(push=True))
+        elif path == "git/matching-refs/tags/v0.1.0":
+            data = [dict(ref=release.REF, object=dict(type="tag", sha=self.remote_tag))] if self.remote_tag else []
         elif path == "git/ref/tags/v0.1.0":
             data = dict(ref=release.REF, object=dict(sha=self.remote_tag))
         elif path.startswith("releases?"):
@@ -79,7 +112,8 @@ class PublicationTest(unittest.TestCase):
             name = path.split("?name=")[1]
             file = Path(args[args.index("--input") + 1])
             self.assertEqual(name, file.name)
-            self.assertIn(f"Content-Length: {file.stat().st_size}", args)
+            self.assertEqual(args, ("-X", "POST", "-H", "Content-Type: application/octet-stream",
+                                    "-H", f"Content-Length: {file.stat().st_size}", "--input", str(file)))
             self.assertTrue(self.draft["draft"])
             data = dict(id=1000 + len(self.writes), name=name, state="uploaded", digest="sha256:" + release.sha256(file))
             self.writes.append(name)
@@ -98,7 +132,16 @@ class PublicationTest(unittest.TestCase):
             data = self.meta
         elif path == "actions/runs/41":
             data = self.run
-        elif path.startswith("actions/runs/41/attempts/") and path.endswith("/jobs?per_page=100"):
+        elif path == "actions/workflows/ci.yml":
+            self.assertEqual(args, ())
+            data = self.workflow
+        elif path == f"actions/workflows/433919456/runs?event=push&head_sha={self.sha}&per_page=100":
+            self.assertEqual(args, ("--paginate", "--slurp"))
+            data = [dict(total_count=len(self.runs), workflow_runs=self.runs)]
+        elif path == f"actions/runs/41/artifacts?name=draft-41-{self.run['run_attempt']}&per_page=100":
+            self.assertEqual(args, ("--paginate", "--slurp"))
+            data = [dict(total_count=len(self.artifacts), artifacts=self.artifacts)]
+        elif path == f"actions/runs/41/attempts/{self.run['run_attempt']}/jobs?per_page=100":
             data = self.jobs
         elif path == "actions/artifacts/71/zip":
             return self.zipped
@@ -152,6 +195,22 @@ class PublicationTest(unittest.TestCase):
         self.remote_tag = self.sha
         with self.assertRaisesRegex(ValueError, "remote tag"):
             release.inspect_or_publish(71, True)
+        self.assertTrue(self.draft["draft"])
+        self.assertNotIn("publish", self.writes)
+
+    def test_workflow_identity_and_tag_suffix(self):
+        self.stage()
+        path = self.workflow["path"]
+        for suffix in ("@v0.1.0", "@refs/tags/v0.1.0"):
+            with self.subTest(suffix=suffix), patch.dict(self.run, path=path + suffix), redirect_stdout(io.StringIO()):
+                release.inspect_or_publish(71, False)
+        for obj, updates in [(self.run, {"workflow_id": 42}), (self.workflow, {"id": 42}),
+                             (self.workflow, {"path": ".github/workflows/other.yml"}),
+                             (self.run, {"path": ".github/workflows/native.yml@v0.1.0"}),
+                             (self.run, {"path": path + "@main"}), (self.run, {"path": path + "@refs/heads/v0.1.0"}),
+                             (self.run, {"path": path + "@refs/tags/v0.1.0-rc1"})]:
+            with self.subTest(updates=updates), patch.dict(obj, updates), self.assertRaisesRegex(ValueError, "workflow"):
+                release.inspect_or_publish(71, True)
         self.assertTrue(self.draft["draft"])
         self.assertNotIn("publish", self.writes)
 
@@ -213,6 +272,118 @@ class PublicationTest(unittest.TestCase):
         with patch.dict(os.environ, SUMS_DIGEST=release.sha256(sums)), self.assertRaisesRegex(ValueError, "manifest"):
             release.stage()
         self.assertEqual(self.writes, [])
+
+    def app(self, *answers):
+        output = io.StringIO()
+        with redirect_stdout(output), patch("builtins.input", side_effect=answers) as prompt:
+            maintainer.main()
+        self.assertEqual(prompt.call_count, len(answers))
+        return output.getvalue()
+
+    def public_download(self, args, *, check):
+        self.assertTrue(check)
+        self.assertFalse(self.draft["draft"])
+        file = args[-2]
+        self.assertEqual(args, ["curl", "--disable", "--fail", "--silent", "--show-error", "--location",
+                                "--proto", "=https", "--proto-redir", "=https", "--output", file,
+                                f"https://github.com/{release.REPO}/releases/download/{release.TAG}/{file.name}"])
+        file.write_bytes((self.directory / file.name).read_bytes())
+
+    def test_app_decline_tag_then_resume_pending_ci(self):
+        self.remote_tag = self.local_tag = ""
+        self.runs = []
+        self.assertIn("declined", self.app(""))
+        self.assertEqual(self.git_writes, [])
+        self.assertIn("Waiting", self.app(f"tag {release.TAG} {self.sha}"))
+        self.assertIn("Waiting", self.app())
+        self.runs = [dict(self.run, status="in_progress", conclusion=None)]
+        self.assertIn("in_progress", self.app())
+        self.assertEqual(self.git_writes, ["tag", "push"])
+        self.assertFalse(self.writes)
+
+    def test_app_unofficial_push_or_existing_local_tag(self):
+        self.remote_tag = ""
+        with self.assertRaisesRegex(ValueError, "tag already exists"):
+            self.app()
+        self.push_url += "\nhttps://github.com/example/fork"
+        with self.assertRaisesRegex(ValueError, "origin"):
+            self.app()
+        self.assertFalse(self.git_writes)
+
+    def test_app_decline_publish_then_verify_public_on_repeat(self):
+        self.stage()
+        self.local_tag = ""
+        self.assertIn("declined", self.app("no"))
+        with patch.object(maintainer.subprocess, "run", side_effect=self.public_download) as curl:
+            self.assertIn("Verified the public", self.app("publish v0.1.0"))
+            self.assertEqual(curl.call_count, 6)
+            self.assertIn("already published", self.app())
+            self.assertEqual(curl.call_count, 12)
+            (self.directory / release.NAMES[0]).write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError, "manifest"):
+                self.app()
+        self.assertEqual(self.writes.count("publish"), 1)
+        self.assertFalse(self.git_writes)
+
+    def test_app_ambiguous_runs_drafts_receipts_and_failed_ci(self):
+        self.stage()
+        with patch.object(release, "release_ids", return_value=[31, 32]), self.assertRaisesRegex(ValueError, "ambiguous"):
+            self.app()
+        self.runs.append(dict(self.run, id=42))
+        with self.assertRaisesRegex(ValueError, "ambiguous CI"):
+            self.app()
+        self.runs.pop()
+        with patch.dict(self.run, conclusion="failure"), self.assertRaisesRegex(ValueError, "qualification.*failure"):
+            self.app()
+        for artifacts in ([], [dict(self.meta, name="draft-41-2")], [dict(self.meta, expired=True)],
+                          [self.meta, dict(self.meta, id=72)]):
+            self.artifacts = artifacts
+            with self.subTest(artifacts=artifacts), self.assertRaisesRegex(ValueError, "exactly one unexpired"):
+                self.app()
+        self.assertTrue(self.draft["draft"])
+        self.assertNotIn("publish", self.writes)
+
+    def test_app_changed_selection_during_confirmation(self):
+        self.stage()
+
+        def confirm(_):
+            self.artifacts = [dict(self.meta, id=72)]
+            return "publish v0.1.0"
+
+        with redirect_stdout(io.StringIO()), patch("builtins.input", side_effect=confirm):
+            with self.assertRaisesRegex(ValueError, "receipt changed"):
+                maintainer.main()
+        self.assertTrue(self.draft["draft"])
+
+    def test_app_changed_source_during_tag_confirmation(self):
+        self.remote_tag = self.local_tag = ""
+
+        def confirm(_):
+            Path("Cargo.toml").write_text('[workspace.package]\nversion = "0.2.0"\n')
+            return f"tag {release.TAG} {self.sha}"
+
+        with redirect_stdout(io.StringIO()), patch("builtins.input", side_effect=confirm):
+            with self.assertRaisesRegex(ValueError, "workspace version"):
+                maintainer.main()
+        self.assertFalse(self.git_writes)
+
+    def test_app_retry_download_after_publication(self):
+        self.stage()
+        with patch.object(maintainer.subprocess, "run", side_effect=OSError("download interrupted")):
+            with self.assertRaisesRegex(OSError, "download interrupted"):
+                self.app("publish v0.1.0")
+        self.assertFalse(self.draft["draft"])
+        with patch.object(maintainer.subprocess, "run", side_effect=self.public_download):
+            self.assertIn("Verified the public", self.app())
+        self.assertEqual(self.writes.count("publish"), 1)
+
+    def test_app_inspects_successful_rerun(self):
+        with patch.dict(os.environ, GITHUB_RUN_ATTEMPT="2", CHECKSUM_ATTEMPT="2"):
+            self.stage()
+        self.run["run_attempt"] = 2
+        self.meta["name"] = "draft-41-2"
+        self.assertIn("run 41, attempt 2", self.app(""))
+        self.assertTrue(self.draft["draft"])
 
 
 if __name__ == "__main__":

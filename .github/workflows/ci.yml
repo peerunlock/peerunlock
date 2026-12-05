@@ -112,4 +112,4 @@ jobs:
       - name: Record draft receipt ID
         env:
           RECEIPT_ID: ${{ steps.receipt.outputs.artifact-id }}
-        run: echo "Inspect with \`python3 -B tools/ci/release.py inspect $RECEIPT_ID\` from the reviewed checkout." >> "$GITHUB_STEP_SUMMARY"
+        run: echo "Run \`nix run .#release\` from the reviewed checkout. Recovery receipt ID is $RECEIPT_ID." >> "$GITHUB_STEP_SUMMARY"
