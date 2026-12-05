@@ -43,11 +43,13 @@ two-guest connectivity check passed with selective revocation.
 | Packaged client and daemon on separate NixOS guests | The [VM test](../nix/tests/connectivity.nix) covers alias and explicit-ID Ping, wrong-pin rejection and unpairing. Two authorized clients received Pong and a third was denied. After restart with only the first client authorized, the first received Pong and the removed client was denied | Maintainer reported the extended check passed |
 | Cross-network direct path | Successful exchange and observed direct path on separate networks | Pending |
 
-A controlled relay fixture is a separate follow-up. The compatible upstream
+At this milestone a controlled relay fixture remained a separate follow-up. The compatible upstream
 `iroh-relay` binary requires its server feature and additional dependencies,
 including TLS certificate management. A fixture also needs local relay
 configuration on both endpoints and a way to prohibit direct paths. Qualify it
 with peer UDP disabled and a verified relay path after Pong.
+
+Subsequently the maintainer sampled a direct authenticated status exchange over cellular, and an agent-run controlled relay fixture returned an authenticated Pong with direct sockets disabled. The direct cellular sample was for status. [Physical direct exchange](23-physical-deployment.md#delayed-unlock-from-an-independent-cellular-connection) · [Controlled relay fixture](25-sec-006-007-transport-remediation.md#local-evidence)
 
 The [maintainer commands](../CONTRIBUTING.md#maintainer-qualification) cover
 the package builds, standalone VM check and full flake gate. The [manual procedure](../README.md#ping-between-two-machines)

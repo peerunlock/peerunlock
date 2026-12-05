@@ -59,9 +59,10 @@ be needed. No stored disk-unlocking credentials are required.
 - [x] Add a Linux NixOS package check for two guests on an isolated direct link.
 - [x] Qualify both package builds and the two-VM connectivity test through
       the maintainer's Linux flake check.
-- [ ] Demonstrate direct connectivity across networks and force a relay path
-      for Ping/Pong in a controlled fixture. The maintainer observed LAN Ping/Pong and a
-      cellular relay path on Milestone 1.2. See the [qualification record](review/01-authenticated-connectivity.md).
+- [x] Demonstrate direct public connectivity and controlled relay operation. The physical
+      cellular status exchange sampled direct, and a relay-only fixture returned an
+      authenticated Pong. A separate direct public Pong remains unmeasured.
+      [Physical exchange](review/23-physical-deployment.md#delayed-unlock-from-an-independent-cellular-connection) · [Relay fixture](review/25-sec-006-007-transport-remediation.md#local-evidence)
 
 ### 2. Unlock protocol and local integration
 
@@ -91,9 +92,9 @@ be needed. No stored disk-unlocking credentials are required.
 
 ### 4. First experimental release
 
-The feature freeze for experimental v0.1.0 remains in effect. Remaining work
-covers platform, network and baseline qualification, release artifacts,
-operator documentation and release policy. The directions under
+The feature freeze for experimental v0.1.0 remains in effect. Practical
+qualification is closed. Proceed to release preparation with the platform
+limits and source receipts in [review 28](review/28-qualification-closure.md). The directions under
 [Beyond the MVP](#beyond-the-mvp) are outside the release criteria.
 
 - [x] **Milestone 4.1.** Qualify production discovery and relay-backed encrypted
@@ -182,27 +183,29 @@ operator documentation and release policy. The directions under
       [Baseline record](review/05-encrypted-boot.md#nixpkgs-baselines)
 - [x] The maintainer migrated the physical server to the adopted hybrid build
       and confirmed remote and local unlocking. [Physical record](review/23-physical-deployment.md#migration-to-hybrid-transport)
-- [ ] Complete applicable native Darwin Nix and aarch64 Linux qualification,
-      manual macOS terminal, SSH and public-network unlocking, and the remaining
-      direct public and controlled relay Ping/Pong coverage.
-      [Qualification boundary](review/21-simplification-closure.md#qualification-boundary)
-- [ ] Run the final comprehensive gate (`nix flake check -L`) on the primary
-      locked baseline for the release candidate. [Baseline procedure](CONTRIBUTING.md#qualify-a-nixpkgs-baseline)
-- [ ] State which client platforms, architectures and server integrations the
-      experimental release supports, based on completed native qualification.
+- [x] Build and test all five candidate executables natively and run the downloaded
+      archives on three fresh hosts. The maintainer exercised the standalone Apple
+      Silicon CLI against the physical hybrid server with two authorized clients.
+      ARM64 Linux encrypted boot and physical deployment remain accepted limits.
+      [Qualification matrix](review/28-qualification-closure.md#platform-qualification-matrix)
+- [ ] Qualify the final release revision and published artifact set. Run the
+      comprehensive gate on the applicable baselines and reuse matching derivations.
+      Verify the five distributed downloads, their hashes and native execution.
+      [Baseline procedure](CONTRIBUTING.md#qualify-a-nixpkgs-baseline)
 - [ ] Complete the final dependency and upstream advisory assessment for the
       versions shipped, including the transport and its native dependencies.
-- [ ] Document setup, pairing, key rotation, revocation, failure modes and
-      local recovery.
+- [ ] Prepare user-facing installation and usage guides covering setup, pairing,
+      key rotation, revocation, failure modes and local recovery. Organize practical
+      guides under `docs/guides/` during release preparation.
 - [ ] Prepare reproducible release artifacts, hashes, and a linked-component
       and trust-root inventory. Include applicable third-party licenses, notices
       and attribution, including those for the bundled AWS-LC native code and assembly.
-      The candidate workflow supplies five standalone archives and one verified checksum
-      manifest. Hosted acceptance of this layout and public distribution notices remain pending.
-      [Candidate handoff](review/27-native-nix-ci.md#candidate-handoff-and-remaining-qualification)
+      Hosted CI qualified the five standalone candidate archives and checksum manifest.
+      Complete final distribution and publication infrastructure and notices.
+      [Hosted evidence](review/28-qualification-closure.md#hosted-receipts-independently-inspected)
       [Distribution obligations](review/20-static-linux-linking.md#maintenance-and-decision) · [AWS-LC licensing](review/26-hybrid-key-establishment.md#dependency-packaging-and-advisory-review)
-- [ ] Publish build instructions and experimental limitations, establish the
-      public compatibility policy and review readiness for experimental v0.1.0.
+- [ ] Prepare release notes, build instructions, experimental limitations,
+      security reporting guidance and the public compatibility policy before publication.
 
 ## Platform scope
 
@@ -216,8 +219,8 @@ reconsidered if maintenance, ownership or release cadence requires them.
 | Platform | Priority |
 | --- | --- |
 | NixOS (systemd initrd) | Initial server target |
-| Linux CLI and daemon | Static musl on x86_64 and aarch64 for experimental v0.1.0. Native aarch64 qualification pending. |
-| Apple Silicon macOS CLI | Standalone native CLI for experimental v0.1.0. Native qualification pending. |
+| Linux CLI and daemon | Both static musl programs qualified natively on x86_64 and aarch64. ARM64 Linux encrypted boot and physical-server qualification remain outstanding. |
+| Apple Silicon macOS CLI | Standalone native CLI qualified on hosted Apple Silicon and a physical MacBook Air M5. Intel macOS is outside scope. |
 | Windows CLI | Future work |
 | Android via Termux | Possible best-effort use case |
 | Native Android and iOS clients | Future work |

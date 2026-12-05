@@ -19,7 +19,7 @@ include the resolved Nixpkgs SHA and release artifact URL, PeerUnlock source
 SHA and working-tree state (and tracked patch digest if dirty), run date,
 guest versions and log or derivation references.
 
-The maintainer also confirmed a subsequent comprehensive locked unstable x86_64 Linux pass for the hybrid work. The exact source and build receipt for that confirmation are outstanding. [Pilot evidence](27-native-nix-ci.md#starting-state-and-prior-evidence)
+The maintainer also confirmed a subsequent comprehensive locked unstable x86_64 Linux pass for the hybrid work. The exact source and build receipt for that confirmation are outstanding. A later comprehensive locked run passed after the CLI listener fixture correction. Review 28 traces its applicability to the candidate and distinguishes the hosted initrd checks from encrypted boots. [Baseline and input reconciliation](28-qualification-closure.md#applicability-of-earlier-runs)
 
 This documentation milestone began at PeerUnlock
 `b2cc202671ae52d564d902a823ad09eb2864b1a3` with a clean working tree on

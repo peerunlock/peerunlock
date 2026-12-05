@@ -193,7 +193,7 @@ redeploying the rebuilt client and booting a matching rebuilt initrd.
 The maintainer used the x86_64 CLI on Linux Mint 22.3 for interactive remote
 unlocking. Server deployment still requires a compatible systemd initrd,
 cryptsetup and identity provisioning. The first-party NixOS module ships in this repository. The maintainer confirmed comprehensive qualification on published NixOS 26.11. [Baseline record](review/05-encrypted-boot.md#nixpkgs-baselines)
-The Apple Silicon package targets a standalone CLI. Hosted qualification of the five experimental executables and native ARM Linux encrypted boot remain outstanding. [Native CI pilot](review/27-native-nix-ci.md) · [Static packaging decision and evidence](review/20-static-linux-linking.md)
+All five experimental executables passed hosted native build and standalone execution checks. A standalone Apple Silicon CLI also unlocked the physical hybrid-enabled server. ARM64 Linux encrypted boot and physical server operation remain unqualified. [Platform qualification matrix](review/28-qualification-closure.md#platform-qualification-matrix) · [Static packaging decision and evidence](review/20-static-linux-linking.md)
 
 The root gate runs Cargo tests in its dedicated
 `workspace-tests` check.
