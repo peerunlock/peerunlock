@@ -139,7 +139,7 @@ gh run list --workflow ci.yml --event workflow_dispatch --limit 1
 
 Use `gh run watch RUN_ID --exit-status` and confirm the head SHA. PRs and main pushes build x86_64 Linux and Apple Silicon. A dispatch or matching version tag also builds aarch64 Linux, runs the applicable host-side initrd/installer checks and verifies the downloads on three fresh native runners.
 
-On the **successful attempt** of the Actions run, select the archive for the program and host. The identifier is the complete Git tag (including any `-rc.N`) or the unique source SHA prefix from `git rev-parse --short=12 HEAD`.
+On the **successful attempt** of the Actions run, select the archive for the program and host. A branch dispatch uses the unique source prefix from `git rev-parse --short=12 HEAD`. A tag uses its complete name and must equal `v` plus the package version, including any version suffix. Only a new `v0.1.0` tag push stages a draft. [Maintainer release procedure](docs/RELEASING.md)
 
 | Program | Direct downloads |
 | --- | --- |
@@ -197,7 +197,7 @@ The numbered channel can serve beta artifacts. Verify the official NixOS 26.11
 release announcement before using `--confirm-release`. Retain the artifact URL
 and record candidate and published stable runs separately even if their SHAs match.
 Changing the primary input requires published-stable qualification and
-explicit maintainer approval. [NixOS releases](https://releases.nixos.org/nixos/26.11/)
+explicit maintainer approval. [NixOS 26.11 release announcement](https://nixos.org/blog/announcements/2026/nixos-2611/)
 
 To reproduce a run, restore its PeerUnlock commit and local edits, then use
 the recorded Nixpkgs SHA. `check` isolates one check and `log` retrieves its

@@ -2,6 +2,8 @@
 
 Allow for two reboots with someone at the server console. You need an x86_64 NixOS server with a working LUKS2 root passphrase, a systemd initrd, stock EFI systemd-boot with a separate initrd, and a Linux or Apple Silicon laptop. Have your normal console recovery credentials and a known-good boot entry available. Verify a local console unlock before changing the server.
 
+Command examples assume a POSIX-compatible shell, such as Bash or Zsh.
+
 ## Set up the two machines
 
 1. **On the laptop**, install the client for [Linux](LINUX.md) or [Apple Silicon](MACOS.md). Use the same release or development revision as the server. As the user who will unlock the server, create a persistent identity once. To display its public ID again, run the second command.

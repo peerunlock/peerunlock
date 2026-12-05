@@ -117,6 +117,7 @@
             diff -u <(printf '%s\n' "$EXPORTED_CHECKS") listed-checks
             python3 ${./nix/tests/licenses.py}
             python3 ${./nix/tests/candidate.py}
+            python3 -B ${./nix/tests/publication.py}
             python3 ${./nix/tests/qualify.py}
             python3 ${./nix/tests/resource-evidence.py}
             python3 ${./nix/tests/lab.py}

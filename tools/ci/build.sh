@@ -47,8 +47,8 @@ if [[ $CANDIDATE != true ]]; then exit 0; fi
 
 version=$(nix eval "${locked[@]}" --raw ".#packages.$SYSTEM.peerunlock.version")
 if [[ $GITHUB_REF_TYPE == tag ]]; then
-  [[ $GITHUB_REF_NAME =~ ^v([0-9]+\.[0-9]+\.[0-9]+)(-rc\.[0-9]+)?$ && ${BASH_REMATCH[1]} == "$version" ]] ||
-    { echo "Tag must identify workspace version $version (optionally -rc.N)" >&2; exit 1; }
+  [[ $GITHUB_REF_NAME == "v$version" ]] ||
+    { echo "Tag must equal v$version" >&2; exit 1; }
 fi
 nix build "${locked[@]}" --no-link -L --json ".#packages.$SYSTEM.candidate-archive" > "$receipt/archive-output.json"
 archive=$(jq -er '.[0].outputs.out' "$receipt/archive-output.json")

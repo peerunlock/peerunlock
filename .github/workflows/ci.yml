@@ -36,6 +36,11 @@ jobs:
     needs: [linux-x64, linux-arm, mac]
     if: github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
     runs-on: ubuntu-24.04
+    outputs:
+      ids: ${{ steps.manifest.outputs.ids }}
+      digest: ${{ steps.manifest.outputs.digest }}
+      attempt: ${{ steps.manifest.outputs.attempt }}
+      sums-id: ${{ steps.sums.outputs.artifact-id }}
     env:
       SYSTEM: x86_64-linux
     steps:
@@ -45,12 +50,14 @@ jobs:
           fetch-depth: 0
       - run: bash tools/ci/source.sh
       - name: Collect verified archive checksums
+        id: manifest
         env:
           X64: ${{ needs.linux-x64.outputs.receipt }}
           ARM: ${{ needs.linux-arm.outputs.receipt }}
           MAC: ${{ needs.mac.outputs.receipt }}
         run: python3 tools/ci/candidate.py checksums
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - id: sums
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: SHA256SUMS
           path: ${{ runner.temp }}/SHA256SUMS
@@ -58,3 +65,51 @@ jobs:
           if-no-files-found: error
           overwrite: true
           retention-days: 14
+
+  draft:
+    needs: checksums
+    if: github.repository == 'peerunlock/peerunlock' && github.event_name == 'push' && github.ref == 'refs/tags/v0.1.0' && github.event.created && !github.event.deleted && !github.event.forced
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    concurrency: draft-v0.1.0
+    env:
+      SYSTEM: x86_64-linux
+      CHECKSUM_ATTEMPT: ${{ needs.checksums.outputs.attempt }}
+      ARCHIVE_IDS: ${{ needs.checksums.outputs.ids }}
+      SUMS_ID: ${{ needs.checksums.outputs.sums-id }}
+      SUMS_DIGEST: ${{ needs.checksums.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check tagged source before running repository scripts
+        run: |
+          [[ $(git rev-parse HEAD) == "$GITHUB_SHA" ]]
+          git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main
+          bash tools/ci/source.sh
+      - id: handoff
+        run: python3 -B tools/ci/release.py handoff >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ steps.handoff.outputs.ids }}
+          path: ${{ runner.temp }}/release
+          merge-multiple: true
+          skip-decompress: true
+          digest-mismatch: error
+      - name: Stage and verify six draft assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B tools/ci/release.py stage
+      - id: receipt
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: draft-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/draft.json
+          if-no-files-found: error
+          retention-days: 14
+      - name: Record draft receipt ID
+        env:
+          RECEIPT_ID: ${{ steps.receipt.outputs.artifact-id }}
+        run: echo "Inspect with \`python3 -B tools/ci/release.py inspect $RECEIPT_ID\` from the reviewed checkout." >> "$GITHUB_STEP_SUMMARY"

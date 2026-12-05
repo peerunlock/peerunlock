@@ -94,6 +94,8 @@ def verify():
     names = filenames(system, env["IDENTIFIER"])
     require(build["system"] == system and build["revision"] == env["GITHUB_SHA"],
             "Nix archive source or system mismatch")
+    if env["GITHUB_REF_TYPE"] == "tag":
+        require(env["IDENTIFIER"] == "v" + build["version"], "archive package version differs from tag")
     require(build["locks"] == {p: sha256(checkout / p) for p in ("Cargo.lock", "flake.lock")},
             "Nix archive lockfile mismatch")
     require(set(build["outputs"]) == set(names), "incorrect package output set")
@@ -135,22 +137,33 @@ def verify():
             version = subprocess.check_output([exe, "--version"], env=clean_env, text=True).rstrip("\n")
             require(version == f'{name} {build["version"]}', f"unexpected {name} version")
         subprocess.run([Path(tmp) / "peerunlock/peerunlock", "list"], env=clean_env, check=True)
-    return dict(**context(system), archives=sums)
+    ids = dict(zip(names.values(), handoff().split(",")))
+    return dict(**context(system), archives=sums, ids=ids)
 
 
 def checksums(receipts):
     manifest = {}
+    ids = []
     require(len(receipts) == len(SYSTEMS), "incomplete verification receipts")
     for system, receipt in zip(SYSTEMS, receipts):
         expected = context(system)
         sums = receipt["archives"]
-        require(receipt == dict(**expected, archives=sums), f"verification provenance mismatch for {system}")
+        artifacts = receipt["ids"]
+        require(receipt == dict(**expected, archives=sums, ids=artifacts), f"verification provenance mismatch for {system}")
         require(set(sums) == set(filenames(system, expected["identifier"]).values()),
                 f"wrong verified archive set for {system}")
+        require(artifacts.keys() == sums.keys(), f"missing verified artifact ID for {system}")
+        ids.extend(artifacts.values())
         for name, digest in sums.items():
             require(re.fullmatch(r"[0-9a-f]{64}", digest), f"invalid digest for {name}")
             manifest[name] = digest
-    return "".join(f"{manifest[name]}  {name}\n" for name in sorted(manifest))
+    require(all(re.fullmatch(r"[1-9][0-9]*", i) for i in ids) and len(set(ids)) == 5,
+            "duplicate or invalid verified artifact IDs")
+    return manifest_text(manifest), ids
+
+
+def manifest_text(hashes):
+    return "".join(f"{hashes[name]}  {name}\n" for name in sorted(hashes))
 
 
 if __name__ == "__main__":
@@ -163,6 +176,12 @@ if __name__ == "__main__":
             print("receipt=" + json.dumps(receipt), file=output)
     elif command == "checksums":
         receipts = [json.loads(os.environ[key]) for key in ("X64", "ARM", "MAC")]
-        (Path(os.environ["RUNNER_TEMP"]) / "SHA256SUMS").write_text(checksums(receipts))
+        manifest, ids = checksums(receipts)
+        path = Path(os.environ["RUNNER_TEMP"]) / "SHA256SUMS"
+        path.write_bytes(manifest.encode())
+        with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+            print("ids=" + ",".join(ids), file=output)
+            print("digest=" + sha256(path), file=output)
+            print("attempt=" + os.environ["GITHUB_RUN_ATTEMPT"], file=output)
     else:
         sys.exit("expected handoff, verify or checksums")

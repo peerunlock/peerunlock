@@ -1,6 +1,6 @@
 # Install the Linux client
 
-Run `uname -m` on the laptop. Once experimental v0.1.0 is published, download the matching **client** archive and `SHA256SUMS` from the same project release into a new, empty directory. [PeerUnlock releases](https://github.com/peerunlock/peerunlock/releases)
+Run `uname -m` on the laptop. For v0.1.0, download the matching **client** archive and `SHA256SUMS` from the same project release into a new, empty directory. [PeerUnlock releases](https://github.com/peerunlock/peerunlock/releases)
 
 | Output | Client archive |
 | --- | --- |
@@ -33,6 +33,6 @@ Expect `peerunlock 0.1.0`. Keep `LICENSES.txt` with any copy you redistribute. I
 
 ## Use Nix instead
 
-From a trusted PeerUnlock checkout at the server's revision, run `nix shell .#peerunlock` to put the client on PATH for that shell. Alternatively, `nix build .#peerunlock` provides `./result/bin/peerunlock`. These paths also work during release preparation.
+From a trusted PeerUnlock checkout at the server's revision, run `nix shell .#peerunlock` to put the client on PATH for that shell. Alternatively, `nix build .#peerunlock` provides `./result/bin/peerunlock`.
 
 Continue with [setting up the two machines](QUICKSTART.md#set-up-the-two-machines) to create your private identity, authorize its public ID on the server and enroll the server on the laptop.

@@ -2,6 +2,8 @@
 
 PeerUnlock lets you type a LUKS passphrase on your laptop while a NixOS server is waiting at its early-boot disk prompt. **Start with [Your first remote unlock](QUICKSTART.md)** if you have an encrypted server that you can already unlock at its console.
 
+Command examples assume a POSIX-compatible shell, such as Bash or Zsh.
+
 | To do this | Use this guide |
 | --- | --- |
 | Add PeerUnlock to an existing encrypted boot configuration | [NixOS server setup](NIXOS.md) |
@@ -15,7 +17,7 @@ PeerUnlock lets you type a LUKS passphrase on your laptop while a NixOS server i
 - **Linux client.** Standalone x86_64 and aarch64 executables have run natively. ARM64 Linux qualification covers executable and host-side checks. Encrypted boot and physical ARM64 server deployment remain unqualified.
 - **Apple Silicon client.** A standalone client has unlocked a physical NixOS server. Intel Macs are unsupported. Older macOS releases remain unqualified and notarization is deferred.
 
-Use the same PeerUnlock release for the client and the booted daemon. For development builds use the same source revision on both machines. The version string alone cannot distinguish historical development builds. The download guides give the intended filenames for the v0.1.0 tag once published. [Platform qualification record](../../review/28-qualification-closure.md#platform-qualification-matrix)
+Use the same PeerUnlock release for the client and the booted daemon. For development builds use the same source revision on both machines. The version string alone cannot distinguish historical development builds. The download guides list the filenames for tag `v0.1.0`. [Platform qualification record](../../review/28-qualification-closure.md#platform-qualification-matrix)
 
 ## Who can see the passphrase?
 

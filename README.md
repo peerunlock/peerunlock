@@ -1,15 +1,13 @@
 # PeerUnlock
 
-PeerUnlock lets you unlock a LUKS-encrypted server during boot from your laptop,
-without SSH, a VPN, port forwarding, or a personal key server.
+**Peer-to-peer remote unlocking for encrypted Linux servers.**
 
-If your server restarts while you're away, it can sit at the disk passphrase
-prompt before its usual remote login service starts. PeerUnlock runs in the
-NixOS early boot environment (the initrd) and lets you answer that prompt from
-another network. You decide when to enter the passphrase. The ordinary console
-prompt stays available if the network is down.
+When a server restarts, its disk passphrase prompt can appear before remote
+login is available. PeerUnlock lets you answer that prompt from your laptop
+during boot, without SSH, a VPN, port forwarding or a dedicated key server.
+The ordinary console prompt stays available if the network is down.
 
-**[Quickstart: Your first remote unlock](docs/guides/QUICKSTART.md)**
+**[GitHub Releases](https://github.com/peerunlock/peerunlock/releases) · [Quickstart: Your first remote unlock](docs/guides/QUICKSTART.md)**
 
 ## Unlock from your laptop
 
@@ -31,32 +29,30 @@ PeerUnlock reports that and never automatically resends the passphrase.
 
 ## Platform support
 
-| Platform | Executables | Server integration |
+| Platform | Client | Server |
 | --- | --- | --- |
-| x86_64 Linux | Client and daemon | Qualified on NixOS with LUKS2 root, stock EFI systemd-boot and a separate systemd initrd |
-| ARM64 Linux | Client and daemon | Server integration has not been qualified |
-| Apple Silicon macOS | Client only | — |
+| Linux x86_64 | Standalone | Qualified NixOS integration |
+| Linux ARM64 | Standalone | Daemon available. Server integration unqualified. |
+| Apple Silicon macOS | Standalone | — |
 
-ARM64 Linux guests that report a Neoverse V1, V2 or V3 CPU must expose SHA3
-instructions. [Linux CPU requirements](docs/guides/LINUX.md)
+The qualified server uses a NixOS systemd initrd to unlock a directly backed
+LUKS2 volume. [Server requirements](docs/guides/NIXOS.md) · [Platform limits](docs/releases/v0.1.0.md)
 
 ## Install and configure
 
-**v0.1.0 is experimental.** Keep a known-good boot entry and test a local
-console unlock before relying on remote access.
-
-1. On your laptop, run `nix shell .#peerunlock` from a trusted checkout to
-   put the client on your PATH for that shell. The installation guides also
-   explain how to verify and install standalone archives once v0.1.0 is published.
+1. **Install the client on your laptop.** Choose your platform's standalone
+   archive from a published GitHub release and verify it against `SHA256SUMS`.
+   Both the Linux and Apple Silicon clients run without Nix.
    [Linux installation](docs/guides/LINUX.md) · [Apple Silicon installation](docs/guides/MACOS.md)
-2. Create a separate identity on each machine and verify the public IDs at
-   their respective consoles. On the server, configure early networking, select
-   the existing LUKS2 volume, and authorize your laptop's public ID. Use the
-   same PeerUnlock revision on your laptop and in the booted initrd.
-   [NixOS server setup](docs/guides/NIXOS.md)
-3. Pin the verified server ID on your laptop, then test a console boot with
-   networking disconnected before you try a remote unlock.
-   [Pairing and first boot](docs/guides/QUICKSTART.md)
+2. **Configure PeerUnlock on your encrypted server.** Set up early networking,
+   select your LUKS2 volume and authorize your laptop's verified public ID.
+   Keep a known-good boot entry. [NixOS server setup](docs/guides/NIXOS.md)
+3. **Pair the machines and unlock remotely.** Pin the server ID you verified
+   at its console. Test a console unlock with networking disconnected before
+   trying your first remote boot. [Quickstart](docs/guides/QUICKSTART.md)
+
+PeerUnlock is experimental, with no stable compatibility guarantee before
+v1.0.0. Use matching client and server releases.
 
 ## Security
 
@@ -75,7 +71,9 @@ flowchart LR
     laptop <--> relay[Public relay] <--> server
 ```
 
-The peers establish session keys using hybrid X25519 and ML-KEM-768.
+Hybrid X25519 and ML-KEM-768 key establishment protects against
+harvest-now, decrypt-later attacks. Under the documented TLS and hybrid
+assumptions, captured traffic stays confidential if either component remains secure.
 Endpoint authentication uses classical Ed25519 signatures. Anyone who copies
 the server's private identity can impersonate it. Unlock only a boot you
 expect, since authentication alone cannot verify boot integrity.
@@ -88,6 +86,8 @@ expect, since authentication alone cannot verify boot integrity.
 - [Troubleshooting](docs/guides/TROUBLESHOOTING.md) explains client messages and local recovery.
 - [Protocol](docs/PROTOCOL.md) describes what the client and daemon exchange.
 - [Security reporting](SECURITY.md) explains how to report a vulnerability privately.
+- [Contributing](CONTRIBUTING.md) covers building and testing PeerUnlock.
+- [Roadmap](ROADMAP.md) describes the project’s scope and plans.
 
 ## License
 

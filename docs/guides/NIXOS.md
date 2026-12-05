@@ -6,7 +6,7 @@ Start from a working x86_64 NixOS installation with a systemd initrd (the early 
 
 ## Import the module
 
-In your existing host flake, add the following input. Replace `REVISION` with the full commit ID from `git rev-parse HEAD` in the trusted, clean PeerUnlock checkout used for the client, or use the matching release tag once published. Keep your host's corrected Nixpkgs input.
+In your existing host flake, add the following input. Replace `REVISION` with the full commit ID from `git rev-parse HEAD` in the trusted, clean PeerUnlock checkout used for the client, or use its matching published release tag. Keep your host's corrected Nixpkgs input.
 
 ```nix
 inputs.peerunlock.url = "github:peerunlock/peerunlock/REVISION";

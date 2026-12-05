@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[2]
 CI = Path(os.environ.get("CI_TOOLS", ROOT / "tools/ci"))
 candidate = runpy.run_path(str(CI / "candidate.py"))
 assemble = runpy.run_path(os.environ.get("ASSEMBLER", ROOT / "nix/tools/candidate-archive.py"))["assemble"]
-TAG = "v0.1.0-rc.1"
+TAG = "v0.1.0"
 
 
 class CandidateTest(unittest.TestCase):
@@ -31,6 +31,7 @@ class CandidateTest(unittest.TestCase):
         env = patch.dict(os.environ, SYSTEM="x86_64-linux", GITHUB_SHA="a" * 40, IDENTIFIER=TAG,
                          GITHUB_REF="refs/tags/" + TAG, GITHUB_REF_TYPE="tag", GITHUB_REF_NAME=TAG,
                          GITHUB_RUN_ID="123", GITHUB_RUN_ATTEMPT="2", BUILD_ATTEMPT="2",
+                         GITHUB_EVENT_NAME="workflow_dispatch",
                          GITHUB_SERVER_URL="https://github.com", GITHUB_REPOSITORY="example/project",
                          CLI_ID="101", DAEMON_ID="102", EVIDENCE_ID="103")
         env.start()
@@ -56,8 +57,9 @@ class CandidateTest(unittest.TestCase):
         evidence = temp / "evidence"
         dist.mkdir(parents=True)
         (evidence / "audit").mkdir(parents=True)
-        os.environ.update(SYSTEM=system, RUNNER_TEMP=str(temp),
-                          DAEMON_ID="" if system == "aarch64-darwin" else "102")
+        base = 100 + 10 * candidate["SYSTEMS"].index(system)
+        os.environ.update(SYSTEM=system, RUNNER_TEMP=str(temp), CLI_ID=str(base + 1),
+                          DAEMON_ID="" if system == "aarch64-darwin" else str(base + 2))
         files = candidate["filenames"](system, TAG)
         outputs = {name: f"/nix/store/fixture-{name}" for name in files}
         build = dict(system=system, version="0.1.0", revision=os.environ["GITHUB_SHA"], outputs=outputs,
@@ -66,7 +68,7 @@ class CandidateTest(unittest.TestCase):
         (evidence / "check-outputs.json").write_text(json.dumps([dict(drvPath="fixture.drv", outputs=outputs)]))
         (evidence / "provenance.txt").write_text(
             f'source={build["revision"]}\nsystem={system}\nref=refs/tags/{TAG}\nversion=0.1.0\n'
-            f'identifier={TAG}\ncli-artifact=101\ndaemon-artifact={os.environ["DAEMON_ID"]}\n'
+            f'identifier={TAG}\ncli-artifact={os.environ["CLI_ID"]}\ndaemon-artifact={os.environ["DAEMON_ID"]}\n'
             'run=https://github.com/example/project/actions/runs/123 attempt=2\n')
         inputs = {"build.json": evidence / "build.json"}
         for name, filename in files.items():
@@ -103,7 +105,10 @@ class CandidateTest(unittest.TestCase):
         downloads.mkdir()
         for system in candidate["SYSTEMS"]:
             dist, _ = self.row(system)
-            self.assertEqual(candidate["handoff"](), "101" if system.endswith("darwin") else "101,102")
+            ids = [os.environ["CLI_ID"]]
+            if system.endswith("linux"):
+                ids.append(os.environ["DAEMON_ID"])
+            self.assertEqual(candidate["handoff"](), ",".join(ids))
             # Linux exercises both unpackers. Only Apple's signature tool is a stand-in.
             run = subprocess.run
 
@@ -123,7 +128,9 @@ class CandidateTest(unittest.TestCase):
             f"peerunlock-{TAG}-aarch64-darwin.zip",
         })
         sums = downloads / "SHA256SUMS"
-        sums.write_text(candidate["checksums"](receipts))
+        manifest, ids = candidate["checksums"](receipts)
+        self.assertEqual(ids, ["101", "102", "111", "112", "121"])
+        sums.write_text(manifest)
         self.assertEqual(len(sums.read_text().splitlines()), 5)
         subprocess.run(["sha256sum", "-c", sums], cwd=downloads, check=True)
         for key in ("revision", "run", "attempt", "identifier", "system"):
@@ -131,6 +138,13 @@ class CandidateTest(unittest.TestCase):
             stale[1][key] = "wrong"
             with self.subTest(key=key), self.assertRaisesRegex(ValueError, "provenance"):
                 candidate["checksums"](stale)
+        with self.assertRaisesRegex(ValueError, "incomplete"):
+            candidate["checksums"](receipts[:2])
+        for wrong in ("101", "1x", ""):
+            bad = copy.deepcopy(receipts)
+            bad[1]["ids"][next(iter(bad[1]["ids"]))] = wrong
+            with self.assertRaisesRegex(ValueError, "artifact IDs"):
+                candidate["checksums"](bad)
         receipts[2]["archives"].clear()
         with self.assertRaisesRegex(ValueError, "archive set"):
             candidate["checksums"](receipts)
@@ -145,6 +159,20 @@ class CandidateTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "incorrect LICENSES.txt"):
             self.verify()
 
+    def test_executable_checksum_is_independent_of_archive_checksum(self):
+        _, evidence = self.row("x86_64-linux")
+        hashes = evidence / "hashes"
+        digest = candidate["sha256"](evidence.parent / "peerunlock")
+        hashes.write_text(hashes.read_text().replace(digest + "  peerunlock\n", "0" * 64 + "  peerunlock\n"))
+        with self.assertRaisesRegex(ValueError, "producer checksum mismatch for peerunlock$"):
+            self.verify()
+
+    def test_tag_must_match_package_version(self):
+        self.row("x86_64-linux")
+        for wrong in ("v0.2.0", "v0.1.0-rc.1"):
+            with patch.dict(os.environ, IDENTIFIER=wrong), self.assertRaisesRegex(ValueError, "package version"):
+                self.verify()
+
     def test_missing_duplicate_and_old_upload_ids(self):
         for change in (dict(BUILD_ATTEMPT="1"), dict(CLI_ID=""), dict(DAEMON_ID="101"),
                        dict(EVIDENCE_ID=""), dict(DAEMON_ID="12x"), dict(SYSTEM="aarch64-darwin")):
@@ -153,7 +181,7 @@ class CandidateTest(unittest.TestCase):
 
     def test_reject_mismatched_download_or_evidence(self):
         dist, evidence = self.row("x86_64-linux")
-        for env in (dict(GITHUB_SHA="b" * 40), dict(GITHUB_REF="refs/tags/v0.1.0"),
+        for env in (dict(GITHUB_SHA="b" * 40), dict(GITHUB_REF="refs/tags/v0.2.0"),
                     dict(GITHUB_RUN_ATTEMPT="3"), dict(GITHUB_RUN_ID="124"), dict(CLI_ID="111")):
             with self.subTest(env=env), patch.dict(os.environ, env), self.assertRaises(ValueError):
                 self.verify()
@@ -210,9 +238,16 @@ class CandidateTest(unittest.TestCase):
         with patch.dict(os.environ, GITHUB_REF_TYPE="branch"):
             subprocess.run(cmd, check=True)
         self.assertEqual(output.read_text().splitlines(), [f"IDENTIFIER={TAG}", f"IDENTIFIER={revision[:12]}"])
-        for env in (dict(GITHUB_SHA="c" * 40), dict(GITHUB_REF="refs/tags/v0.2.0")):
+        for env in (dict(GITHUB_SHA="c" * 40), dict(GITHUB_REF="refs/tags/v0.2.0"),
+                    dict(GITHUB_REF_NAME="v0.1.0-rc.1"), dict(GITHUB_REF_NAME="v0.1.0\nBAD=value")):
             with patch.dict(os.environ, env):
                 self.assertNotEqual(subprocess.run(cmd, capture_output=True).returncode, 0)
+        event = self.root / "push.json"
+        with patch.dict(os.environ, GITHUB_EVENT_NAME="push", GITHUB_EVENT_PATH=str(event)):
+            for created, forced, deleted, expected in ((True, False, False, 0), (False, True, False, 1),
+                                                      (False, False, True, 1)):
+                event.write_text(json.dumps(dict(created=created, forced=forced, deleted=deleted)))
+                self.assertEqual(subprocess.run(cmd, capture_output=True).returncode, expected)
         Path("untracked").touch()
         self.assertNotEqual(subprocess.run(cmd).returncode, 0)
 
