@@ -79,6 +79,9 @@ cleverness or premature optimization.
 - Keep protocol behavior, user-facing errors, tests and documentation aligned.
   If a security assumption or MVP boundary needs to change, flag it explicitly
   rather than silently changing the design.
+- Put Rust unit tests in external child modules registered with `#[cfg(test)] mod tests;`.
+  Preserve normal Rust visibility, crate-level integration tests, doctests and
+  necessary test-only hooks in production modules.
 - Add regression tests for security-sensitive changes, including rejection paths
   and failures. Use synthetic credentials and disposable encrypted volumes;
   never use real keys in tests. Exercise privileged unlocking in isolated VMs,
