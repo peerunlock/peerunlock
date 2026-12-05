@@ -1,8 +1,8 @@
 # 33. Release preparation and publication infrastructure
 
-**The maintainer confirmed that `nix flake check -L` passed for the preceding implementation.** These final corrections started from clean `b53681203bcb8c44f1a890327a9239ca2e3e6054`. The earlier gate and Review 31's executable hashes identify earlier builds. The corrected production derivations and the final tag run still require native qualification.
+**Ready for the maintainer’s v0.1.0 tag decision.** The maintainer confirmed that comprehensive qualification passed on both the locked baseline and published NixOS 26.11 for the preflight of `99ab5762fb18347c2c837c3830eed2c9748d74ae`. The full native dispatch verified the development identity and approved notices in all five downloads. The preflight identified no remaining release blocker. [Final preflight](#final-preflight)
 
-The original preparation began at `fcbe4ce2911c24f88ae66dd1788cd5cc8071f39e`. At that time the checkout and public GitHub listings showed no v0.1.0 tag or public release. A private draft is visible to the publication job using the repository token.
+The final corrections began at clean `b53681203bcb8c44f1a890327a9239ca2e3e6054`. The original preparation began at `fcbe4ce2911c24f88ae66dd1788cd5cc8071f39e`. At that time the checkout and public GitHub listings showed no v0.1.0 tag or public release. A private draft is visible to the publication job using the repository token.
 
 ## Reader-facing changes
 
@@ -48,7 +48,7 @@ The license derivation also takes the workspace crate sources and build recipe, 
 | aarch64 Linux | `5aa1ee46c45a9cffb19fcf46d2baeee54a03f0a8f2a3e41494f2cda7f484f428` |
 | aarch64 Darwin | `cd1c9f0d85d94a518c1637544aeac8366cac5ddc4b5d53dcfcf0e3c421ce385d` |
 
-Review 31 dispatch **47541483198**, attempt **1**, verified five archives and the platform notices at `bf269e3d59756307f8d12809b5df871ba61f5821`. Its five executable hashes remain historical. Physical, hybrid, backend and Apple Silicon evidence carries forward within the original platform and behavioral limits. The final run must collect five new executable hashes and verify the actual publication files. [Candidate receipts](31-final-security-dependency-licensing.md#five-archive-receipts) · [Qualification limits](28-qualification-closure.md#release-handoff)
+Review 31 dispatch **47541483198**, attempt **1**, verified five archives and the platform notices at `bf269e3d59756307f8d12809b5df871ba61f5821`. Its five executable hashes remain historical. Physical, hybrid, backend and Apple Silicon evidence carries forward within the original platform and behavioral limits. The pre-tag hashes are recorded below. The tag workflow will collect the release executable hashes and verify the publication files. [Candidate receipts](31-final-security-dependency-licensing.md#five-archive-receipts) · [Qualification limits](28-qualification-closure.md#release-handoff)
 
 Earlier preparation also checked 96 repository-relative links and anchors, six versioned notes links and Bash syntax in 30 documentation blocks. Review of the previous local-promotion implementation passed 8 candidate and 16 publication/lifecycle fixtures. Those results describe the superseded workflow.
 
@@ -82,7 +82,46 @@ After the correction, `python3 -B nix/tests/candidate.py` passed 8/8, `python3 -
 - The four license tests and 14 offline lab tests passed. The qualification wrapper tests passed 16 with one existing GNU cpio case skipped in the jail. Actionlint 1.7.12, ShellCheck 0.11.0, Bash syntax checks, the release app help and `git diff --check` passed. Only intent-to-add was used for the new build script.
 - The jail run used no Nix evaluation, hosted run, KVM, physical deployment or GitHub mutation. Actual tagged native artifacts, GitHub API transitions and public downloads remain release-time observations.
 
-## Remaining maintainer steps
+## Final preflight
 
-1. Review the final clean upstream main commit, refresh release-date advisories and licensing decisions, and retain the comprehensive qualification receipts on the required baselines. The primary native KVM host runs `nix flake check -L`. Apply the published-stable policy for changed inputs. Earlier successful derivations can be reused where inputs coincide. For diagnosis, use `nix build -L .#release`, `nix build -L .#peerunlock .#peerunlockd` on Linux, `nix build -L .#peerunlock` on Apple Silicon or `nix build -L .#candidate-archive` on the relevant native builder.
-2. Run `nix run .#release` and confirm `release v0.1.0 <full-revision>`. CI enforces the hosted native gates, verifies the private draft, publishes and verifies the public downloads. Follow the printed URLs and retain the attempt evidence and receipt. The KVM qualification remains with the maintainer before the tag decision. [Exact procedure and recovery](../docs/RELEASING.md)
+### Native dispatch and artifact receipts
+
+GitHub CI run **47557083912**, attempt **1**, completed successfully on 5 December 2026 at 19:09:51 UTC. It was a manual dispatch on `main` at `99ab5762fb18347c2c837c3830eed2c9748d74ae`. The three build jobs, three fresh-runner verification jobs and checksum job passed. GitHub skipped publication as required for a dispatch. All three producer receipts identify a clean checkout, matching Cargo and flake locks, and package outputs present in the native check results. [Workflow attempt](https://github.com/peerunlock/peerunlock/actions/runs/47557083912/attempts/1) · [Job records](https://api.github.com/repos/peerunlock/peerunlock/actions/runs/47557083912/attempts/1/jobs) · [Artifact records](https://api.github.com/repos/peerunlock/peerunlock/actions/runs/47557083912/artifacts)
+
+| Fresh native verifier | Verified CLI output | Verified daemon output |
+| --- | --- | --- |
+| [x86_64 Linux](https://github.com/peerunlock/peerunlock/actions/runs/47557083912/job/145792021858) | `peerunlock 0.1.0-dev+g99ab5762fb18` | `peerunlockd 0.1.0-dev+g99ab5762fb18` |
+| [aarch64 Linux](https://github.com/peerunlock/peerunlock/actions/runs/47557083912/job/145791513817) | `peerunlock 0.1.0-dev+g99ab5762fb18` | `peerunlockd 0.1.0-dev+g99ab5762fb18` |
+| [Apple Silicon](https://github.com/peerunlock/peerunlock/actions/runs/47557083912/job/145792378944) | `peerunlock 0.1.0-dev+g99ab5762fb18` | Client-only platform |
+
+Each successful verification step executed the downloaded programs and required an exact `--version` match. It also hashed every extracted `LICENSES.txt` against the approved platform digest. The three values in the licensing table above match Review 31 and the checked-out approvals. [Verifier at this revision](https://github.com/peerunlock/peerunlock/blob/99ab5762fb18347c2c837c3830eed2c9748d74ae/tools/ci/candidate.py#L76-L147) · [Previously approved notices](31-final-security-dependency-licensing.md#notices-delivered-to-users)
+
+| Download | GitHub artifact ID | Archive SHA-256 | Executable SHA-256 |
+| --- | ---: | --- | --- |
+| `peerunlock-99ab5762fb18-x86_64-linux-musl.tar.gz` | 15948542298 | `0ceec31003c5175ec854296d6115a31e77dffec1cf3bcd77924cea9696eb65d0` | `2cfdfb14db36f361c764dfe034e1bebae166960f5af730d6910b8cc75be2383d` |
+| `peerunlockd-99ab5762fb18-x86_64-linux-musl.tar.gz` | 15948691768 | `12e8e3d84a272c840ae2d37d433fb085ba110e18630b52d56548dd6d4a7af84d` | `e990492948c4e0f5de9d3f0b8fee2a7500d3f4f18bb3c29f8e833bcf165ee3a1` |
+| `peerunlock-99ab5762fb18-aarch64-linux-musl.tar.gz` | 15948018427 | `185c86d0bd94833de629d9cd4e4191c2a99769401e5622a8297a53918252ab35` | `d2f0e3a9c0f993e123a0673db7a1076ed01503aa602a3a2f45150bd096bd6a6a` |
+| `peerunlockd-99ab5762fb18-aarch64-linux-musl.tar.gz` | 15948078153 | `8b17d00e27f5b8c81b5a39b0b6358d06001a826f15feab9af4b4b0c272e0da02` | `43e67f6b084a3165590af7d6b0d9056141492e7d7f9fe6abf86cacc6d8c26af8` |
+| `peerunlock-99ab5762fb18-aarch64-darwin.zip` | 15948443656 | `d0fa9c3db418648070cc0a8dabf05de645c6c9381c3d4b78cb1927d16b16f994` | `842fd4eca8c21c325473746dd5b23ddd5c7c03d2c944424c03e45a0973bb92ef` |
+
+| Producer evidence ZIP | GitHub artifact ID | Independently measured SHA-256 |
+| --- | ---: | --- |
+| `x86_64-linux` | 15948398362 | `dac90c7682bad1a6a02d317ca4cfb8f6394b4efed84cb9be89e796847d7150e5` |
+| `aarch64-linux` | 15947399451 | `3b4192a937245d5c581acfb522d1b01fa08b13cdef93ac73d0eb41e928413e1d` |
+| `aarch64-darwin` | 15948627233 | `d6b017345de3e97344cfea53a8a1c65f7c34cb6e59f3b05364e70a1f6f268bac` |
+
+All three evidence ZIPs matched GitHub’s digests. Their producer receipts bind the five executable hashes to the archive IDs and digests above. Reconstructing the sorted five-row manifest from those receipts yielded 573 bytes and SHA-256 `d310030ff5a594aec5014233323213cef745907023fac2cda37480d81592f099`, matching GitHub’s `SHA256SUMS` artifact **15948189137**. Independent inspection also matched the Darwin ZIP, its executable and its notice to their expected hashes. For the four Linux tarballs, the public API exposed metadata and the anonymous download returned HTTP 401. The executable and notice checks for those tarballs come from the successful native verifiers.
+
+### Advisory refresh on 5 December 2026
+
+- **RustSec.** A fresh `cargo audit` 0.22.2 scan of the 374 locked packages used database revision `7720381ba9643c278c87f0a39c94c5e129d1522d` (1,617 advisories). It reported zero vulnerabilities and one unmaintained warning, RUSTSEC-2026-0543 for chrono 0.4.45. Review 31 traced chrono to a Windows-only dependency. All five current executable inventories exclude it and match their respective Review 31 inventories byte for byte. [Database snapshot](https://github.com/RustSec/advisory-db/tree/7720381ba9643c278c87f0a39c94c5e129d1522d) · [Chrono advisory](https://rustsec.org/advisories/RUSTSEC-2026-0543.html)
+- **Transport and crypto.** The upstream Iroh and Noq advisory ranges end before the shipped 1.6.0 versions. The Rustls, WebPKI, AWS-LC and binding advisory feeds and release notes disclosed no new applicable blocker since Review 31. Its assessment of Rustls 0.23.46 and its exclusion of Neoverse V1/V2/V3 guests with masked SHA3 still apply. The Dalek, Tokio, Hyper and Reqwest advisory feeds also yielded no change to the disposition. [Iroh](https://github.com/n0-computer/iroh/security/advisories) · [Noq](https://github.com/n0-computer/noq/security/advisories) · [Rustls](https://github.com/rustls/rustls/security/advisories) · [WebPKI](https://github.com/rustls/webpki/security/advisories) · [AWS-LC](https://github.com/aws/aws-lc/security/advisories) · [Bindings](https://github.com/aws/aws-lc-rs/security/advisories) · [Version-specific assessment](31-final-security-dependency-licensing.md#4-dated-dependency-and-upstream-review)
+- **Native runtime and host.** The Rust and musl advisories, musl maintainer list, systemd advisories, Linux 6.18.y updates and cryptsetup 2.8 release notes yielded no new blocker for the downloads. The locked host recipe selects cryptsetup 2.8.8. Deployed initrds require 2.8.9 or equivalent backports for the LUKS2 activation fixes, as the release notes specify. [Rust](https://github.com/rust-lang/rust/security/advisories) · [musl](https://musl.libc.org/releases.html) · [musl list](https://www.openwall.com/lists/musl/2026/12/) · [systemd](https://github.com/systemd/systemd/security/advisories) · [Kernel](https://cdn.kernel.org/pub/linux/kernel/v6.x/ChangeLog-6.18.66) · [cryptsetup](https://www.kernel.org/pub/linux/utils/cryptsetup/v2.8/v2.8.9-ReleaseNotes) · [Deployment limits](../docs/releases/v0.1.0.md#deployment-limits)
+
+### Qualification and tag decision
+
+The maintainer confirmed a successful comprehensive `nix flake check -L` following the reviewed commit. The locked Nixpkgs revision is `78cc855faf4382e44b781c23bf9f456b924ef0e2`. This records the maintainer’s result for the primary gate, including its Linux VM checks. The hosted run supplies separate native build and execution evidence. This preflight reused the successful builds and tests.
+
+The maintainer also confirmed that `nix run .#qualify -- run stable-26.11 --confirm-release` passed, completing published NixOS 26.11 qualification for this preflight. The confirmation supplied the command and result. The stable run’s resolved Nixpkgs SHA and release artifact URL remain unrecorded. [Release procedure](../docs/RELEASING.md#before-authorizing-the-tag)
+
+The advisory and notice reviews identified no blocker for the five candidate downloads within the documented platform limits. Upstream `main` still pointed at the reviewed commit when checked. The local and upstream tag listings had no `v0.1.0`, and the public releases list was empty. The maintainer owns the tag decision. An authorized tag push will produce its own bare `0.1.0` executable receipts, manifest and public download verification. Those results belong to the tag attempt. [Publication and recovery](../docs/RELEASING.md)
