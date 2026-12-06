@@ -19,7 +19,9 @@ The unencrypted boot environment may expose the server's private identity to phy
 
 Public peer discovery may make impersonation easier to exploit than address-based remote unlocking. An attacker possessing the server's private identity may be able to advertise a replacement endpoint without separately redirecting the client's network connection.
 
-Secure Boot verifies only the components covered by the configured trust chain; it does not provide confidentiality. Production deployments should protect server identities using hardware-backed credential storage and an appropriate measured boot policy.
+Secure Boot authenticates components covered by the configured trust chain. On the qualified NixOS 26.11 host with Limine Secure Boot, systemd encrypted the server seed and supplicant configuration with TPM2 + PCR 7. A copy of the resulting boot media alone yields only ciphertext for those credentials. Encrypting a previously exposed secret cannot revoke a plaintext copy. Rotate any exposed server seed and re-enroll its verified replacement on clients. Replace an exposed Wi-Fi credential and revoke the old one on the network. [Qualified deployment](../review/38-tpm-runtime-credentials.md#maintainer-confirmed-deployment)
+
+PCR 7 measures Secure Boot policy and signing authorities. Different signed kernels, initrds and older generations can share its value. Privileged software with access to the original TPM and blob can recover the plaintext whenever that value matches, including after switch-root. The service credential directory limits the lifetime of systemd’s plaintext copy. Exact-image binding and initrd-only TPM release would require additional policy. The LUKS passphrase remains under operator control. [Policy analysis](../review/38-tpm-runtime-credentials.md#which-boot-does-the-tpm-authorize)
 
 Peer authentication does not prove physical location, boot integrity or possession of the original hardware. Do not approve unexpected unlocks. Remote attestation is out of scope for the MVP.
 
@@ -61,7 +63,7 @@ narrowly scoped application protocol and no remote shell.
 This is a design objective, not a claim of equivalent implementation maturity
 or independently verified security.
 
-File-based server identities remain vulnerable to physical extraction.
+Plaintext server identities on unencrypted boot media remain vulnerable to physical extraction.
 Hardware-backed identity protection is recommended for deployments where
 physical access and identity cloning are concerns. Secure Boot and measured
 boot policies are complementary protections.

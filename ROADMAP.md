@@ -27,6 +27,8 @@ normal operation after both remote unlock and independent console unlock.
 v0.1.2 can proceed independently of Secure Boot integration.
 [Installation](README.md#install-with-nix) · [Review 37 closure](review/37-binary-distribution.md#final-closure)
 
+**Review 38 is closed.** The maintainer qualified optional TPM2 + PCR 7 runtime credentials for the PeerUnlock identity and Wi-Fi configuration on NixOS 26.11 with Limine Secure Boot. Repeated remote LUKS unlocks and independent console unlocking succeeded. The same encrypted blobs worked across multiple signed generation updates without resealing. [Deployment guide](docs/NIXOS.md#tpm-backed-runtime-credentials-on-limine) · [Hardware evidence and limits](review/38-tpm-runtime-credentials.md#maintainer-confirmed-deployment)
+
 The following priorities guide development across future releases. The
 [design principles](docs/PRINCIPLES.md) apply to all of them.
 
@@ -271,12 +273,14 @@ identity source interfaces retain their existing assertions. PeerUnlock will
 not maintain a private installer, installer fork or Nixpkgs backport.
 [SEC-001 qualification](review/08-sec-001-provisioning.md) · [Identity provisioning](docs/NIXOS.md#provision-and-enroll)
 
-For future Secure Boot and TPM deployments, prefer upstream operating system
-facilities for authenticated boot and protected credentials. The preferred
-PeerUnlock interface is `runtimeIdentityFile`. The deployment must supply the
-identity before daemon startup and preserve independent console recovery.
-Revisit signed Unified Kernel Images (UKIs), updates and rollback when a
-host integration can be qualified.
+Review 38 used standard systemd credential loading with `runtimeIdentityFile`.
+Managed systemd-boot provisioning remains available without a TPM or Secure
+Boot. For stronger protection, future work can bind release to a specific
+signed systemd-stub Unified Kernel Image (UKI) and authorize only its initrd
+phase with a signed PCR 11 policy. This would narrow which images and boot
+phases can recover the credential. A future UKI deployment would also need a
+way to sign updates and handle rollback while preserving console recovery.
+[Policy comparison](review/38-tpm-runtime-credentials.md#signed-ukis-and-the-upstream-decision)
 
 **Upstream monitoring priorities**
 
@@ -285,13 +289,8 @@ host integration can be qualified.
 - Lanzaboote's credential provisioning policy and its handling of rotation
   across reinstalls. [Policy discussion](https://github.com/nix-community/lanzaboote/issues/590) · [Rotation report](https://github.com/nix-community/lanzaboote/issues/644)
 - Native NixOS end-to-end boot security. [Nixpkgs tracking issue #549372](https://github.com/NixOS/nixpkgs/issues/549372)
-- Standard systemd facilities for supplying encrypted credentials in early
-  boot, including TPM-bound credentials. [systemd-creds](https://github.com/systemd/systemd/blob/v262.2/man/systemd-creds.xml) · [Service credentials](https://github.com/systemd/systemd/blob/v262.2/man/systemd.exec.xml)
-
-Future qualification should cover credential recovery, authorized kernel and
-initrd updates, rollback and independent manual LUKS unlocking. Other early-boot
-credentials, such as wireless credentials, may also benefit from the same OS
-facility.
+- Upstream support for authorizing image measurements across updates and
+  restricting credential release by boot phase. [Review 38 upstream assessment](review/38-tpm-runtime-credentials.md#signed-ukis-and-the-upstream-decision)
 
 Remote attestation is a separate, longer-term research question about how a
 client could verify evidence of hardware identity and boot state.

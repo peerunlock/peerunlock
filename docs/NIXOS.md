@@ -70,7 +70,7 @@ Configure the intended NIC, driver, routes and addressing through the host's exi
 
 The administrator configures wireless networking in the host's systemd initrd. For an out-of-tree driver, include the driver package built for the booted kernel and load the actual kernel module in stage 1. For example, the tested USB Realtek adapter used the `rtl8852bu` driver package and the kernel module name `8852bu`. The physical test server used `wpa_supplicant` for association and authentication, systemd-networkd for DHCP and systemd-resolved for DNS. Arrange for the supplicant and networkd to stop before switch-root.
 
-Provision the supplicant configuration from a root-owned, access-restricted file outside Git and the Nix store. With stock systemd-boot and a separate initrd, pass its quoted source filename through `boot.initrd.secrets`. Use credentials dedicated to an isolated guest network to limit the access they grant if extracted from unencrypted boot storage. Keep the console password agent independent of wireless and PeerUnlock startup. Verify a manual boot before enabling PeerUnlock, then repeat the console unlock with PeerUnlock enabled and wireless disabled.
+Provision the supplicant configuration from a root-owned, access-restricted file outside Git and the Nix store. With stock systemd-boot and a separate initrd, pass its quoted source filename through `boot.initrd.secrets`. Use credentials dedicated to an isolated guest network to limit the access they grant if extracted from unencrypted boot storage. Keep the console password agent independent of wireless and PeerUnlock startup. Verify a manual boot before enabling PeerUnlock, then repeat the console unlock with PeerUnlock enabled and wireless disabled. For the Limine deployment, systemd supplies the supplicant configuration as an encrypted credential. [Intel AX101 and runtime credential setup](#tpm-backed-runtime-credentials-on-limine)
 
 ### Configure UDP listeners
 
@@ -113,7 +113,7 @@ sudo peerunlockd --identity-file /etc/peerunlock/identity id
 
 The private file is a 32-byte raw seed. Preserve root ownership and mode 0400 or 0600, including when transferring it over a trusted provisioning channel. Keep a protected backup. The two commands print only the public ID on stdout. On each client, run `peerunlock init` once, obtain its ID with `peerunlock id`, and verify the public IDs out of band in both directions. Enroll the verified server with `peerunlock pair homeserver <server-public-id>`. Only public client IDs belong in `authorizedPeers`. The module checks their canonical spelling and uniqueness. The daemon parses each as an Iroh endpoint ID before serving. [Identity format and rotation](IDENTITIES.md)
 
-Choose **exactly one** identity source. The installed encrypted-boot test exercises `identityFile`. For `runtimeIdentityFile`, the module/image check validates the unit configuration and inspects the built initrd. The direct-boot smoke fixture exercised a disposable systemd-supplied credential on x86_64-linux. Qualify the external producer used in an actual deployment independently. [Smoke fixture and acceptance](../review/16-quick-qualification.md)
+Choose **exactly one** identity source. The installed encrypted-boot test exercises `identityFile`. For `runtimeIdentityFile`, the module/image check validates the unit configuration and inspects the built initrd. The direct-boot smoke fixture exercised a disposable systemd-supplied credential on x86_64-linux. The maintainer also qualified a TPM-backed runtime identity on a NixOS 26.11 host with Limine Secure Boot. [Smoke fixture and acceptance](../review/16-quick-qualification.md)
 
 - **Install-time append.** Supply a quoted, normalized absolute filename outside the store. Use a singly linked regular file, exactly 32 bytes, owned by root with mode 0400 or 0600. Every directory from the installation root through its parent must be a real root-owned directory without group or other write access. Symlinks anywhere in the name, hard-linked files and writable shared directories (including sticky ones) are rejected. Use a trusted local filesystem and keep root writers and provisioning jobs from changing the file, its ancestors or mounts during installation. Verify the public ID independently after moving or restoring a source.
 - The incoming system's ordinary boot/switch check validates the opened source's metadata before the bootloader runs. Its Bootspec appender independently opens, validates and reads one pinned file, then writes a root-owned mode-0400 member directly at `/etc/peerunlock/identity` in the installed initrd. The generation's `append-initrd-secrets` link selects the same appender as Bootspec. Linux unpacks the file before PID 1 starts. It remains available for daemon restarts until switch-root. The same pathname on encrypted root can designate the administrator's persistent source. The base initrd and the appender in the store contain only public build inputs. Never read the seed in Nix or include it in the flake source. [Provisioning review](../review/08-sec-001-provisioning.md)
@@ -139,11 +139,80 @@ fileSystems."/boot" = {
 };
 ```
 
-Apply the same masks to the installer's first mount of the target ESP. For a separate boot partition, protect that mount and any additional copies too. FAT synthesizes owner and mode from mount options. A `chmod` on an installed FAT file cannot provide independent Unix access control. Verify the active options with `findmnt /boot`, resolve the `initrd` line of the installed loader entry and attempt to open that actual file and the source as an ordinary user. Send any read output to `/dev/null`. Restrict raw block-device access as well. These controls apply while the running OS mediates access. Reading the unencrypted ESP offline still exposes the identity.
+Apply the same masks to the installer's first mount of the target ESP. For a separate boot partition, protect that mount and any additional copies too. FAT synthesizes owner and mode from mount options. A `chmod` on an installed FAT file cannot provide independent Unix access control. Verify the active options with `findmnt /boot`, resolve the `initrd` line of the installed loader entry and attempt to open that actual file and the source as an ordinary user. Send any read output to `/dev/null`. Restrict raw block-device access as well. These controls apply while the running OS mediates access. Reading an initrd with an appended plaintext identity still exposes that identity offline.
 
 The pinned initrd propagates `/run` into stage 2. The append workflow needs no private file there. The daemon's mode-0600 `/run/peerunlockd.attempt` contains per-boot retirement metadata and must survive daemon restarts. With external provisioning, have the producer retire its own files. A unit credential managed through `LoadCredential` follows the service lifetime, while an ordinary file under `/run` can persist. [Pinned switch-root mount](https://github.com/NixOS/nixpkgs/blob/78cc855faf4382e44b781c23bf9f456b924ef0e2/nixos/modules/system/boot/systemd/initrd.nix)
 
 **Signed initrds, UKIs, Lanzaboote and other Secure Boot workflows** must use external runtime provisioning compatible with their signature and credential policies. Do not append bytes after signing. The append flag describes installer capability and cannot detect every external signing hook. The module has no signing hooks or TPM policy and does not require disabling Secure Boot. Qualify the actual credential delivery chain separately.
+
+### TPM-backed runtime credentials on Limine
+
+The maintainer qualified this optional configuration on NixOS 26.11 with Limine Secure Boot, systemd 262.2 and a working TPM2. Stock systemd-boot installations can continue to use the managed `identityFile` method without Secure Boot or a TPM. [Review 38 hardware results](../review/38-tpm-runtime-credentials.md#maintainer-confirmed-deployment)
+
+**Provision on the trusted target.** Boot through the signed Limine loader with its configuration digest enrolled. Check Secure Boot enforcement and the expected signing authorities in the firmware event log. `systemd-analyze pcrs 7` shows the current measurement. The running host and the initrd credential consumers need the same PCR 7 value. [PCR inspection](https://github.com/systemd/systemd/blob/v262.2/man/systemd-analyze.xml#L1068-L1090)
+
+Keep the dedicated 32-byte seed and optional complete supplicant configuration in a root-private directory on encrypted storage outside the flake. The example uses `/etc/peerunlock-private/`. For a new seed, use the identity initialization and public ID verification procedure above with the filename `server.seed` in that directory.
+
+For migration, use source paths disjoint from any retained plaintext appender. **Encryption cannot undo previous plaintext exposure.** If an old initrd, ESP copy or backup may have exposed either secret, rotate it. Verify and re-enroll a replacement server ID on each client and revoke an exposed Wi-Fi credential on the network. [Historical appender migration](#upgrading-from-the-historical-appender)
+
+From the directory containing the host Nix module, run the following as administrator. Omit the second encryption command on a wired host. Only encrypted outputs belong in `sealed/`. Make them readable by the evaluator and part of its input (tracked in the host repository for a Git-backed flake). [systemd-creds key and PCR options](https://github.com/systemd/systemd/blob/v262.2/man/systemd-creds.xml#L323-L418)
+
+```sh
+mkdir -p sealed
+systemd-creds encrypt --with-key=tpm2 --tpm2-pcrs=7 --name=identity \
+  /etc/peerunlock-private/server.seed sealed/identity.cred
+systemd-creds encrypt --with-key=tpm2 --tpm2-pcrs=7 --name=wifi.conf \
+  /etc/peerunlock-private/wpa_supplicant.conf sealed/wifi.cred
+```
+
+**Configure the initrd.** Keep the existing target, authorized client IDs, stage-1 network and console prompt. Replace `identityFile` with the runtime identity below and remove any plaintext `boot.initrd.secrets` entries for these credentials. NixOS includes the ciphertext in the initrd that Limine authenticates. At activation, systemd decrypts the named credential for the service. PeerUnlock opens the seed directly at its literal path under `/run`. The strict boot policy rejects null-key credentials. [Systemd credential boot policy](https://github.com/systemd/systemd/blob/v262.2/docs/CREDENTIALS.md#L285-L308)
+
+```nix
+boot.kernelParams = [ "systemd.credentials_boot_policy=strict" ];
+boot.initrd.systemd.tpm2.enable = true;
+boot.initrd.systemd.contents."/etc/credstore.encrypted/identity.cred".source =
+  ./sealed/identity.cred;
+
+boot.initrd.services.peerunlock.runtimeIdentityFile =
+  "/run/credentials/peerunlock.service/identity";
+boot.initrd.systemd.services.peerunlock = {
+  requires = [ "dev-tpmrm0.device" ];
+  after = [ "dev-tpmrm0.device" ];
+  serviceConfig.LoadCredentialEncrypted =
+    "identity:/etc/credstore.encrypted/identity.cred";
+};
+```
+
+**For Wi-Fi**, adapt the existing initrd supplicant or add the unit below. Use the actual stage-1 interface name in place of `wlan0` throughout. Keep networkd addressing and DNS configured, and use a supplicant configuration with `update_config=0`. The `%d` specifier expands to this service’s credential directory. [Wireless setup](#wireless-networking-in-the-initrd) · [Systemd credential paths](https://github.com/systemd/systemd/blob/v262.2/man/systemd.exec.xml#L3955-L3983)
+
+```nix
+boot.initrd.systemd.contents."/etc/credstore.encrypted/wifi.cred".source =
+  ./sealed/wifi.cred;
+boot.initrd.systemd.storePaths = [ "${pkgs.wpa_supplicant}/bin/wpa_supplicant" ];
+boot.initrd.systemd.services.initrd-wifi = {
+  wantedBy = [ "initrd.target" ];
+  requires = [ "dev-tpmrm0.device" "sys-subsystem-net-devices-wlan0.device" ];
+  after = [ "dev-tpmrm0.device" "sys-subsystem-net-devices-wlan0.device" ];
+  before = [ "initrd-switch-root.target" ];
+  conflicts = [ "initrd-switch-root.target" ];
+  unitConfig = { DefaultDependencies = false; JobTimeoutSec = "30s"; };
+  serviceConfig = {
+    LoadCredentialEncrypted = "wifi.conf:/etc/credstore.encrypted/wifi.cred";
+    ExecStart = "${pkgs.wpa_supplicant}/bin/wpa_supplicant -i wlan0 -c %d/wifi.conf";
+  };
+};
+```
+
+On the tested **Intel AX101**, missing firmware prevented adapter initialization. Adding the firmware through `extraFirmwarePaths` resolved that failure. Adding `ccm` and `ctr` to the initrd kernel modules fixed the subsequent WPA pairwise key installation failure. The firmware path is relative to the firmware package’s `lib/firmware` directory. [NixOS firmware option](https://github.com/NixOS/nixpkgs/blob/dd3cfcafd3168dacca0c76edcb40f60247041ade/nixos/modules/system/boot/stage-1.nix#L127-L133)
+
+```nix
+boot.initrd.kernelModules = [ "iwlwifi" "iwlmvm" "ccm" "ctr" ];
+boot.initrd.extraFirmwarePaths = [ "iwlwifi-so-a0-hr-b0-89.ucode" ];
+```
+
+Build and install the generation with the host’s normal signed boot update. Keep a known-good console entry. A credential failure disables its consumer while the independent local LUKS prompt remains available.
+
+The same encrypted files worked across multiple signed updates on the tested host. If a firmware, signing authority or boot path change prevents release, unlock locally, verify the new policy and reseal from protected sources. PCR 7 binds release to the measured Secure Boot policy and authorities. Multiple images and later boot phases can satisfy it, and clients receive no attestation. [Policy and recovery](../review/38-tpm-runtime-credentials.md#updates-rollback-and-recovery)
 
 ## Runtime, option compatibility and recovery
 
