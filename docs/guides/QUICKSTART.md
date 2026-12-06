@@ -6,7 +6,9 @@ Command examples assume a POSIX-compatible shell, such as Bash or Zsh.
 
 ## Set up the two machines
 
-1. **On the laptop**, install the client for [Linux](LINUX.md) or [Apple Silicon](MACOS.md). Use the same release or development revision as the server. As the user who will unlock the server, create a persistent identity once. To display its public ID again, run the second command.
+1. **On the laptop**, use the same release as the server. With Nix, install the published client from `github:peerunlock/peerunlock-nixos` at the same distribution tag (such as `v0.1.1`) that you will use for the server module. For development, build both peers from the same application revision. [Nix installation](../../README.md#install-with-nix) · [Standalone Linux client](LINUX.md) · [Standalone Apple Silicon client](MACOS.md)
+
+   As the user who will unlock the server, create a persistent identity once. To display its public ID again, run the second command.
 
    ```sh
    peerunlock init

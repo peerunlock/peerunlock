@@ -20,9 +20,12 @@ its LUKS passphrase and let it finish booting.
 v0.1.1 is released. Its automated publication workflow succeeded with the
 corrected draft receipt. [Release notes](docs/releases/v0.1.1.md) · [Review 35 decision](review/35-nixpkgs-baseline-assessment.md#final-decision-and-closure)
 
-**Review 37 is the next implementation milestone.** It covers declarative
-installation of official prebuilt PeerUnlock release binaries. v0.1.2 can
-proceed independently of Secure Boot integration.
+**Review 37 is closed.** The official distribution flake is the recommended
+Nix interface for published releases. The maintainer migrated an existing
+NixOS client and physical server to the distribution flake and confirmed
+normal operation after both remote unlock and independent console unlock.
+v0.1.2 can proceed independently of Secure Boot integration.
+[Installation](README.md#install-with-nix) · [Review 37 closure](review/37-binary-distribution.md#final-closure)
 
 The following priorities guide development across future releases. The
 [design principles](docs/PRINCIPLES.md) apply to all of them.
@@ -209,9 +212,9 @@ and recovery receipt are recorded in [review 33](review/33-release-preparation.m
 The Iroh transport and Linux/systemd unlock backend are independent of
 distribution-specific boot integration. Keeping the first-party NixOS module
 in the PeerUnlock repository lets a backend change and its initrd integration
-land together, share qualification and ship in the same release. The project
-has no repository split planned. Separate integration repositories may be
-reconsidered if maintenance, ownership or release cadence requires them.
+land together, share qualification and ship in the same release. The
+distribution repository packages the published binaries and imports the
+module from the matching application release. [Distribution repository](https://github.com/peerunlock/peerunlock-nixos)
 
 | Platform | Priority |
 | --- | --- |

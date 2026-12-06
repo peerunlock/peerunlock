@@ -6,24 +6,34 @@ Start from a working x86_64 NixOS installation with a systemd initrd (the early 
 
 ## Import the module
 
-In your existing host flake, add the following input. Replace `REVISION` with the full commit ID from `git rev-parse HEAD` in the trusted, clean PeerUnlock checkout used for the client, or use its matching published release tag. Keep your host's corrected Nixpkgs input.
+For a published release, use the official distribution flake, `github:peerunlock/peerunlock-nixos`. In your existing host flake, select the same distribution tag as the client. Keep your host's corrected Nixpkgs input.
 
 ```nix
-inputs.peerunlock.url = "github:peerunlock/peerunlock/REVISION";
+inputs.peerunlockDist.url = "github:peerunlock/peerunlock-nixos/v0.1.1";
 ```
 
-Make `peerunlock` available in your flake's `outputs` arguments (for example `{ self, nixpkgs, peerunlock, ... }:`). In your existing host's `nixpkgs.lib.nixosSystem`, add the module and select the daemon package. Keep the other modules your host already uses. Here `configuration.nix` stands for your current host module.
+Add `peerunlockDist` to the flake's `outputs` arguments. Import its module alongside the existing server configuration. It selects the prebuilt daemon from the same release as the module. The host still provides the kernel, systemd and cryptsetup.
 
 ```nix
 modules = [
   ./configuration.nix
-  peerunlock.nixosModules.default
-  { boot.initrd.services.peerunlock.package =
-      peerunlock.packages.x86_64-linux.peerunlockd; }
+  peerunlockDist.nixosModules.default
 ];
 ```
 
-The example selects the project's packaged daemon. Omit the `package` setting to build the daemon from the importing host's package set. Both choices use the host's kernel, systemd, systemd-cryptsetup and libcryptsetup. Keep the resolved PeerUnlock revision in the host's flake lock and use the matching client. [Host compatibility](../SYSTEMD.md#host-compatibility)
+For a NixOS laptop managed in the same flake, add the following module to the **laptop's** `modules` list. Both machines then use the same distribution lock entry.
+
+```nix
+({ pkgs, ... }: {
+  environment.systemPackages = [
+    peerunlockDist.packages.${pkgs.stdenv.hostPlatform.system}.peerunlock
+  ];
+})
+```
+
+When migrating an existing server, replace the old module import and remove any explicit `boot.initrd.services.peerunlock.package` pointing to a source build. Keep the existing target, identity and authorized peers. For upgrades, select the new tag and run `nix flake update peerunlockDist` in the host flake. Deploy the matching client and boot the intended server generation. [Distribution updates and rollback](https://github.com/peerunlock/peerunlock-nixos#pin-update-and-roll-back)
+
+For development, use `inputs.peerunlock.url = "github:peerunlock/peerunlock/REVISION";` with the full application commit used for the client. Import `peerunlock.nixosModules.default`. Its default daemon builds from source with the host's package set. To use the application's pinned package on this x86_64 server, set `boot.initrd.services.peerunlock.package = peerunlock.packages.x86_64-linux.peerunlockd;`. [Host compatibility](../SYSTEMD.md#host-compatibility)
 
 ## Prepare the private identity and boot storage
 

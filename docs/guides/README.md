@@ -7,7 +7,7 @@ Command examples assume a POSIX-compatible shell, such as Bash or Zsh.
 | To do this | Use this guide |
 | --- | --- |
 | Add PeerUnlock to an existing encrypted boot configuration | [NixOS server setup](NIXOS.md) |
-| Install the standalone client | [Linux](LINUX.md) or [Apple Silicon macOS](MACOS.md) |
+| Install the client | [With Nix](../../README.md#install-with-nix) or from a standalone archive for [Linux](LINUX.md) or [Apple Silicon macOS](MACOS.md) |
 | Pair another server, add or revoke a client, or connect by address | [Managing identities and connections](MANAGING-IDENTITIES.md) |
 | Interpret a message or recover a locked machine | [Troubleshooting](TROUBLESHOOTING.md) |
 

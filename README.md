@@ -40,9 +40,9 @@ LUKS2 volume. [Server requirements](docs/guides/NIXOS.md) · [Platform limits](d
 
 ## Install and configure
 
-1. **Install the client on your laptop.** Choose your platform's standalone
-   archive from a published GitHub release and verify it against `SHA256SUMS`.
-   Both the Linux and Apple Silicon clients run without Nix.
+1. **Install the client on your laptop.** With Nix, use the official
+   distribution flake as shown below. For a standalone installation, download
+   your platform's release archive and verify it against `SHA256SUMS`.
    [Linux installation](docs/guides/LINUX.md) · [Apple Silicon installation](docs/guides/MACOS.md)
 2. **Configure PeerUnlock on your encrypted server.** Set up early networking,
    select your LUKS2 volume and authorize your laptop's verified public ID.
@@ -52,7 +52,26 @@ LUKS2 volume. [Server requirements](docs/guides/NIXOS.md) · [Platform limits](d
    trying your first remote boot. [Quickstart](docs/guides/QUICKSTART.md)
 
 PeerUnlock is experimental, with no stable compatibility guarantee before
-v1.0.0. Use matching client and server releases.
+v1.0.0. Use the same release for the client and the booted daemon.
+
+### Install with Nix
+
+`github:peerunlock/peerunlock-nixos` is the recommended Nix interface for
+published releases. To install the v0.1.1 client on Linux or Apple Silicon,
+use the distribution's version tag.
+
+```sh
+nix profile add github:peerunlock/peerunlock-nixos/v0.1.1#peerunlock
+peerunlock --version
+```
+
+Expect `peerunlock 0.1.1`. For a declarative installation, pin the same
+distribution input on both machines. It provides the client package and a
+NixOS module that selects the matching prebuilt daemon. [NixOS and Home Manager examples](https://github.com/peerunlock/peerunlock-nixos#install-with-nixos-or-home-manager) · [Server setup](docs/guides/NIXOS.md#import-the-module)
+
+For development, use the application flake at `github:peerunlock/peerunlock/<revision>`
+or run `nix shell .#peerunlock` from its checkout. Build the client and daemon
+from the same source revision. [Development instructions](CONTRIBUTING.md)
 
 ## Security
 

@@ -2,6 +2,10 @@
 
 Use a native Apple Silicon terminal (`uname -m` prints `arm64`). The standalone client runs without Nix. Native hosted checks used macOS 15.8.2, and a standalone client ran on a physical Apple Silicon Mac. Older macOS releases remain unqualified. There is no Intel Mac client.
 
+With Nix, install the published client from the official distribution flake at the tag matching your server. [Install with Nix](../../README.md#install-with-nix)
+
+## Download the standalone client
+
 Select the published tag that matches your server. Download its `peerunlock-<tag>-aarch64-darwin.zip` and `SHA256SUMS`. Put both in a new directory in your home folder where you want to keep the client. Open Terminal in that directory. [PeerUnlock releases](https://github.com/peerunlock/peerunlock/releases)
 
 ## Verify and extract

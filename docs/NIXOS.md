@@ -17,7 +17,9 @@ to identify the peers across the upgrade. [Transport contract](PROTOCOL.md#trans
 
 ## Configure one target
 
-Add PeerUnlock as a pinned input of your system flake and include `inputs.peerunlock.nixosModules.default` in the host's `nixosSystem.modules`. The service is disabled by default. For example, on an **ordinary separate initrd installed by NixOS systemd-boot**:
+For a published release, pin `github:peerunlock/peerunlock-nixos` to the client's distribution tag and import `peerunlockDist.nixosModules.default`. The installation guide gives the host flake configuration for releases and source builds. [Import the module](guides/NIXOS.md#import-the-module)
+
+The service is disabled by default. The following example enables it on an **ordinary separate initrd installed by NixOS systemd-boot**.
 
 ```nix
 boot.initrd.services.peerunlock = {
@@ -145,7 +147,7 @@ The pinned initrd propagates `/run` into stage 2. The append workflow needs no p
 
 ## Runtime, option compatibility and recovery
 
-The default package builds a static musl daemon from the importing configuration’s Nixpkgs. A standalone import of `nix/modules/peerunlock.nix` from the project tree obtains its Crane build library from the project's `flake.lock`. Override `package` with a compatible Linux derivation providing `bin/peerunlockd` if necessary. The initrd includes the selected daemon through `systemd.storePaths`, including the loader and libraries for a dynamic package override. The default daemon has no external runtime store references. The initrd still needs its normal systemd, cryptsetup, kernel facilities and provisioned identity. NixOS supplies cryptsetup's generator and launcher. The module adds the underlying executable from **the same** `boot.initrd.systemd.package`. The backend pins its inode and compares it to the publisher in procfs. Other packaging layouts require review. [Pinned LUKS module](https://github.com/NixOS/nixpkgs/blob/78cc855faf4382e44b781c23bf9f456b924ef0e2/nixos/modules/system/boot/luksroot.nix)
+The distribution module defaults to the matching prebuilt daemon. The application source module defaults to a static musl daemon built with the importing configuration’s Nixpkgs. A standalone import of `nix/modules/peerunlock.nix` from the project tree obtains its Crane build library from the project's `flake.lock`. Override `package` with a compatible Linux derivation providing `bin/peerunlockd` if necessary. The initrd includes the selected daemon through `systemd.storePaths`, including the loader and libraries for a dynamic package override. The default daemon has no external runtime store references. The initrd still needs its normal systemd, cryptsetup, kernel facilities and provisioned identity. NixOS supplies cryptsetup's generator and launcher. The module adds the underlying executable from **the same** `boot.initrd.systemd.package`. The backend pins its inode and compares it to the publisher in procfs. Other packaging layouts require review. [Pinned LUKS module](https://github.com/NixOS/nixpkgs/blob/78cc855faf4382e44b781c23bf9f456b924ef0e2/nixos/modules/system/boot/luksroot.nix)
 
 Check the cryptsetup build used by the installed initrd. The project’s locked Nixpkgs selects 2.8.8 with a token-path patch. Upstream recommends 2.8.9 for all users. Its fixes include LUKS2 digest and reencryption metadata validation during ordinary activation of tampered media. Use a corrected host package (2.8.9 or equivalent vendor backports), rebuild the affected initrd and boot the corrected generation. Replacing only the PeerUnlock daemon leaves the host’s cryptsetup in place. The qualification results for the locked baseline cover unlocking behavior. [Pinned cryptsetup recipe](https://github.com/NixOS/nixpkgs/blob/78cc855faf4382e44b781c23bf9f456b924ef0e2/pkgs/by-name/cr/cryptsetup/package.nix) · [Upstream security fixes](https://www.kernel.org/pub/linux/utils/cryptsetup/v2.8/v2.8.9-ReleaseNotes)
 

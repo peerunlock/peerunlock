@@ -2,6 +2,8 @@
 
 **Pushing the annotated tag authorizes publication.** The maintainer selects the reviewed commit and completes the release-time checks. GitHub Actions then qualifies the tagged artifacts, stages a private draft, publishes it as the regular latest release and checks its public downloads. Use one release operator and restrict creation, movement and deletion of release tags to maintainers.
 
+The maintainer confirmed that the application repository protects `v*` tags against updates, force pushes and deletion, and has enabled GitHub release immutability for future releases. The existing application v0.1.1 release reports `immutable: false`. The distribution repository has its own immutable version-tag ruleset. [Application tag rules](https://api.github.com/repos/peerunlock/peerunlock/rulesets/28882034) · [Application v0.1.1 release record](https://api.github.com/repos/peerunlock/peerunlock/releases/470817315) · [Distribution tag rules](https://api.github.com/repos/peerunlock/peerunlock-nixos/rulesets/28883972)
+
 ## Before authorizing the tag
 
 1. Select the final reviewed commit on upstream main. Record its full SHA and identify the locked build input. Include the resolved Nixpkgs revision for any secondary compatibility result used. Read `workspace.package.version` in the root Cargo.toml. The regular release tag is `v` followed by that exact major.minor.patch version. Review the title and body in `docs/releases/<tag>.md`. [Release notes](releases/)
@@ -27,6 +29,14 @@ The read-only checksum job exports the exact workspace tag ref after verifying i
 Staging writes `draft.json` and passes its SHA-256 to the promotion step. The recovery ZIP must upload successfully. The job summary records its artifact ID and ZIP SHA-256 separately from the staged JSON SHA-256. In the same job, promotion hashes the local JSON bytes and checks the staging digest before using those bytes. It rechecks the active workflow attempt, prerequisites, source, tag and all six live draft assets against the receipt, then promotes the exact release ID with `draft=false`, `prerelease=false` and `make_latest=true`. It checks the resulting release and latest pointer. A separate step checks all six anonymous HTTPS downloads. Executable testing takes place on read-only runners.
 
 Retain the tag-push run URL and outcome, full commit, attempt, three native evidence bundles and the `draft-<run>-<attempt>` receipt from Actions before the 14-day retention expires. Record the public URL, release ID and the result of anonymous download verification, including any separate recovery run. GitHub's automatic source archives are separate from the six uploaded assets. [Native workflow](../.github/workflows/native.yml) · [Publication workflow](../.github/workflows/ci.yml)
+
+## Adopt the published release in the distribution repository
+
+After application publication succeeds, make the packaging change in `peerunlock/peerunlock-nixos`.
+
+1. Use the tagged application's release evidence to verify the five archive checksums, executable digests and platform notices. Reuse the tagged native verification for byte-identical executables.
+2. Update the version and hashes in `release.nix` and the application tag in `flake.nix`'s `releaseSrc.url`. Run `nix flake lock` and compare the locked `releaseSrc` revision with the commit identified by the application tag.
+3. Run the distribution's ordinary `nix flake check -L`. Publish the reviewed commit on distribution `main` and tag it with the matching version. Consumers can then update their distribution input. The application release continues to serve the archives. [Distribution contributor guide](https://github.com/peerunlock/peerunlock-nixos/blob/main/CONTRIBUTING.md)
 
 ## Failure and recovery
 

@@ -1,5 +1,9 @@
 # Install the Linux client
 
+With Nix, install the published client from the official distribution flake at the tag matching your server. The Nix instructions also cover source builds for development. [Install with Nix](../../README.md#install-with-nix)
+
+## Download the standalone client
+
 Run `uname -m` on the laptop. Select the published tag that matches your server. Download its **client** archive and `SHA256SUMS` into a new, empty directory. [PeerUnlock releases](https://github.com/peerunlock/peerunlock/releases)
 
 | Output | Client archive |
@@ -30,9 +34,5 @@ peerunlock --version
 ```
 
 Expect `peerunlock` followed by the selected version without its leading `v`. Keep `LICENSES.txt` with any copy you redistribute. Include the bin directory in your shell's PATH for future sessions, or use the executable's full path.
-
-## Use Nix instead
-
-From a trusted PeerUnlock checkout at the server's revision, run `nix shell .#peerunlock` to put the client on PATH for that shell. Alternatively, `nix build .#peerunlock` provides `./result/bin/peerunlock`.
 
 Continue with [setting up the two machines](QUICKSTART.md#set-up-the-two-machines) to create your private identity, authorize its public ID on the server and enroll the server on the laptop.
