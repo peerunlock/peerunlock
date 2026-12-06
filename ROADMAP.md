@@ -29,6 +29,8 @@ v0.1.2 can proceed independently of Secure Boot integration.
 
 **Review 38 is closed.** The maintainer qualified optional TPM2 + PCR 7 runtime credentials for the PeerUnlock identity and Wi-Fi configuration on NixOS 26.11 with Limine Secure Boot. Repeated remote LUKS unlocks and independent console unlocking succeeded. The same encrypted blobs worked across multiple signed generation updates without resealing. [Deployment guide](docs/NIXOS.md#tpm-backed-runtime-credentials-on-limine) · [Hardware evidence and limits](review/38-tpm-runtime-credentials.md#maintainer-confirmed-deployment)
 
+**Review 39 is closed.** The maintainer confirmed ntfy delivery from the initrd on two physical NixOS servers. One used a TPM-encrypted notification credential. The second used stock systemd-boot and an ordinary initrd secret that curl read directly. [NixOS recipes](docs/NIXOS.md#optional-ntfy-boot-notification) · [Confirmed results](review/39-boot-notifications.md#maintainer-confirmed-results)
+
 The following priorities guide development across future releases. The
 [design principles](docs/PRINCIPLES.md) apply to all of them.
 
@@ -47,9 +49,6 @@ The following priorities guide development across future releases. The
 - **Generic Linux servers.** Investigate Linux Mint's initramfs, installation and
   identity provisioning. Use remote unlock and independent console recovery
   to establish which parts of the NixOS host contract carry over.
-- **Optional notifications.** Start with ntfy as an opt-in way to learn that a
-  server is waiting. Any authorized client can unlock it, regardless of where
-  the notification arrives or whether it arrives at all.
 - **Mobile clients.** Explore native Android and iOS clients alongside the
   first-class desktop and laptop CLI clients. Preserve explicit authorization
   and independent enrollment for each device.

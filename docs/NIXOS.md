@@ -214,6 +214,98 @@ Build and install the generation with the host’s normal signed boot update. Ke
 
 The same encrypted files worked across multiple signed updates on the tested host. If a firmware, signing authority or boot path change prevents release, unlock locally, verify the new policy and reseal from protected sources. PCR 7 binds release to the measured Secure Boot policy and authorities. Multiple images and later boot phases can satisfy it, and clients receive no attestation. [Policy and recovery](../review/38-tpm-runtime-credentials.md#updates-rollback-and-recovery)
 
+## Optional ntfy boot notification
+
+An independent initrd service can publish a message to an ntfy topic. Remote and console unlocking proceed even if the notification fails. Treat the alert as a cue to run `peerunlock status <enrolled-name>` from an authorized client. Only that exchange authenticates the pinned peer and checks whether an unlock request is pending. [PeerUnlock user flow](USER-FLOWS.md#2-unlocking)
+
+Both provisioning alternatives use stage-1 networking, DNS and a clock suitable for TLS. Put these two lines in a root-only file at `/etc/peerunlock-private/ntfy.conf` on encrypted storage outside the flake. Substitute your topic URL and a token for a publisher with write access to that topic. [ntfy access tokens](https://docs.ntfy.sh/publish/#access-tokens)
+
+```text
+url = "https://ntfy.example.org/test-topic"
+header = "Authorization: Bearer REPLACE_WITH_TEST_TOKEN"
+```
+
+### Ordinary initrd secret with stock systemd-boot
+
+For a stock systemd-boot deployment with a separate initrd, use the quoted source filename below. NixOS appends the file at installation time. Anyone who can read the installed initrd or a backup can extract the topic URL and publisher token. Protect the boot partition and retained copies. [Boot storage protection](#provision-and-enroll)
+
+```nix
+boot.initrd.secrets."/etc/ntfy.conf" = "/etc/peerunlock-private/ntfy.conf";
+boot.initrd.systemd.services.initrd-ntfy = {
+  requires = [ "initrd-nixos-copy-secrets.service" ];
+  after = [ "initrd-nixos-copy-secrets.service" ];
+};
+```
+
+### TPM-encrypted notification credential
+
+For a deployment using the TPM credential setup above, run this from the host module’s directory on the trusted target. Include only the ciphertext in the host flake inputs. [TPM provisioning](#tpm-backed-runtime-credentials-on-limine)
+
+```sh
+mkdir -p sealed
+systemd-creds encrypt --with-key=tpm2 --tpm2-pcrs=7 --name=ntfy.conf \
+  /etc/peerunlock-private/ntfy.conf sealed/ntfy.cred
+```
+
+```nix
+boot.initrd.systemd.contents."/etc/credstore.encrypted/ntfy.cred".source = ./sealed/ntfy.cred;
+boot.initrd.systemd.services.initrd-ntfy = {
+  requires = [ "dev-tpmrm0.device" ];
+  after = [ "dev-tpmrm0.device" ];
+  serviceConfig.LoadCredentialEncrypted = "ntfy.conf:/etc/credstore.encrypted/ntfy.cred";
+};
+```
+
+### Notification service
+
+Combine one provisioning block above with the unit below and subscribe to the topic. For the ordinary secret, curl reads `/etc/ntfy.conf` directly as shown. For the TPM credential, replace `--config /etc/ntfy.conf` with `--config "$CREDENTIALS_DIRECTORY/ntfy.conf"`. The `Title` header intentionally discloses the configured hostname to the provider and subscribers. Omit that header to keep the hostname out of the message.
+
+```nix
+{ config, lib, pkgs, ... }:
+let
+  curl = lib.getExe pkgs.curl;
+  caBundle = "${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt";
+in
+{
+  boot.initrd.systemd = {
+    storePaths = [ curl caBundle ];
+
+    services.initrd-ntfy = {
+      description = "Publish an early-boot notification";
+      wantedBy = [ "initrd.target" ];
+      unitConfig.DefaultDependencies = false;
+      conflicts = [ "initrd-switch-root.target" "shutdown.target" ];
+      before = [ "initrd-switch-root.target" "shutdown.target" ];
+      serviceConfig = {
+        Type = "simple";
+        TimeoutStopSec = "1s";
+      };
+      script = ''
+        delay=5
+        while true; do
+          if code=$(${curl} --disable --config /etc/ntfy.conf \
+              --proto '=https' --cacert ${caBundle} --connect-timeout 5 --max-time 10 \
+              --silent --output /dev/null --write-out '%{http_code}' \
+              --header 'Title: ${config.networking.hostName}' \
+              --header 'Tags: lock' \
+              --data-binary 'Server booted.' \
+              2>/dev/null) && [[ $code == 2[0-9][0-9] ]]; then
+            exit 0
+          fi
+          /bin/sleep "$delay"
+          delay=$((delay * 2))
+          if (( delay > 60 )); then
+            delay=60
+          fi
+        done
+      '';
+    };
+  };
+}
+```
+
+If power returns before upstream internet access, the service keeps posting over verified HTTPS until ntfy returns a completed 2xx response or the initrd shuts down. Each attempt has a 10-second timeout. Sleeps double from 5 seconds to a maximum of 60 seconds and continue at that interval indefinitely. A lost response can produce a duplicate. Systemd stops a pending request or sleep before switch-root. [Review 39 deployment results](../review/39-boot-notifications.md#maintainer-confirmed-results)
+
 ## Runtime, option compatibility and recovery
 
 The distribution module defaults to the matching prebuilt daemon. The application source module defaults to a static musl daemon built with the importing configuration’s Nixpkgs. A standalone import of `nix/modules/peerunlock.nix` from the project tree obtains its Crane build library from the project's `flake.lock`. Override `package` with a compatible Linux derivation providing `bin/peerunlockd` if necessary. The initrd includes the selected daemon through `systemd.storePaths`, including the loader and libraries for a dynamic package override. The default daemon has no external runtime store references. The initrd still needs its normal systemd, cryptsetup, kernel facilities and provisioned identity. NixOS supplies cryptsetup's generator and launcher. The module adds the underlying executable from **the same** `boot.initrd.systemd.package`. The backend pins its inode and compares it to the publisher in procfs. Other packaging layouts require review. [Pinned LUKS module](https://github.com/NixOS/nixpkgs/blob/78cc855faf4382e44b781c23bf9f456b924ef0e2/nixos/modules/system/boot/luksroot.nix)
