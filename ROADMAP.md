@@ -15,38 +15,37 @@ The first use case is simple: a home server reboots while its administrator is
 away. From a laptop on another network, the administrator can connect, enter
 its LUKS passphrase and let it finish booting.
 
-## Principles
+## Current priorities
 
-- Manual authorization, not unattended release of disk secrets.
-- No SSH service, VPN, public inbound port forwarding or dedicated key server
-  required for normal operation.
-- Discovery provides reachability, not trust. Pin server identities and
-  explicitly authorize client identities.
-- Public discovery and relay services are acceptable connectivity dependencies;
-  they must not be entrusted with unlocking secrets. Avoid making any
-  project-operated service mandatory.
-- Keep early-boot code small, auditable and narrowly focused on unlocking.
-  No remote shell, arbitrary commands, file transfer or network forwarding.
-- Preserve local console unlocking as a fallback.
-- Prefer proven protocols and libraries. Add abstractions and dependencies when
-  a concrete need arises, not in anticipation of hypothetical features.
+The first experimental release, v0.1.0, is published. Its five standalone
+archives and checksum manifest were verified after publication. v0.1.1 is
+a maintenance release in preparation to exercise automated publication with
+the corrected draft receipt. [v0.1.0 publication record](review/33-release-preparation.md#final-publication-and-manual-recovery)
 
-See the [threat model](docs/THREAT-MODEL.md) for security requirements and
-limitations. An authenticated endpoint is not proof that a machine is still
-physically safe or that its boot environment has not been compromised.
+The following priorities guide development across future releases. The
+[design principles](docs/PRINCIPLES.md) apply to all of them.
+
+- **Stable NixOS baseline assessment.** Assess using a published stable release
+  as the default, including its systemd and cryptsetup behavior and security
+  fixes. Today the lock selects unstable and the release policy also qualifies
+  published stable. [Baseline procedure](CONTRIBUTING.md#qualify-a-nixpkgs-baseline)
+- **Physical deployment and Secure Boot.** Broaden physical hardware coverage
+  beyond the first deployment. Qualify signed boot images, updates and
+  independent console recovery on Secure Boot systems.
+- **Generic Linux servers.** Exercise installation, initramfs integration,
+  remote unlock and local recovery on another Linux distribution.
+- **Optional notifications.** Start with ntfy as an opt-in way to learn that a
+  server is waiting. Any authorized client can unlock it, regardless of where
+  the notification arrives or whether it arrives at all.
+- **Mobile clients.** Explore native Android and iOS clients alongside the
+  first-class desktop and laptop CLI clients. Preserve explicit authorization
+  and independent enrollment for each device.
 
 ## MVP
 
-Start with a Linux command-line client (`peerunlock`) and a Linux daemon
-(`peerunlockd`), written in Rust. Use Iroh for connectivity and discovery,
-LUKS for disk encryption and a systemd-based NixOS initrd for the first
-server integration.
-
-The MVP is complete when an administrator can boot a LUKS-encrypted NixOS
-machine, connect from a Linux laptop on a separate network, verify the enrolled
-server identity, enter a passphrase interactively and confirm that the disk
-was successfully unlocked. Neither a separate VPN nor an SSH service should
-be needed. No stored disk-unlocking credentials are required.
+v0.1.0 delivered the Rust CLI and Linux daemon, Iroh connectivity and LUKS
+unlocking in a systemd-based NixOS initrd. The milestones below record the
+qualification evidence and its limits.
 
 ### 1. Authenticated connectivity
 
@@ -92,10 +91,9 @@ be needed. No stored disk-unlocking credentials are required.
 
 ### 4. First experimental release
 
-The feature freeze for experimental v0.1.0 remains in effect. Practical
-qualification is closed. Proceed to release preparation with the platform
-limits and source receipts in [review 28](review/28-qualification-closure.md). The directions under
-[Beyond the MVP](#beyond-the-mvp) are outside the release criteria.
+The first experimental release shipped within the platform limits recorded in
+[review 28](review/28-qualification-closure.md). Its published tag, archives
+and recovery receipt are recorded in [review 33](review/33-release-preparation.md).
 
 - [x] **Milestone 4.1.** Qualify production discovery and relay-backed encrypted
       boot across networks. The maintainer completed LAN and cellular remote
@@ -114,7 +112,7 @@ limits and source receipts in [review 28](review/28-qualification-closure.md). T
       service peak was 6.63 MiB. [Stage B qualification](review/10-sec-002-containment.md#stage-b-qualification-results)
 - [x] **SEC-002 mitigated for experimental v0.1.0.** The maintainer accepted the
       residual risk of targeted denial of remote unlocking, clearing the release
-      block. Track the Iroh address-map defect for a possible pre-release patch.
+      block. Track the Iroh address-map defect upstream.
       Retain production containment and abnormal-failure restart after correction.
       [Containment disposition](review/10-sec-002-containment.md)
 - [x] **SEC-003 risk accepted for experimental v0.1.0.** Retain DNS and HTTPS/Pkarr
@@ -188,24 +186,15 @@ limits and source receipts in [review 28](review/28-qualification-closure.md). T
       Silicon CLI against the physical hybrid server with two authorized clients.
       ARM64 Linux encrypted boot and physical deployment remain accepted limits.
       [Qualification matrix](review/28-qualification-closure.md#platform-qualification-matrix)
-- [ ] Qualify the final release revision and published artifact set. Run the
-      comprehensive gate on the applicable baselines and reuse matching derivations.
-      Verify the five distributed downloads, their hashes and native execution.
-      [Baseline procedure](CONTRIBUTING.md#qualify-a-nixpkgs-baseline)
-- [ ] Complete the final dependency and upstream advisory assessment for the
-      versions shipped, including the transport and its native dependencies.
-- [ ] Prepare user-facing installation and usage guides covering setup, pairing,
-      key rotation, revocation, failure modes and local recovery. Organize practical
-      guides under `docs/guides/` during release preparation.
-- [ ] Prepare reproducible release artifacts, hashes, and a linked-component
-      and trust-root inventory. Include applicable third-party licenses, notices
-      and attribution, including those for the bundled AWS-LC native code and assembly.
-      Hosted CI qualified the five standalone candidate archives and checksum manifest.
-      Complete final distribution and publication infrastructure and notices.
-      [Hosted evidence](review/28-qualification-closure.md#hosted-receipts-independently-inspected)
-      [Distribution obligations](review/20-static-linux-linking.md#maintenance-and-decision) · [AWS-LC licensing](review/26-hybrid-key-establishment.md#dependency-packaging-and-advisory-review)
-- [ ] Prepare release notes, build instructions, experimental limitations,
-      security reporting guidance and the public compatibility policy before publication.
+- [x] Complete the dependency, advisory and licensing assessment. Ship
+      platform-specific notices and retain the component inventories with the
+      build evidence. [Assessment](review/31-final-security-dependency-licensing.md)
+- [x] Publish installation, pairing, revocation and recovery guides, experimental
+      limits and the matching-release policy. [User guides](docs/guides/README.md) · [Release notes](docs/releases/v0.1.0.md)
+- [x] Qualify the release artifacts on the three native platforms. After
+      manual recovery of the verified draft, confirm the public release ID,
+      asset identities, sorted manifest and all five archive downloads.
+      [Publication and recovery](review/33-release-preparation.md#final-publication-and-manual-recovery)
 
 ## Platform scope
 
@@ -220,20 +209,20 @@ reconsidered if maintenance, ownership or release cadence requires them.
 | --- | --- |
 | NixOS (systemd initrd) | Initial server target |
 | Linux CLI and daemon | Both static musl programs qualified natively on x86_64 and aarch64. ARM64 Linux encrypted boot and physical-server qualification remain outstanding. |
-| Apple Silicon macOS CLI | Standalone native CLI qualified on hosted Apple Silicon and a physical MacBook Air M5. Intel macOS is outside scope. |
+| Apple Silicon macOS CLI | Standalone native CLI qualified on hosted Apple Silicon and a physical Apple Silicon laptop. Intel macOS is outside scope. |
 | Windows CLI | Future work |
 | Android via Termux | Possible best-effort use case |
 | Native Android and iOS clients | Future work |
 | Other Linux initramfs integrations | Future work |
 
 Termux compatibility is not an MVP requirement. Keep shared code portable where
-practical, but do not let additional platforms delay a working Linux release.
+practical, but do not let additional platforms complicate the existing clients.
 
 ## Beyond the MVP
 
 ### Client architecture and applications
 
-- After v0.1.0, extract a shared Rust client library for authenticated
+- For mobile support, share the Rust client library for authenticated
   connectivity and protocol operations. Keep terminal interaction in the
   existing Rust CLI and have it use the library.
 - For native Android and iOS apps, investigate a thin, separate UniFFI binding
@@ -246,8 +235,7 @@ practical, but do not let additional platforms delay a working Linux release.
 
 ### Terminal usability improvements
 
-Defer these CLI changes until after v0.1.0. Backspace and DEL continue to
-remove one byte each.
+Backspace and DEL currently remove one byte each. Possible improvements include the following.
 
 - Keep passphrase entry silent by default. Offer asterisks and visible deletion
   feedback as an opt-in. Seeing a mark appear or disappear confirms that the
@@ -278,7 +266,7 @@ existing failure and cancellation behavior. [Terminal security guarantees](docs/
 ### Platform and storage integration
 
 - Explore generic Linux daemon deployment and initramfs integrations beyond
-  NixOS after v0.1.0, with Debian and Ubuntu as possible starting points.
+  NixOS, with Debian and Ubuntu as possible starting points.
   Future distribution VM fixtures should extend the existing qualification
   infrastructure and reuse common acceptance requirements where practical.
   Each fixture should exercise the distribution's own boot integration and

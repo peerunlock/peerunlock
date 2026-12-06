@@ -37,6 +37,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
     runs-on: ubuntu-24.04
     outputs:
+      release-ref: ${{ steps.source.outputs.release-ref }}
       ids: ${{ steps.manifest.outputs.ids }}
       digest: ${{ steps.manifest.outputs.digest }}
       attempt: ${{ steps.manifest.outputs.attempt }}
@@ -48,7 +49,8 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - run: bash tools/ci/source.sh
+      - id: source
+        run: bash tools/ci/source.sh
       - name: Collect verified archive checksums
         id: manifest
         env:
@@ -68,12 +70,13 @@ jobs:
 
   publish:
     needs: checksums
-    if: github.repository == 'peerunlock/peerunlock' && github.event_name == 'push' && github.ref == 'refs/tags/v0.1.0' && github.event.created && !github.event.deleted && !github.event.forced
+    if: github.repository == 'peerunlock/peerunlock' && github.event_name == 'push' && github.ref_type == 'tag' && github.ref == needs.checksums.outputs.release-ref && github.event.created && !github.event.deleted && !github.event.forced
     runs-on: ubuntu-24.04
     permissions:
       actions: read
       contents: write
-    concurrency: publish-v0.1.0
+    # All versions update the same latest-release pointer.
+    concurrency: publish-release
     env:
       SYSTEM: x86_64-linux
       CHECKSUM_ATTEMPT: ${{ needs.checksums.outputs.attempt }}

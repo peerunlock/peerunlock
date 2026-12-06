@@ -3,39 +3,29 @@
 ## Project direction
 
 PeerUnlock is a narrowly scoped, peer-to-peer remote disk unlocking tool.
-Read [ROADMAP.md](ROADMAP.md) for current priorities and
+Follow the [design principles](docs/PRINCIPLES.md). Read
+[ROADMAP.md](ROADMAP.md) for current priorities and
 [docs/USER-FLOWS.md](docs/USER-FLOWS.md) for intended user behavior. Read
 [docs/THREAT-MODEL.md](docs/THREAT-MODEL.md) and
 [docs/PROTOCOL.md](docs/PROTOCOL.md) before changing authentication, networking,
 protocol messages, secret handling or unlocking.
 
-- Target a Linux CLI and a systemd-based NixOS initrd first.
-- Work in milestone order: authenticated connectivity, unlock protocol, early-boot
-  integration, then an experimental release. The first networking milestone
-  must work without root privileges or disk secrets.
+- Maintain the desktop and laptop CLI clients and the systemd-based NixOS
+  initrd integration. Follow the roadmap when extending platform support.
+- Keep the unprivileged connectivity path usable without disk secrets.
 - Keep TPM-specific provisioning, remote attestation, post-boot presence,
-  mobile clients, Termux compatibility and alternative discovery/transports
-  outside the MVP unless the roadmap is explicitly revised.
+  Termux compatibility and alternative discovery/transports outside the MVP.
+  Discuss scope changes against the roadmap.
 - Keep changes small and auditable. Do not add dependencies, abstractions or
   platform requirements without a concrete use case. Follow the existing Rust
   workspace and Nix development conventions.
 
-## Pre-release compatibility
+## Public compatibility
 
-Until the first public v0.1.0 release, PeerUnlock does not maintain
-compatibility with historical development revisions. Prefer clean protocol
-assignments, CLI interfaces, configuration and internal APIs over retaining
-unpublished legacy behavior.
-
-Do not introduce reserved wire codes, compatibility shims, deprecated options,
-historical configuration migrations or protocol version increments solely to
-accommodate pre-release development revisions. Require matching client and
-daemon builds. Do not imply interoperability between incompatible historical
-builds.
-
-Preserve security invariants, safe deployment behavior and independent local
-recovery regardless of backward compatibility policy. At release time,
-establish an explicit public compatibility policy and revisit this instruction.
+PeerUnlock is experimental before v1.0.0. Require matching client and daemon
+releases, or matching source revisions for development builds. Incompatible
+wire changes require a new ALPN. Document user-visible changes and preserve
+safe deployment and independent local recovery. [Public policy](README.md#install-and-configure) · [Protocol](docs/PROTOCOL.md)
 
 ## Security rules
 

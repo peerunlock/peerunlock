@@ -2,14 +2,14 @@
 
 Use a native Apple Silicon terminal (`uname -m` prints `arm64`). The standalone client runs without Nix. Native hosted checks used macOS 15.8.2, and a standalone client ran on a physical Apple Silicon Mac. Older macOS releases remain unqualified. There is no Intel Mac client.
 
-For v0.1.0, download `peerunlock-v0.1.0-aarch64-darwin.zip` and `SHA256SUMS` from the same project release. Put both in a new directory in your home folder where you want to keep the client. Open Terminal in that directory. [PeerUnlock releases](https://github.com/peerunlock/peerunlock/releases)
+Select the published tag that matches your server. Download its `peerunlock-<tag>-aarch64-darwin.zip` and `SHA256SUMS`. Put both in a new directory in your home folder where you want to keep the client. Open Terminal in that directory. [PeerUnlock releases](https://github.com/peerunlock/peerunlock/releases)
 
 ## Verify and extract
 
-Select the manifest row for this one download and check it with the macOS SHA-256 utility.
+Replace `<tag>` with the selected tag, including the leading `v`. Select the manifest row for this download and check it with the macOS SHA-256 utility.
 
 ```sh
-archive=peerunlock-v0.1.0-aarch64-darwin.zip
+archive="peerunlock-<tag>-aarch64-darwin.zip"
 awk -v name="$archive" '$2 == name' SHA256SUMS | shasum -a 256 -c -
 ```
 
@@ -26,7 +26,7 @@ If the shell reports `permission denied` because the executable bit was lost in 
 
 The client has an ad hoc signature with no Developer ID team identity. Notarization is deferred. If macOS reports an unidentified developer or says it cannot check the file, confirm that you trust the release source and that the checksum matched. After trying to launch this binary, open **System Settings → Privacy & Security**. Find the blocked PeerUnlock item, choose **Open Anyway**, and confirm the prompt for this executable. If macOS reports malware or damage, stop and check the download and its source. [Apple's instructions for opening downloaded software](https://support.apple.com/en-us/102445)
 
-Run `./peerunlock --version` again and expect `peerunlock 0.1.0`. To use the remaining guides as written, expose the verified executable on your PATH. For a fresh installation, run these commands in its permanent directory.
+Run `./peerunlock --version` again and expect `peerunlock` followed by the selected version without its leading `v`. To use the remaining guides as written, expose the verified executable on your PATH. For a fresh installation, run these commands in its permanent directory.
 
 ```sh
 mkdir -p "$HOME/.local/bin"

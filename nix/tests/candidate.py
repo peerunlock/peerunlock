@@ -18,7 +18,8 @@ ROOT = Path(__file__).resolve().parents[2]
 CI = Path(os.environ.get("CI_TOOLS", ROOT / "tools/ci"))
 candidate = runpy.run_path(str(CI / "candidate.py"))
 assemble = runpy.run_path(os.environ.get("ASSEMBLER", ROOT / "nix/tools/candidate-archive.py"))["assemble"]
-TAG = "v0.1.0"
+VERSION = "1.2.3"
+TAG = "v" + VERSION
 
 
 class CandidateTest(unittest.TestCase):
@@ -38,7 +39,7 @@ class CandidateTest(unittest.TestCase):
         self.addCleanup(env.stop)
         for name in ("Cargo.lock", "flake.lock"):
             Path(name).write_text(name + "\n")
-        Path("Cargo.toml").write_text('[workspace.package]\nversion = "0.1.0"\n')
+        Path("Cargo.toml").write_text(f'[workspace.package]\nversion = "{VERSION}"\n')
         digests = {}
         for system in candidate["SYSTEMS"]:
             notices = self.root / (system + ".txt")
@@ -64,14 +65,14 @@ class CandidateTest(unittest.TestCase):
         identifier = os.environ["IDENTIFIER"]
         files = candidate["filenames"](system, identifier)
         if display is None:
-            display = "0.1.0" if os.environ["OFFICIAL_RELEASE"] == "true" else "0.1.0-dev+g" + os.environ["GITHUB_SHA"][:12]
+            display = VERSION if os.environ["OFFICIAL_RELEASE"] == "true" else VERSION + "-dev+g" + os.environ["GITHUB_SHA"][:12]
         outputs = {name: f"/nix/store/fixture-{name}" for name in files}
-        build = dict(system=system, version="0.1.0", revision=os.environ["GITHUB_SHA"], outputs=outputs,
+        build = dict(system=system, version=VERSION, revision=os.environ["GITHUB_SHA"], outputs=outputs,
                      locks={p: candidate["sha256"](Path(p)) for p in ("Cargo.lock", "flake.lock")})
         (evidence / "build.json").write_text(json.dumps(build))
         (evidence / "check-outputs.json").write_text(json.dumps([dict(drvPath="fixture.drv", outputs=outputs)]))
         (evidence / "provenance.txt").write_text(
-            f'source={build["revision"]}\nsystem={system}\nref={os.environ["GITHUB_REF"]}\nversion=0.1.0\n'
+            f'source={build["revision"]}\nsystem={system}\nref={os.environ["GITHUB_REF"]}\nversion={VERSION}\n'
             f'identifier={identifier}\ncli-artifact={os.environ["CLI_ID"]}\ndaemon-artifact={os.environ["DAEMON_ID"]}\n'
             'run=https://github.com/example/project/actions/runs/123 attempt=2\n')
         inputs = {"build.json": evidence / "build.json"}
@@ -173,7 +174,7 @@ class CandidateTest(unittest.TestCase):
 
     def test_tag_must_match_package_version(self):
         self.row("x86_64-linux")
-        for wrong in ("v0.2.0", "v0.1.0-rc.1"):
+        for wrong in ("v0.2.0", TAG + "-rc.1"):
             with patch.dict(os.environ, IDENTIFIER=wrong), self.assertRaisesRegex(ValueError, "package version"):
                 self.verify()
         Path("Cargo.toml").write_text('[workspace.package]\nversion = "0.2.0"\n')
@@ -188,7 +189,7 @@ class CandidateTest(unittest.TestCase):
 
     def test_tag_dispatch_rejects_release_version(self):
         with patch.dict(os.environ, OFFICIAL_RELEASE="false"):
-            self.row("x86_64-linux", display="0.1.0")
+            self.row("x86_64-linux", display=VERSION)
             with self.assertRaisesRegex(ValueError, "unexpected peerunlock version"):
                 self.verify()
 
@@ -275,26 +276,35 @@ class CandidateTest(unittest.TestCase):
             with self.subTest(identity=identity), patch.dict(os.environ, PEERUNLOCK_BUILD_ID=identity):
                 self.assertEqual(display(), expected)
 
+        manifest = Path("Cargo.toml")
+        manifest.write_text(manifest.read_text().replace('version="0.2.3"', 'version="0.2.4"'))
+        for tag, expected in (("v0.2.3", "0.2.4-dev+unknown"), ("v0.2.4", "0.2.4")):
+            with patch.dict(os.environ, PEERUNLOCK_BUILD_ID=tag + "@" + revision):
+                self.assertEqual(display(), expected)
+
     def test_clean_checkout_identifier_and_tag_attribution(self):
         repo = self.root / "repo"
         subprocess.run(["git", "init", "-q", repo], check=True)
         os.chdir(repo)
         git = ["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
                "-c", "commit.gpgsign=false"]
-        Path("Cargo.toml").write_text('[workspace.package]\nversion = "0.1.0"\n')
+        Path("Cargo.toml").write_text(f'[workspace.package]\nversion = "{VERSION}"\n')
         subprocess.run([*git, "add", "Cargo.toml"], check=True)
         subprocess.run([*git, "commit", "-q", "-m", "fixture"], check=True)
         revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
         system, arch = {"x86_64": ("x86_64-linux", "X64"), "aarch64": ("aarch64-linux", "ARM64"),
                         "arm64": ("aarch64-darwin", "ARM64")}[platform.machine()]
         output = self.root / "github-env"
-        os.environ.update(GITHUB_SHA=revision, GITHUB_ENV=str(output), SYSTEM=system, RUNNER_ARCH=arch)
-        # Supply the tag object queries without creating any release tag.
+        step_output = self.root / "step-output"
+        step_output.touch()
+        os.environ.update(GITHUB_SHA=revision, GITHUB_ENV=str(output), GITHUB_OUTPUT=str(step_output),
+                          SYSTEM=system, RUNNER_ARCH=arch)
+        # Model even a wrong tag as resolving to HEAD so version checks stand on their own.
         real_git = shutil.which("git")
         fixture_git = self.bin / "git"
         fixture_git.write_text(f'#!{self.shell}\n'
-                               f'if [[ "$*" == "rev-parse --verify refs/tags/{TAG}^{{commit}}" ]]; then echo {revision};\n'
-                               f'elif [[ "$*" == "cat-file -t refs/tags/{TAG}" ]]; then echo "${{TAG_TYPE:-tag}}";\n'
+                               f'if [[ "$*" == "rev-parse --verify $GITHUB_REF^{{commit}}" ]]; then echo {revision};\n'
+                               'elif [[ "$1" == for-each-ref ]]; then echo "${ANNOTATION:-tag $GITHUB_REF_NAME commit $GITHUB_SHA}";\n'
                                f'else exec "{real_git}" "$@"; fi\n')
         fixture_git.chmod(0o755)
         os.environ.update(PATH=str(self.bin) + os.pathsep + os.environ["PATH"], GITHUB_EVENT_NAME="workflow_dispatch")
@@ -305,7 +315,7 @@ class CandidateTest(unittest.TestCase):
         self.assertEqual(output.read_text().splitlines(), ["OFFICIAL_RELEASE=false", f"IDENTIFIER={TAG}",
                                                           "OFFICIAL_RELEASE=false", f"IDENTIFIER={revision[:12]}"])
         for env in (dict(GITHUB_SHA="c" * 40), dict(GITHUB_REF="refs/tags/v0.2.0"),
-                    dict(GITHUB_REF_NAME="v0.1.0-rc.1"), dict(GITHUB_REF_NAME="v0.1.0\nBAD=value")):
+                    dict(GITHUB_REF_NAME=TAG + "-rc.1"), dict(GITHUB_REF_NAME=TAG + "\nBAD=value")):
             with patch.dict(os.environ, env):
                 self.assertNotEqual(subprocess.run(cmd, capture_output=True).returncode, 0)
         event = self.root / "push.json"
@@ -318,11 +328,20 @@ class CandidateTest(unittest.TestCase):
         with patch.dict(os.environ, GITHUB_EVENT_NAME="push", GITHUB_EVENT_PATH=str(event),
                         GITHUB_REPOSITORY="peerunlock/peerunlock"):
             self.assertNotEqual(subprocess.run(cmd, capture_output=True).returncode, 0)
+            self.assertEqual(step_output.read_text(), "")
             subprocess.run([*git, "update-ref", "refs/remotes/origin/main", revision], check=True)
             subprocess.run(cmd, check=True)
+            self.assertEqual(step_output.read_text().splitlines(), ["release-ref=refs/tags/" + TAG])
             self.assertIn("OFFICIAL_RELEASE=true", output.read_text().splitlines())
-            with patch.dict(os.environ, TAG_TYPE="commit"):
-                self.assertNotEqual(subprocess.run(cmd, capture_output=True).returncode, 0)
+            for annotation in ("commit", f"tag v0.1.0 commit {revision}", f"tag {TAG} tag {revision}"):
+                with self.subTest(annotation=annotation), patch.dict(os.environ, ANNOTATION=annotation):
+                    self.assertNotEqual(subprocess.run(cmd, capture_output=True).returncode, 0)
+            for wrong in ("v1.2.2", TAG + "-rc.1"):
+                with patch.dict(os.environ, GITHUB_REF_NAME=wrong, GITHUB_REF="refs/tags/" + wrong):
+                    result = subprocess.run(cmd, capture_output=True, text=True)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("Tag must match the workspace version", result.stderr)
+            self.assertEqual(step_output.read_text().splitlines(), ["release-ref=refs/tags/" + TAG])
         Path("untracked").touch()
         self.assertNotEqual(subprocess.run(cmd).returncode, 0)
 

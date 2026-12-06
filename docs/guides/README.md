@@ -11,13 +11,13 @@ Command examples assume a POSIX-compatible shell, such as Bash or Zsh.
 | Pair another server, add or revoke a client, or connect by address | [Managing identities and connections](MANAGING-IDENTITIES.md) |
 | Interpret a message or recover a locked machine | [Troubleshooting](TROUBLESHOOTING.md) |
 
-## Where experimental v0.1.0 works
+## Qualified platforms
 
 - **x86_64 NixOS server.** Installed EFI guests with encrypted root and swap and a physical server with encrypted root have completed remote unlock and independent console recovery. The installation guide uses a systemd initrd and stock systemd-boot. Generic Linux daemon installation is deferred.
 - **Linux client.** Standalone x86_64 and aarch64 executables have run natively. ARM64 Linux qualification covers executable and host-side checks. Encrypted boot and physical ARM64 server deployment remain unqualified.
 - **Apple Silicon client.** A standalone client has unlocked a physical NixOS server. Intel Macs are unsupported. Older macOS releases remain unqualified and notarization is deferred.
 
-Use the same PeerUnlock release for the client and the booted daemon. For development builds use the same source revision on both machines. The version string alone cannot distinguish historical development builds. The download guides list the filenames for tag `v0.1.0`. [Platform qualification record](../../review/28-qualification-closure.md#platform-qualification-matrix)
+Use the same PeerUnlock release for the client and the booted daemon. For development builds use the same source revision on both machines. The version string alone cannot distinguish historical development builds. [Platform qualification record](../../review/28-qualification-closure.md#platform-qualification-matrix)
 
 ## Who can see the passphrase?
 

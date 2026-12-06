@@ -68,7 +68,7 @@ all|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/crypt
 all|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/third_party/jitterentropy/jitterentropy-library/src/jitterentropy-base.c#4-29
 all|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/third_party/jitterentropy/jitterentropy-library/src/jitterentropy-gcd.c#3-19
 all|AWS-LC 5.12.0 native code and assembly|vendor:aws-lc-sys-0.47.0/aws-lc/third_party/jitterentropy/jitterentropy-library/src/jitterentropy-noise.c#3-18
-all|PeerUnlock 0.1.0|project:LICENSE-MIT project:LICENSE-APACHE
+all|PeerUnlock|project:LICENSE-MIT project:LICENSE-APACHE
 all|Rust 1.99.1 (standard library, core, alloc and panic runtimes)|project:@rust-COPYRIGHT project:@rust-LICENSE-MIT project:@rust-LICENSE-APACHE
 all|Rust backtrace 0.3.76|std:backtrace/LICENSE-MIT
 all|Rust compiler-builtins 0.1.160|std:compiler-builtins/LICENSE.txt project:@compiler-rt-license project:@compiler-rt-credits

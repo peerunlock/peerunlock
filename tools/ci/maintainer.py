@@ -2,13 +2,12 @@
 import subprocess
 import sys
 
-from release import REPO, REF, git, notes, require, source, workspace_tag
+from release import REPO, git, notes, require, source, workspace_tag
 
 
-def preflight():
-    require(not git("rev-parse", "--show-prefix"), "run from the reviewed repository root")
-    revision = source()
-    notes()
+def preflight(tag):
+    revision = source(tag)
+    notes(tag)
     ssh = {base + suffix for suffix in ("", ".git")
            for base in (f"git@github.com:{REPO}", f"ssh://git@github.com/{REPO}")}
     fetch = ssh | {f"https://github.com/{REPO}", f"https://github.com/{REPO}.git"}
@@ -17,14 +16,16 @@ def preflight():
             f"expected official origin and an SSH push URL for {REPO}")
     git("fetch", "--no-tags", "origin", "refs/heads/main")
     git("merge-base", "--is-ancestor", revision, "FETCH_HEAD")
-    require(not git("tag", "--list", workspace_tag()) and not git("ls-remote", "--refs", "origin", REF),
+    require(not git("tag", "--list", tag) and not git("ls-remote", "--refs", "origin", "refs/tags/" + tag),
             "release tag already exists; inspect the original push")
     return revision
 
 
 def main():
-    revision = preflight()
+    require(not git("rev-parse", "--show-prefix"), "run from the reviewed repository root")
     tag = workspace_tag()
+    ref = "refs/tags/" + tag
+    revision = preflight(tag)
     print(f"Authorize CI to publish {tag} from {revision} after qualification.")
     action = f"release {tag} {revision}"
     try:
@@ -34,11 +35,11 @@ def main():
     if not confirmed:
         print("Release declined.")
         return
-    require(preflight() == revision, "reviewed checkout changed during confirmation")
+    require(preflight(tag) == revision, "reviewed checkout changed during confirmation")
     git("tag", "-a", tag, revision, "-m", f"PeerUnlock {tag}")
-    tag_object = git("rev-parse", "--verify", REF + "^{tag}")
+    tag_object = git("rev-parse", "--verify", ref + "^{tag}")
     require(git("rev-parse", "--verify", tag_object + "^{commit}") == revision, "wrong local tag revision")
-    git("push", "--no-follow-tags", "origin", f"{tag_object}:{REF}")
+    git("push", "--no-follow-tags", "origin", f"{tag_object}:{ref}")
     print(f"Pushed {tag}.\nhttps://github.com/{REPO}/actions/workflows/ci.yml"
           f"\nhttps://github.com/{REPO}/releases/tag/{tag}")
 

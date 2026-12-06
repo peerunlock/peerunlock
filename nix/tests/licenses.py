@@ -47,7 +47,7 @@ class LicenseTest(unittest.TestCase):
 
     def test_deterministic_with_associations(self):
         before = self.args.output.read_bytes()
-        self.args.tree.write_text("peerunlock v0.1.0 (/other/path)\nalpha v1.0\nalpha v1.0 (*)\n")
+        self.args.tree.write_text("peerunlock v0.1.1 (/other/path)\nalpha v1.0\nalpha v1.0 (*)\n")
         generate(self.args)
         self.assertEqual(before, self.args.output.read_bytes())
         self.assertEqual(before.count(b"Inherited notice."), 1)
