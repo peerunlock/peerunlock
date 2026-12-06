@@ -100,24 +100,33 @@ procedures, security findings, accepted risks and qualification limits.
 
 ## Validation
 
-Run `nix run .#qualify -- quick` for ordinary implementation changes and routine
-acceptance. On Linux this builds both production packages, deterministic workspace
-and host checks, and a two-boot encrypted-root smoke check. Native Darwin runs
-the client, workspace tests, formatting and Clippy.
+Select qualification from the cumulative changes since the last applicable
+successful result, including when closing a milestone or preparing a release.
+Both levels default to the primary `nixos-unstable` revision in `flake.lock`.
+Use `nix run .#qualify -- quick` for ordinary production changes. Linux quick
+includes both packages, workspace and host checks, and remote and offline
+console encrypted-root smoke boots. Darwin quick covers the client, workspace
+tests, formatting and Clippy.
 
-Run the comprehensive root gate, `nix flake check -L`, at milestone completion,
-before release, and after material changes to protocol, authentication, daemon
-admission or transactions, retirement or duplicate delivery, systemd request
-recognition or local delivery, identity provisioning, initrd or boot integration,
-resource containment or restart policy. Kernel, systemd, Nixpkgs or transport
-dependency changes, significant packaging or toolchain changes, and changes to
-comprehensive qualification fixtures also require this gate.
+Run the comprehensive root gate, `nix flake check -L`, for material changes to
+protocol, authentication, secret handling, admission, transactions, retirement,
+duplicate delivery, local delivery, provisioning, containment or restart.
+It also covers changes to the kernel, systemd/cryptsetup backend, initrd,
+boot integration, comprehensive fixtures, production transport or runtime,
+toolchain, linkage and primary Nixpkgs pin. A comprehensive pass satisfies its
+quick subset. Qualify published NixOS 26.11 separately when affected host
+interfaces, configurations or support claims warrant it.
+
+For prose, version-only, publication-only or archive/notice-only changes,
+check the affected inputs and reuse applicable behavioral evidence. Every
+release still requires tagged native CI to build, verify and publish the
+actual archives. Use successful CI results directly. Record what ran or
+carried forward in proportion to the change. [Change-specific checks](CONTRIBUTING.md#maintainer-qualification)
 
 Include every mandatory deterministic regression in the applicable root checks.
 Keep each check independently executable and select the quick subset deliberately
 from those same outputs. An additional mandatory command outside the two levels
-requires maintainer approval. Report which level ran. Targeted checks supplement diagnosis. Release uses comprehensive
-qualification on the required baselines and applicable native platforms.
+requires maintainer approval.
 
 Prefer extending the existing qualification infrastructure. Reuse derivations,
 compiled artifacts, VM installations and test fixtures wherever security isolation
@@ -131,8 +140,7 @@ automation is impractical. Keep optional benchmarks, resource characterization
 and exploratory measurements separately invokable.
 
 The human maintainer executes authoritative Nix builds and privileged VM
-qualification outside the agent jail. Both levels default to the revision
-in `flake.lock`. Agents run relevant Cargo checks and `git diff --check`
+qualification outside the agent jail. Agents run relevant Cargo checks and `git diff --check`
 in their available environment. Report a check as passing only after it has run
 successfully. For Nix changes, report the root command and relevant package
 build commands for diagnosis. Follow the [contributor workflow](CONTRIBUTING.md)

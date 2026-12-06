@@ -2,6 +2,26 @@
 
 The optional Linux backend answers one explicitly configured, system-wide cryptsetup passphrase prompt. Local console agents continue to work. The maintainer’s Linux flake check passed both runtime VM tests with systemd 262.2. With caching enabled, one remote submission sufficed to open two disposable LUKS2 volumes. Both mappings yielded their expected plaintext. The exported initrd module also passed installed encrypted-root boot and local console recovery on the isolated test network. [NixOS integration](NIXOS.md)
 
+## Host compatibility
+
+The build lock identifies the toolchain used to make the daemon. Server
+compatibility depends on the interfaces available in the booted initrd.
+
+- The host's systemd password-agent interface publishes a live request and
+  reply socket. The daemon must recognize the trusted systemd-cryptsetup
+  process, its attach arguments and the file and socket it holds.
+- The configured target is one directly backed LUKS2 mapping. The daemon uses
+  the by-UUID block device, procfs, sysfs and device-mapper state to identify
+  the recipient and observe the outcome.
+- The distribution supplies the kernel, systemd, systemd-cryptsetup and
+  libcryptsetup. The boot integration must start the agent with networking
+  and its provisioned identity, and preserve an independent console unlock.
+  Deployed initrds require cryptsetup 2.8.9 or equivalent security backports.
+
+The qualified NixOS installation and identity provisioning paths are documented
+with their tested versions. A new distribution or boot configuration needs its
+own evidence. [NixOS integration](NIXOS.md) · [Backend assumptions and tested configurations](../review/29-systemd-backend-contract.md#evidence-and-scope)
+
 ## Configure a target
 
 Use the same lowercase, canonical LUKS UUID and mapping name as the local cryptsetup operation. The executable argument is the absolute path to the trusted systemd helper installed on this machine. For example, with the public client ID and UUID supplied by the administrator:
@@ -22,7 +42,7 @@ Run the configured daemon with real and effective UID 0 in the trusted system en
 
 ## Request recognition and delivery
 
-The compatibility reference is systemd **262.2** from the root flake's nixpkgs revision `78cc855faf4382e44b781c23bf9f456b924ef0e2`. Its password agent binds a random `sck.<hex>` socket at mode 0600 and writes a temporary request file. It publishes the complete mode-0644 file using a no-replace rename to `ask.<decimal>`, holds it open while waiting, then unlinks it and the socket. A retry creates a separate publication. Its machine ID is `cryptsetup:` followed by the C-escaped source argument. The supported by-UUID spelling needs no escaping. The socket spelling can include two slashes immediately before the basename in v262.2. The scanner retains that literal spelling for the kernel socket-table lookup. `NotAfter` is an absolute CLOCK_MONOTONIC deadline in microseconds, with zero for no deadline. [nixpkgs derivation](https://github.com/NixOS/nixpkgs/blob/78cc855faf4382e44b781c23bf9f456b924ef0e2/pkgs/os-specific/linux/systemd/default.nix) · [cryptsetup](https://github.com/systemd/systemd/blob/v262.2/src/cryptsetup/cryptsetup.c) · [ask-password implementation](https://github.com/systemd/systemd/blob/v262.2/src/shared/ask-password-api.c)
+The following request behavior was qualified with systemd **262.2** from Nixpkgs revision `78cc855faf4382e44b781c23bf9f456b924ef0e2`. Its password agent binds a random `sck.<hex>` socket at mode 0600 and writes a temporary request file. It publishes the complete mode-0644 file using a no-replace rename to `ask.<decimal>`, holds it open while waiting, then unlinks it and the socket. A retry creates a separate publication. Its machine ID is `cryptsetup:` followed by the C-escaped source argument. The supported by-UUID spelling needs no escaping. The socket spelling can include two slashes immediately before the basename in v262.2. The scanner retains that literal spelling for the kernel socket-table lookup. `NotAfter` is an absolute CLOCK_MONOTONIC deadline in microseconds, with zero for no deadline. [nixpkgs derivation](https://github.com/NixOS/nixpkgs/blob/78cc855faf4382e44b781c23bf9f456b924ef0e2/pkgs/os-specific/linux/systemd/default.nix) · [cryptsetup](https://github.com/systemd/systemd/blob/v262.2/src/cryptsetup/cryptsetup.c) · [ask-password implementation](https://github.com/systemd/systemd/blob/v262.2/src/shared/ask-password-api.c)
 
 Status and submission rescan the system request directory. There is no watcher or initial choice of the first prompt. The scanner pins file objects without following final symlinks. It checks directory, file and socket ownership, types and permissions, exact socket location, request section, unique required fields, monotonic expiry and unique matching candidate. It ignores display text and unknown fields. It verifies the publisher's root UIDs, process incarnation, executable inode and attach arguments. Its descriptors must include both the published file and the socket inode listed for that exact pathname in its Linux Unix-socket table. The request and socket filesystem inodes are distinct from the kernel socket descriptor inode.
 

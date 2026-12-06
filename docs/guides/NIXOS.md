@@ -2,7 +2,7 @@
 
 Start from a working x86_64 NixOS installation with a systemd initrd (the early boot environment), an ordinary LUKS2 passphrase prompt and independent console access. This example adds an agent to the existing prompt. It uses stock EFI systemd-boot, a separate initrd and one mapping directly backed by a LUKS2 device. Verify that you can already boot by entering the passphrase locally and retain a known-good boot entry and recovery media.
 
-**Check the host's cryptsetup before deployment.** Use cryptsetup 2.8.9 or a host package with equivalent security backports for LUKS2 metadata validation. Check the host's Nixpkgs package sources and the actual initrd systemd-cryptsetup helper and its linked libcryptsetup. A version check on a normal-system command alone cannot establish what runs before root mounts. PeerUnlock's locked baseline used 2.8.8 with a different patch. Updating the host packages requires rebuilding the initrd and booting the corrected generation. [Host package assessment](../../review/31-final-security-dependency-licensing.md#arm-compatibility-and-host-maintenance)
+**Check the host's cryptsetup before deployment.** Use cryptsetup 2.8.9 or a host package with equivalent security backports for LUKS2 metadata validation. Check the host's Nixpkgs package sources and the actual initrd systemd-cryptsetup helper and its linked libcryptsetup. A version check on a normal-system command alone cannot establish what runs before root mounts. The historical locked fixture used 2.8.8 with a relative-token-path patch. Updating the host packages requires rebuilding the initrd and booting the corrected generation. [Host package assessment](../../review/31-final-security-dependency-licensing.md#arm-compatibility-and-host-maintenance)
 
 ## Import the module
 
@@ -23,7 +23,7 @@ modules = [
 ];
 ```
 
-This selects the project's packaged daemon while the host still supplies the kernel, systemd and cryptsetup. Keep the resolved PeerUnlock revision in the host's flake lock.
+The example selects the project's packaged daemon. Omit the `package` setting to build the daemon from the importing host's package set. Both choices use the host's kernel, systemd, systemd-cryptsetup and libcryptsetup. Keep the resolved PeerUnlock revision in the host's flake lock and use the matching client. [Host compatibility](../SYSTEMD.md#host-compatibility)
 
 ## Prepare the private identity and boot storage
 

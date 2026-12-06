@@ -55,37 +55,29 @@ database fetch or missing scanner leaves the audit pending.
 
 ## Maintainer qualification
 
-Use **quick qualification** for ordinary implementation changes and routine
-acceptance. Run it from the checkout on the native builder.
+Compare the cumulative changes since the last successful result that covers
+the behavior in question. Apply this rule at milestone closure and release
+preparation as well as during development. Both qualification levels use the
+actual primary input in `flake.lock`. A comprehensive pass satisfies its quick
+subset on the same platform and inputs.
 
-```sh
-nix run .#qualify -- quick
-```
+| Cumulative change | Qualification |
+| --- | --- |
+| Documentation, release notes or historical reports | Check facts, commands, links and `git diff --check`. Exercise a newly claimed configuration before extending the support claim. |
+| Version only | Compare the parsed Cargo manifest and lock against the previous qualified version. Verify that only the workspace version and four local package versions changed. Review the changed licensing input hashes. Tagged CI verifies the new release identity, notices and archive bytes. |
+| Release or publication tooling | Exercise the affected mocked preflight, archive or publication tests and workflow checks. Use the successful tag attempt for live publication and public download evidence. |
+| Archive layout, licensing or notices only | Review affected grants, target inventories and complete notice texts. Exercise the generator, rejection fixtures, affected native archives and fresh-runner checks. Reuse boot evidence when the installed daemon, host and fixtures retain their behavior. |
+| Ordinary production implementation | Run **quick** with `nix run .#qualify -- quick` on the affected native platform. Linux quick covers both packages, formatting, Clippy, workspace and host tests, and two encrypted-root/swap boots for remote unlock and offline console recovery. Darwin quick covers the client, formatting, Clippy and workspace tests. |
+| Security-sensitive behavior or integration | Run **comprehensive** with `nix flake check -L` on the locked primary. Triggers include protocol/authentication, secret entry or delivery, daemon admission, transactions and duplicate delivery, retirement, containment/restart, identity provisioning and material changes to comprehensive fixtures. |
+| Dependencies, build or runtime | Review the affected graphs, features, suppliers, advisories and notices. A test- or publication-only dependency follows its consumer. A primary Nixpkgs refresh or a material production transport, crypto, runtime, target, compiler, linker, hardening or packaging change requires comprehensive qualification on the affected native platforms within their existing scope. |
+| Kernel, systemd/cryptsetup, initrd, bootloader or recovery | Run comprehensive on the native x86_64 KVM host. Include real recipient recognition, both password-cache modes, encrypted root/swap, direct connectivity, ambiguous outcomes, installed generations, restart/pressure and independent console recovery. Qualify published 26.11 separately when its host interfaces, configuration or deployment claim are affected. Exercise installed direct/relay or physical paths when a change calls their evidence into question. |
 
-On Linux this selects `peerunlock`, `peerunlockd`, `formatting`, `clippy`,
-`workspace-tests`, `qualify` and `smoke` in one build. The smoke boots a real
-encrypted root and separate swap twice, first from the packaged interactive CLI
-and then from the stock offline console. Linux quick requires KVM. Native
-Darwin selects the client package, workspace tests, formatting and Clippy.
-
-Use **comprehensive qualification** at milestone completion, before release and
-after changes material to security or integration. Triggers include protocol and
-authentication, daemon admission and transactions, retirement and duplicate
-delivery, systemd request recognition and local delivery, identity provisioning,
-initrd and boot integration, containment and restart policy, kernel, systemd,
-Nixpkgs or transport dependencies, significant packaging or toolchain changes,
-and changes to comprehensive fixtures. Run the authoritative locked gate once
-for acceptance of the quick workflow itself.
-
-```sh
-nix flake check -L
-```
-
-Both levels use the exported native checks and default to the project lock. An
-unchanged successful smoke can be reused by the comprehensive gate. Record the
-level that passed. Targeted checks are for diagnosis. Release uses the
-comprehensive level on each required baseline and applicable native platform.
-[Inventories, evidence and timing procedure](review/16-quick-qualification.md)
+Where several rows apply, cover all affected behavior. Reuse a recorded pass
+for an identical derivation. If bytes differ only through version or source
+identity, explain briefly which earlier behavior still applies and use new CI
+evidence for the new artifacts. Resolve a gap with the applicable check or
+gate. A passing hosted check counts for the work it performs. Linux quick requires KVM for smoke. The six Linux VM checks in the
+comprehensive gate run on the native KVM qualification host. [Gate inventory](flake.nix) · [Hosted native selections](tools/ci/build.sh)
 
 For full Linux qualification, use a native x86_64-linux or aarch64-linux builder
 with KVM accessible to the Nix build user, the `kvm` and `nixos-test` system
@@ -156,16 +148,26 @@ For package diagnosis, use `nix build -L .#peerunlock .#peerunlockd` on Linux or
 
 ### Qualify a Nixpkgs baseline
 
-The revision of `nixos-unstable` pinned in `flake.lock` is the primary
-development, packaging and qualification baseline. The exact revision makes
-the Nixpkgs input reproducible regardless of its branch of origin. PeerUnlock
-is an independent Rust application with its own release cycle. NixOS is its
-first server integration, and published stable releases are separately
-qualified deployment targets.
+The root lock pins `nixos-unstable` by revision and content hash. It supplies
+Rust, Cargo, native compilers, packaging tools and NixOS integration fixtures.
+Deliberate lock updates can adopt a newer Rust toolchain using the existing
+package set. Channel movement alone leaves a locked build reproducible.
+`Cargo.lock` pins Rust application dependencies independently. The distributed
+executables incorporate Rust's standard library and applicable compiler
+runtimes. The static Linux executables also incorporate musl.
 
-The existing qualifier runs the same comprehensive gate against either input.
-Promoting stable to the primary baseline would add toolchain and packaging
-churn without an established technical benefit.
+Published NixOS 26.11 is a separate deployment compatibility baseline.
+The build and deployment systems may differ. The module can build the daemon
+with the importing host's packages or select an explicitly packaged daemon.
+In both cases the host supplies its kernel, systemd password agent infrastructure,
+systemd-cryptsetup and libcryptsetup. Qualify the host interfaces and specific
+configuration used for early boot. [Server contract](docs/SYSTEMD.md#host-compatibility) · [Module and package selection](docs/guides/NIXOS.md#import-the-module)
+
+Track the cryptsetup 2.8.9 LUKS2 corrections or equivalent backports through
+publication on both unstable and 26.11. For deployment and qualification of a
+corrected boot, check the initrd helper and its linked libcryptsetup at the
+selected host revision. A deliberate project lock refresh and an operator's
+host OS upgrade are independent maintenance decisions. [Channel and backport evidence](review/35-nixpkgs-baseline-assessment.md#2-security-and-compatibility-implications)
 
 The `qualify` app also supports selecting another
 baseline, reproducing an exact revision, isolating a check or retrieving its log.
@@ -198,8 +200,9 @@ and their local edits.
 The numbered channel can serve beta artifacts. Verify the official NixOS 26.11
 release announcement before using `--confirm-release`. Retain the artifact URL
 and record candidate and published stable runs separately even if their SHAs match.
-Changing the primary input requires published-stable qualification and
-explicit maintainer approval. [NixOS 26.11 release announcement](https://nixos.org/blog/announcements/2026/nixos-2611/)
+For a primary lock refresh, run comprehensive on the new locked input. Select
+the secondary gate when the cumulative changes affect its host interfaces or
+compatibility claims. [NixOS 26.11 release announcement](https://nixos.org/blog/announcements/2026/nixos-2611/)
 
 To reproduce a run, restore its PeerUnlock commit and local edits, then use
 the recorded Nixpkgs SHA. `check` isolates one check and `log` retrieves its
@@ -214,18 +217,12 @@ nix run .#qualify -- run 78cc855faf4382e44b781c23bf9f456b924ef0e2
 For a checkout predating the app, run `nix build .#qualify` in a newer
 checkout, then invoke its `result/bin/qualify` by absolute path from the older one.
 
-In the [baseline record](review/05-encrypted-boot.md#nixpkgs-baselines), enter the
-date, printed PeerUnlock and Nixpkgs SHAs, baseline, working-tree state, builder
-architecture, package and flake-check outcomes, and log or derivation reference.
-The installed pressure evidence identifies its public build inputs. Associate
-the reused check paths with the actual checkout in the run receipt. For local
-edits, save `git diff --no-ext-diff --no-textconv --binary HEAD --` alongside
-the printed tracked-patch SHA-256. The Stage A procedure captures sources,
-derivations and activity during one locked run. [Fish measurement procedure](review/13-native-build-and-invalidation.md#maintainer-measurement)
-
-From the installed guest log, record
-`nixos-version`, running systemd `Version` and the systemd-boot product. For a
-partial run, name failed or skipped checks and mark missing observations unmeasured.
+For a new host compatibility result, record the PeerUnlock and Nixpkgs
+revisions, tested architecture and boot configuration, and the outcome. Record
+the observed guest kernel, systemd, systemd-boot and initrd libcryptsetup
+version or backport when relevant. Identify local edits or incomplete coverage
+where they affect interpretation. An existing log, derivation or CI attempt
+can supply the details. [Baseline record](review/05-encrypted-boot.md#nixpkgs-baselines)
 
 ### What the Linux checks cover
 
@@ -259,8 +256,8 @@ and record the build, network conditions, successful exchange and observed path
 in the [milestone review](review/01-authenticated-connectivity.md).
 
 Record hardware, public-network and cellular qualification separately when it
-requires an operator. Run the LAN, cellular and relay-backed encrypted-boot
-procedure on a KVM qualification host and retain the client result and
+requires an operator. When requalifying these paths, run the applicable LAN,
+cellular or relay-backed encrypted-boot procedure on a KVM qualification host and retain the client result and
 independent console evidence. [Encrypted maintainer lab](docs/LAB.md)
 
 Nix access is intentionally unavailable in the agent jail. Respect that

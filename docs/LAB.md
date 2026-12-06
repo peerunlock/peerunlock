@@ -198,7 +198,7 @@ nix run .#lab -- --state "$relay" interrupt-link
 nix run .#lab -- --state "$relay" status --network
 ```
 
-For containment qualification, collect four boots. Use the unrestricted enrollment console boot for the local row. Boot it again for one remote unlock. On the relay installation, perform one ordinary remote boot and one remote boot after the controlled link interruption. On the laptop use `pu status ALIAS`, then one `pu unlock ALIAS` and capture its diagnostic and numeric exit as in the verification procedure. Keep the root prompt unanswered on remote boots. The full LAN/cellular matrix belongs to release regression.
+For containment qualification, collect four boots. Use the unrestricted enrollment console boot for the local row. Boot it again for one remote unlock. On the relay installation, perform one ordinary remote boot and one remote boot after the controlled link interruption. On the laptop use `pu status ALIAS`, then one `pu unlock ALIAS` and capture its diagnostic and numeric exit as in the verification procedure. Keep the root prompt unanswered on remote boots. Repeat the LAN and cellular cases when changes affect those paths or their deployment claims. [Qualification policy](../CONTRIBUTING.md#maintainer-qualification)
 
 After **each** boot, run the post-boot verification commands above. Require read-write cryptroot, active encrypted cryptswap, `multi-user.target`, the expected pin/marker, 64 history bytes for each single remote submission or 8 for console-only, and a stopped daemon with no endpoint. At the stage-2 guest console run the following before poweroff.
 

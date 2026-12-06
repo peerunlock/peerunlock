@@ -17,23 +17,27 @@ its LUKS passphrase and let it finish booting.
 
 ## Current priorities
 
-The first experimental release, v0.1.0, is published. Its five standalone
-archives and checksum manifest were verified after publication. v0.1.1 is
-a maintenance release in preparation to exercise automated publication with
-the corrected draft receipt. [v0.1.0 publication record](review/33-release-preparation.md#final-publication-and-manual-recovery)
+v0.1.1 is released. Its automated publication workflow succeeded with the
+corrected draft receipt. [Release notes](docs/releases/v0.1.1.md) · [Review 35 decision](review/35-nixpkgs-baseline-assessment.md#final-decision-and-closure)
 
 The following priorities guide development across future releases. The
 [design principles](docs/PRINCIPLES.md) apply to all of them.
 
-- **Stable NixOS baseline assessment.** Assess using a published stable release
-  as the default, including its systemd and cryptsetup behavior and security
-  fixes. Today the lock selects unstable and the release policy also qualifies
-  published stable. [Baseline procedure](CONTRIBUTING.md#qualify-a-nixpkgs-baseline)
+- **Build and security maintenance.** Retain locked `nixos-unstable` for
+  reproducible development, native builds and qualification. Refresh the lock
+  deliberately to adopt toolchain or security updates. Track the cryptsetup
+  correction through publication on both unstable and NixOS 26.11.
+  [Baseline procedure](CONTRIBUTING.md#qualify-a-nixpkgs-baseline)
+- **Host compatibility.** Qualify published NixOS 26.11 independently against
+  the supported systemd password request, LUKS2 target, kernel interfaces and
+  early-boot configuration. Record the versions and configurations exercised.
+  [Server contract](docs/SYSTEMD.md#host-compatibility)
 - **Physical deployment and Secure Boot.** Broaden physical hardware coverage
   beyond the first deployment. Qualify signed boot images, updates and
   independent console recovery on Secure Boot systems.
-- **Generic Linux servers.** Exercise installation, initramfs integration,
-  remote unlock and local recovery on another Linux distribution.
+- **Generic Linux servers.** Investigate Linux Mint's initramfs, installation and
+  identity provisioning. Use remote unlock and independent console recovery
+  to establish which parts of the NixOS host contract carry over.
 - **Optional notifications.** Start with ntfy as an opt-in way to learn that a
   server is waiting. Any authorized client can unlock it, regardless of where
   the notification arrives or whether it arrives at all.
@@ -266,7 +270,8 @@ existing failure and cancellation behavior. [Terminal security guarantees](docs/
 ### Platform and storage integration
 
 - Explore generic Linux daemon deployment and initramfs integrations beyond
-  NixOS, with Debian and Ubuntu as possible starting points.
+  NixOS, beginning with the Linux Mint investigation. Debian and Ubuntu
+  remain possible future targets.
   Future distribution VM fixtures should extend the existing qualification
   infrastructure and reuse common acceptance requirements where practical.
   Each fixture should exercise the distribution's own boot integration and
