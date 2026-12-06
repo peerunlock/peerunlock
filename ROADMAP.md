@@ -20,6 +20,10 @@ its LUKS passphrase and let it finish booting.
 v0.1.1 is released. Its automated publication workflow succeeded with the
 corrected draft receipt. [Release notes](docs/releases/v0.1.1.md) · [Review 35 decision](review/35-nixpkgs-baseline-assessment.md#final-decision-and-closure)
 
+**Review 37 is the next implementation milestone.** It covers declarative
+installation of official prebuilt PeerUnlock release binaries. v0.1.2 can
+proceed independently of Secure Boot integration.
+
 The following priorities guide development across future releases. The
 [design principles](docs/PRINCIPLES.md) apply to all of them.
 
@@ -32,9 +36,9 @@ The following priorities guide development across future releases. The
   the supported systemd password request, LUKS2 target, kernel interfaces and
   early-boot configuration. Record the versions and configurations exercised.
   [Server contract](docs/SYSTEMD.md#host-compatibility)
-- **Physical deployment and Secure Boot.** Broaden physical hardware coverage
-  beyond the first deployment. Qualify signed boot images, updates and
-  independent console recovery on Secure Boot systems.
+- **Physical deployment.** Broaden physical hardware coverage beyond the
+  first deployment and verify remote unlock and independent console recovery
+  on each supported configuration.
 - **Generic Linux servers.** Investigate Linux Mint's initramfs, installation and
   identity provisioning. Use remote unlock and independent console recovery
   to establish which parts of the NixOS host contract carry over.
@@ -257,15 +261,37 @@ existing failure and cancellation behavior. [Terminal security guarantees](docs/
 
 ### Deployment hardening
 
-- Qualify Secure Boot deployments with signed Unified Kernel Images (UKIs).
-- Investigate TPM-backed protection of the server identity through systemd
-  encrypted credentials, and provisioning of other early-boot credentials
-  such as wireless authentication credentials through the same OS mechanism.
-  Evaluate measured boot and signed PCR policies. Qualify authorized kernel
-  and initrd updates, rollback and credential recovery while preserving
-  independent manual LUKS unlocking throughout.
-- Remote attestation is a separate, longer-term research question about how a
-  client could verify evidence of hardware identity and boot state.
+Review 36 closed with recommendation B. Managed `identityFile` provisioning
+remains supported with the stock NixOS systemd-boot installer and all SEC-001
+protections. Managed Limine and Lanzaboote provisioning is deferred. Both
+identity source interfaces retain their existing assertions. PeerUnlock will
+not maintain a private installer, installer fork or Nixpkgs backport.
+[SEC-001 qualification](review/08-sec-001-provisioning.md) · [Identity provisioning](docs/NIXOS.md#provision-and-enroll)
+
+For future Secure Boot and TPM deployments, prefer upstream operating system
+facilities for authenticated boot and protected credentials. The preferred
+PeerUnlock interface is `runtimeIdentityFile`. The deployment must supply the
+identity before daemon startup and preserve independent console recovery.
+Revisit signed Unified Kernel Images (UKIs), updates and rollback when a
+host integration can be qualified.
+
+**Upstream monitoring priorities**
+
+- Nixpkgs corrections to the Limine Rust installer, especially provisioning
+  failure handling and recovery. [Rust installer](https://github.com/NixOS/nixpkgs/pull/589509)
+- Lanzaboote's credential provisioning policy and its handling of rotation
+  across reinstalls. [Policy discussion](https://github.com/nix-community/lanzaboote/issues/590) · [Rotation report](https://github.com/nix-community/lanzaboote/issues/644)
+- Native NixOS end-to-end boot security. [Nixpkgs tracking issue #549372](https://github.com/NixOS/nixpkgs/issues/549372)
+- Standard systemd facilities for supplying encrypted credentials in early
+  boot, including TPM-bound credentials. [systemd-creds](https://github.com/systemd/systemd/blob/v262.2/man/systemd-creds.xml) · [Service credentials](https://github.com/systemd/systemd/blob/v262.2/man/systemd.exec.xml)
+
+Future qualification should cover credential recovery, authorized kernel and
+initrd updates, rollback and independent manual LUKS unlocking. Other early-boot
+credentials, such as wireless credentials, may also benefit from the same OS
+facility.
+
+Remote attestation is a separate, longer-term research question about how a
+client could verify evidence of hardware identity and boot state.
 
 ### Platform and storage integration
 
