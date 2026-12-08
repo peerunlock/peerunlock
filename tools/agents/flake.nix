@@ -34,8 +34,6 @@
               extraPkgs = projectTools ++ [ pkgs.stdenv.cc pkgs.python3 ];
 
               fwdEnv = [ "CARGO_HOME" ];
-
-              extraReadwriteDirs = [ "~/Sources/peerunlock-android" ];
             };
         in
         {
