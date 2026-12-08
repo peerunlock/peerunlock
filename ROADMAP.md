@@ -17,8 +17,16 @@ its LUKS passphrase and let it finish booting.
 
 ## Current priorities
 
-v0.1.1 is released. Its automated publication workflow succeeded with the
-corrected draft receipt. [Release notes](docs/releases/v0.1.1.md) · [Review 35 decision](review/35-nixpkgs-baseline-assessment.md#final-decision-and-closure)
+v0.1.2 is in preparation. Tagged CI will publish the Android native library
+and Kotlin bindings alongside the five CLI and daemon archives. After
+publication the NixOS distribution follows its ordinary update procedure and
+the Android repository pins the official archive by version and hash.
+[Release notes](docs/releases/v0.1.2.md) · [Review 42](review/42-release-preparation.md)
+
+**Review 40 is accepted.** The maintainer’s mobile archive build and root
+flake checks passed. On a physical Android device the application completed
+authenticated status and remote LUKS unlocking over Wi-Fi and cellular
+against the lab. [Shared client and binding](review/40-mobile-client-library.md)
 
 **Review 37 is closed.** The official distribution flake is the recommended
 Nix interface for published releases. The maintainer migrated an existing
@@ -49,8 +57,8 @@ The following priorities guide development across future releases. The
 - **Generic Linux servers.** Investigate Linux Mint's initramfs, installation and
   identity provisioning. Use remote unlock and independent console recovery
   to establish which parts of the NixOS host contract carry over.
-- **Mobile clients.** Share the CLI's authenticated unlock transaction with the
-  official Android client. This repository supplies the native libraries and
+- **Mobile clients.** Maintain the authenticated unlock transaction shared by the
+  CLI and the official Android client. This repository supplies the native libraries and
   Kotlin bindings. The Android application owns storage, enrollment, UI and
   device qualification. iOS remains future work.
   [Client library and archive](review/40-mobile-client-library.md)
@@ -226,7 +234,8 @@ module from the matching application release. [Distribution repository](https://
 | Apple Silicon macOS CLI | Standalone native CLI qualified on hosted Apple Silicon and a physical Apple Silicon laptop. Intel macOS is outside scope. |
 | Windows CLI | Future work |
 | Android via Termux | Possible best-effort use case |
-| Native Android and iOS clients | Future work |
+| Native Android client | Shared client with Kotlin bindings for arm64-v8a and x86_64. Physical Android lab qualification over Wi-Fi and cellular. |
+| Native iOS client | Future work |
 | Other Linux initramfs integrations | Future work |
 
 Termux compatibility is not an MVP requirement. Keep shared code portable where
@@ -236,13 +245,12 @@ practical, but do not let additional platforms complicate the existing clients.
 
 ### Client architecture and applications
 
-- For mobile support, share the Rust client library for authenticated
-  connectivity and protocol operations. Keep terminal interaction in the
-  existing Rust CLI and have it use the library.
-- For native Android and iOS apps, investigate a thin, separate UniFFI binding
-  crate for Kotlin and Swift. The apps should use OS-protected client identity
-  storage and require explicit user authorization for each unlock. QR-code
-  pairing should preserve independent verification of the server identity.
+- Maintain the shared Rust client library and the separate UniFFI binding for
+  Kotlin. The Android repository owns application packaging and device testing.
+- Investigate Swift bindings for iOS. Mobile apps should use OS-protected
+  client identity storage and require explicit user authorization for each
+  unlock. QR-code pairing should preserve independent verification of the
+  server identity.
 - Broaden macOS and Windows client support. Termux remains a possible
   best-effort environment. Consider a Go client only if there is actual demand
   and a suitable way to interoperate with Iroh.

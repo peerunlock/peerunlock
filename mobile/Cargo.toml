@@ -5,7 +5,7 @@ resolver = "3"
 [package]
 name = "peerunlock-mobile"
 edition = "2024"
-version = "0.1.1"
+version = "0.1.2"
 license = "MIT OR Apache-2.0"
 publish = false
 

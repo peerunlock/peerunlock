@@ -26,12 +26,19 @@ def sha256(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def filenames(system, identifier):
+def executable_filenames(system, identifier):
     if system == "aarch64-darwin":
         return {"peerunlock": f"peerunlock-{identifier}-{system}.zip"}
     require(system in SYSTEMS, f"unexpected system {system}")
     return {name: f"{name}-{identifier}-{system}-musl.tar.gz"
             for name in ("peerunlock", "peerunlockd")}
+
+
+def filenames(system, identifier):
+    names = executable_filenames(system, identifier)
+    if system == "x86_64-linux":
+        names["mobile"] = f"peerunlock-mobile-{identifier}-android.tar.gz"
+    return names
 
 
 def handoff():
@@ -43,6 +50,10 @@ def handoff():
         ids.append(env["DAEMON_ID"])
     else:
         require(not env["DAEMON_ID"], "unexpected Darwin daemon artifact")
+    if env["SYSTEM"] == "x86_64-linux":
+        ids.append(env["MOBILE_ID"])
+    else:
+        require(not env["MOBILE_ID"], "unexpected mobile artifact")
     all_ids = ids + [env["EVIDENCE_ID"]]
     require(all(re.fullmatch(r"[1-9][0-9]*", i) for i in all_ids)
             and len(set(all_ids)) == len(all_ids), "missing or duplicate producer artifact ID")
@@ -72,6 +83,37 @@ def context(system):
                 run=env["GITHUB_RUN_ID"], attempt=env["GITHUB_RUN_ATTEMPT"])
 
 
+def verify_mobile(archive, version, revision, reviewed):
+    libraries = {f"jniLibs/{abi}/libpeerunlock_mobile.so": machine
+                 for abi, machine in (("arm64-v8a", 183), ("x86_64", 62))}
+    expected = {*libraries, *reviewed, "build.json"}
+    directories = {str(parent) for name in expected for parent in Path(name).parents}
+    seen = set()
+    with tarfile.open(archive, "r:gz") as source:
+        for entry in source:
+            name = entry.name.removeprefix("./")
+            if entry.isdir() and name in directories:
+                continue
+            require(entry.type in (tarfile.REGTYPE, tarfile.AREGTYPE) and name in expected and name not in seen,
+                    f"unexpected mobile archive member: {entry.name}")
+            seen.add(name)
+            with source.extractfile(entry) as data:
+                if name in libraries:
+                    header = data.read(64)
+                    # ELF64, little endian, ET_DYN and the ABI's e_machine.
+                    require(len(header) == 64 and header[:7] == b"\x7fELF\x02\x01\x01"
+                            and int.from_bytes(header[16:18], "little") == 3
+                            and int.from_bytes(header[18:20], "little") == libraries[name],
+                            f"incorrect Android library for {name}")
+                elif name == "build.json":
+                    require(json.load(data) == {"version": version, "revision": revision},
+                            "mobile archive version or revision mismatch")
+                else:
+                    require(hashlib.file_digest(data, "sha256").hexdigest() == reviewed[name],
+                            f"incorrect mobile payload: {name}")
+    require(seen == expected, f"missing mobile archive members: {sorted(expected - seen)}")
+
+
 def verify():
     env = os.environ
     system = env["SYSTEM"]
@@ -80,7 +122,7 @@ def verify():
     evidence = temp / "evidence"
     dist = temp / "dist"
     checkout = Path.cwd()
-    license_digest = json.loads((checkout / "nix/licenses/reviewed.json").read_text())["licenses"][system]
+    reviewed = json.loads((checkout / "nix/licenses/reviewed.json").read_text())
     remaining = (evidence / "hashes").read_text().splitlines()
 
     def verified_hash(path, label):
@@ -102,12 +144,14 @@ def verify():
     display = package_version if env["OFFICIAL_RELEASE"] == "true" else f'{package_version}-dev+g{build["revision"][:12]}'
     require(build["locks"] == {p: sha256(checkout / p) for p in ("Cargo.lock", "flake.lock")},
             "Nix archive lockfile mismatch")
-    require(set(build["outputs"]) == set(names), "incorrect package output set")
+    executables = executable_filenames(system, env["IDENTIFIER"])
+    require(set(build["outputs"]) == set(executables), "incorrect package output set")
     require(set(p.name for p in dist.iterdir()) == set(names.values()), "incorrect download set")
     run = f'{env["GITHUB_SERVER_URL"]}/{env["GITHUB_REPOSITORY"]}/actions/runs/{env["GITHUB_RUN_ID"]}'
     provenance = (evidence / "provenance.txt").read_text().splitlines()
     for line in (f'source={env["GITHUB_SHA"]}', f'ref={env["GITHUB_REF"]}', f'system={system}',
                  f'identifier={env["IDENTIFIER"]}', f'cli-artifact={env["CLI_ID"]}', f'daemon-artifact={env["DAEMON_ID"]}',
+                 f'mobile-artifact={env["MOBILE_ID"]}',
                  f'version={build["version"]}', f'run={run} attempt={env["GITHUB_RUN_ATTEMPT"]}'):
         prefix = line.split("=", 1)[0] + "="
         require([p for p in provenance if p.startswith(prefix)] == [line],
@@ -119,7 +163,7 @@ def verify():
         home = Path(tmp) / "empty-home"
         home.mkdir()
         clean_env = {"HOME": str(home), "PATH": "/usr/bin:/bin"}
-        for name, filename in names.items():
+        for name, filename in executables.items():
             out = build["outputs"][name]
             require(out in qualified and out.startswith("/nix/store/") and not os.path.lexists(out),
                     f"expected absent, qualified store output for {name}")
@@ -131,10 +175,18 @@ def verify():
             sums[filename] = verified_hash(archive, name + extension)
             dest = Path(tmp) / name
             dest.mkdir()
-            unpack(archive, dest, name, license_digest)
+            unpack(archive, dest, name, reviewed["licenses"][system])
             verified_hash(dest / name, name)
+        if "mobile" in names:
+            archive = dist / names["mobile"]
+            sums[archive.name] = sha256(archive)
+            require((evidence / "mobile.sha256").read_text() ==
+                    f"{sums[archive.name]}  peerunlock-mobile-android.tar.gz\n", "mobile producer checksum mismatch")
+            mobile_version = tomllib.loads((checkout / "mobile/Cargo.toml").read_text())["package"]["version"]
+            require(mobile_version == package_version, "mobile package differs from workspace version")
+            verify_mobile(archive, mobile_version, build["revision"], reviewed["android"])
         require(not remaining, "unexpected entries in producer checksums")
-        for name in names:
+        for name in executables:
             exe = Path(tmp) / name / name
             if system == "aarch64-darwin":
                 subprocess.run(["/usr/bin/codesign", "--verify", "--strict", "--verbose=2", exe], check=True)
@@ -162,7 +214,7 @@ def checksums(receipts):
         for name, digest in sums.items():
             require(re.fullmatch(r"[0-9a-f]{64}", digest), f"invalid digest for {name}")
             manifest[name] = digest
-    require(all(re.fullmatch(r"[1-9][0-9]*", i) for i in ids) and len(set(ids)) == 5,
+    require(all(re.fullmatch(r"[1-9][0-9]*", i) for i in ids) and len(set(ids)) == len(ids),
             "duplicate or invalid verified artifact IDs")
     return manifest_text(manifest), ids
 

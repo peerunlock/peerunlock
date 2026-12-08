@@ -139,12 +139,13 @@ The Cargo package version comes from the root workspace manifest. Both executabl
 | --- | --- |
 | CLI | `peerunlock-<identifier>-x86_64-linux-musl.tar.gz`, `peerunlock-<identifier>-aarch64-linux-musl.tar.gz`, `peerunlock-<identifier>-aarch64-darwin.zip` |
 | Daemon | `peerunlockd-<identifier>-x86_64-linux-musl.tar.gz`, `peerunlockd-<identifier>-aarch64-linux-musl.tar.gz` |
+| Android library | `peerunlock-mobile-<identifier>-android.tar.gz` (arm64-v8a and x86_64) |
 
-Download `SHA256SUMS` beside the archives. With all five in one directory, run `sha256sum -c SHA256SUMS` on Linux or `shasum -a 256 -c SHA256SUMS` on macOS. For a single download, compare its SHA-256 with the row bearing its exact filename. Unpack once with `tar -xzf FILE.tar.gz` or `unzip FILE.zip`. Each archive contains its executable and a self-contained `LICENSES.txt` at the root. Keep both when redistributing it.
+Download `SHA256SUMS` beside the archives. With all six in one directory, run `sha256sum -c SHA256SUMS` on Linux or `shasum -a 256 -c SHA256SUMS` on macOS. For a single download, compare its SHA-256 with the row bearing its exact filename. Unpack once with `tar -xzf FILE.tar.gz` or `unzip FILE.zip`. Each desktop or daemon archive contains its executable and a self-contained `LICENSES.txt` at the root. The Android archive contains both ABI libraries, matching Kotlin, `build.json`, `LICENSES.txt` and the NDK notice files. Keep the applicable notices when redistributing.
 
 Each `evidence-<system>-<run>-<attempt>` bundle contains the corresponding build and inspection records. If a candidate job fails, select **Re-run all jobs** or start a new dispatch. A partial rerun that would reuse an earlier producer or verification receipt fails. Direct filenames are stable across attempts, so take the manifest only from a successful checksum job in the matching attempt. [Handoff and qualification limits](review/27-native-nix-ci.md#candidate-handoff-and-remaining-qualification)
 
-For package diagnosis, use `nix build -L .#peerunlock .#peerunlockd` on Linux or `nix build -L .#peerunlock` on Apple Silicon. Run `nix build -L .#candidate-archive` on the matching host for the Nix-assembled bytes under `result/dist/` and the package evidence under `result/evidence/`. CI applies the distribution filenames when copying the archives. The Linux `qualify` check includes the offline fixture suite, also runnable with `python3 -B nix/tests/candidate.py`. The maintainer's comprehensive root command is `nix flake check -L`.
+For package diagnosis, use `nix build -L .#peerunlock .#peerunlockd` on Linux or `nix build -L .#peerunlock` on Apple Silicon. Run `nix build -L .#candidate-archive` on the matching host for the Nix-assembled bytes under `result/dist/` and the package evidence under `result/evidence/`. For the Android archive run `nix build -L ./mobile` on x86_64 Linux. CI applies the distribution filenames when copying the archives. The Linux `qualify` check includes the offline fixture suite, also runnable with `python3 -B nix/tests/candidate.py`. The maintainer's comprehensive root command is `nix flake check -L`.
 
 ### Qualify a Nixpkgs baseline
 

@@ -43,7 +43,7 @@ class PublicationTest(unittest.TestCase):
         self.git_writes = []
         self.enterContext(patch.dict(os.environ, GITHUB_REPOSITORY=release.REPO,
                                      GITHUB_EVENT_NAME="push", OFFICIAL_RELEASE="true", GITHUB_RUN_ATTEMPT="1",
-                                     CHECKSUM_ATTEMPT="1", ARCHIVE_IDS="11,12,13,14,15", SUMS_ID="16", RECEIPT_ID="71",
+                                     CHECKSUM_ATTEMPT="1", ARCHIVE_IDS="11,12,13,14,15,16", SUMS_ID="17", RECEIPT_ID="71",
                                      RECEIPT_UPLOAD_OUTCOME="success", RECEIPT_ARTIFACT_SHA256="d" * 64,
                                      GITHUB_STEP_SUMMARY=str(Path(temp.name) / "summary"),
                                      GITHUB_SHA=self.sha, GITHUB_RUN_ID="41",
@@ -54,7 +54,8 @@ class PublicationTest(unittest.TestCase):
 
         self.previous_releases = []
         Path("docs/releases").mkdir(parents=True)
-        self.configure_version("0.1.1")
+        Path("mobile").mkdir()
+        self.configure_version("0.1.2")
 
     def configure_version(self, version):
         self.tag = "v" + version
@@ -63,6 +64,7 @@ class PublicationTest(unittest.TestCase):
         self.local_tag = self.tag
         self.run["head_branch"] = self.tag
         Path("Cargo.toml").write_text(f'[workspace.package]\nversion = "{version}"\n')
+        Path("mobile/Cargo.toml").write_text(f'[package]\nversion = "{version}"\n')
         Path(f"docs/releases/{self.tag}.md").write_text(f"# PeerUnlock {self.tag}\n\n[Guide](../guides/LINUX.md)\n")
         for name in self.names:
             (self.directory / name).write_bytes(name.encode())
@@ -146,7 +148,7 @@ class PublicationTest(unittest.TestCase):
         self.assertEqual(digest, hashlib.sha256(Path("draft.json").read_bytes()).hexdigest())
         os.environ["DRAFT_JSON_SHA256"] = digest
         self.assertEqual(self.writes, ["create draft", *self.names, "SHA256SUMS"])
-        self.assertEqual(release.read_receipt()["actions_artifact_ids"], [11, 12, 13, 14, 15, 16])
+        self.assertEqual(release.read_receipt()["actions_artifact_ids"], [11, 12, 13, 14, 15, 16, 17])
 
     def test_stage_then_publish(self):
         self.stage()
@@ -160,7 +162,7 @@ class PublicationTest(unittest.TestCase):
         self.assertEqual(self.writes.count("publish"), 1)
         with patch.object(release.subprocess, "run", side_effect=self.public_download) as curl:
             release.verify_downloads()
-            self.assertEqual(curl.call_count, 6)
+            self.assertEqual(curl.call_count, 7)
 
     def test_next_workspace_release(self):
         self.stage()
@@ -175,7 +177,7 @@ class PublicationTest(unittest.TestCase):
         self.sha = "c" * 40
         self.run["head_sha"] = os.environ["GITHUB_SHA"] = self.sha
         self.tag_object = "d" * 40
-        self.configure_version("0.1.2")
+        self.configure_version("0.1.3")
         with patch.dict(os.environ, GITHUB_REF="refs/tags/" + prior_tag, IDENTIFIER=prior_tag):
             with self.assertRaisesRegex(ValueError, "release tag push"):
                 release.stage()
@@ -186,7 +188,7 @@ class PublicationTest(unittest.TestCase):
         with patch.object(release.subprocess, "run", side_effect=self.public_download):
             release.verify_downloads()
         self.assertNotEqual(self.draft["id"], self.previous_releases[0]["id"])
-        self.assertEqual(self.draft["tag_name"], "v0.1.2")
+        self.assertEqual(self.draft["tag_name"], "v0.1.3")
         self.assertEqual(self.previous_releases[0]["tag_name"], prior_tag)
 
     def test_only_regular_workspace_versions_can_publish(self):
@@ -279,7 +281,7 @@ class PublicationTest(unittest.TestCase):
         for public in (False, True):
             with patch.dict(self.draft, draft=not public), self.assertRaisesRegex(ValueError, "already exists"):
                 release.stage()
-        self.assertEqual(len(self.writes), 7)
+        self.assertEqual(len(self.writes), 8)
 
     def test_interrupt_keeps_incomplete_draft_private(self):
         gh = self.gh
@@ -305,6 +307,9 @@ class PublicationTest(unittest.TestCase):
             with self.subTest(changes=changes), patch.dict(os.environ, changes), self.assertRaises(ValueError):
                 release.stage()
         Path("Cargo.toml").write_text('[workspace.package]\nversion = "0.2.0"\n')
+        with self.assertRaisesRegex(ValueError, "mobile library must match"):
+            release.stage()
+        Path("mobile/Cargo.toml").write_text('[package]\nversion = "0.2.0"\n')
         with self.assertRaisesRegex(ValueError, "release tag push"):
             release.stage()
         self.assertEqual(self.writes, [])

@@ -6,8 +6,13 @@
     inputs.nixpkgs.follows = "nixpkgs";
   };
 
-  outputs = { nixpkgs, rust-overlay, ... }:
+  outputs = { self, nixpkgs, rust-overlay, ... }:
     let
+      version = (builtins.fromTOML (builtins.readFile ../Cargo.toml)).workspace.package.version;
+      archiveInfo = assert version == (builtins.fromTOML (builtins.readFile ./Cargo.toml)).package.version; {
+        inherit version;
+        revision = self.rev or (self.dirtyRev or "unknown");
+      };
       perSystem = nixpkgs.lib.genAttrs [ "x86_64-linux" "aarch64-darwin" ];
       packagesFor = system:
         let
@@ -121,6 +126,7 @@
               --config ${./bindings.toml} --out-dir "$bundle/kotlin" --no-format --metadata-no-deps
             cp ${licenses} "$bundle/LICENSES.txt"
             cp ${ndk}/NOTICE* "$bundle/licenses/"
+            cp ${pkgs.writeText "build.json" (builtins.toJSON archiveInfo)} "$bundle/build.json"
             mkdir -p "$out"
             tar --sort=name --mtime=@1 --owner=0 --group=0 --numeric-owner -C "$bundle" \
               -czf "$out/peerunlock-mobile-android.tar.gz" .

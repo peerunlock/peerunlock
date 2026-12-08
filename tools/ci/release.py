@@ -46,6 +46,8 @@ def workspace_tag():
     version = tomllib.loads(Path("Cargo.toml").read_text())["workspace"]["package"]["version"]
     require(re.fullmatch(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}", version),
             "regular publication requires a major.minor.patch workspace version")
+    mobile = tomllib.loads(Path("mobile/Cargo.toml").read_text())["package"]["version"]
+    require(mobile == version, "mobile library must match the workspace version")
     return "v" + version
 
 
@@ -80,7 +82,7 @@ def handoff(tag):
             "expected verified release tag push")
     require(env["CHECKSUM_ATTEMPT"] == env["GITHUB_RUN_ATTEMPT"], "re-run all jobs")
     ids = [number(i) for i in [*env["ARCHIVE_IDS"].split(","), env["SUMS_ID"]]]
-    require(len(ids) == len(set(ids)) == 6, "expected six distinct verified artifact IDs")
+    require(len(ids) == len(set(ids)) == len(archive_names(tag)) + 1, "incorrect verified artifact IDs")
     return ids
 
 
@@ -106,8 +108,10 @@ def check_release(tag, receipt, *, public=False):
     expected = dict(notes(tag), id=rid, draft=not public)
     require(all(record[k] == v for k, v in expected.items()), "release identity, notes or classification changed")
     assets = {a["name"]: [a["id"], a["digest"]] for a in record["assets"] if a["state"] == "uploaded"}
-    require(len(record["assets"]) == 6 and sorted(assets) == sorted([*archive_names(tag), "SHA256SUMS"])
-            and len({asset[0] for asset in assets.values()}) == 6 and assets == receipt["assets"], "release has unexpected asset identities or checksums")
+    names = {*archive_names(tag), "SHA256SUMS"}
+    require(len(record["assets"]) == len(names) and assets.keys() == names
+            and len({asset[0] for asset in assets.values()}) == len(names) and assets == receipt["assets"],
+            "release has unexpected asset identities or checksums")
     return record
 
 
@@ -223,7 +227,7 @@ def verify_downloads():
         hashes = distribution(tag, directory, receipt["assets"]["SHA256SUMS"][1].removeprefix("sha256:"))
         require(all(receipt["assets"][name][1] == "sha256:" + digest for name, digest in hashes.items()),
                 "public asset differs from the verified draft")
-    print(f"Verified the public {tag} manifest and all five archive downloads.")
+    print(f"Verified the public {tag} manifest and all {len(archive_names(tag))} archive downloads.")
 
 
 if __name__ == "__main__":

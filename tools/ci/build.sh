@@ -67,6 +67,14 @@ for file in "$archive/dist/"*; do
   cp "$file" "$RUNNER_TEMP/dist/$filename"
   echo "$name=$filename" >> "$GITHUB_OUTPUT"
 done
+if [[ $SYSTEM == x86_64-linux ]]; then
+  nix build "${locked[@]}" --no-link -L --json ./mobile#default > "$receipt/mobile-output.json"
+  mobile=$(jq -er '.[0].outputs.out' "$receipt/mobile-output.json")
+  filename="peerunlock-mobile-$IDENTIFIER-android.tar.gz"
+  cp "$mobile/peerunlock-mobile-android.tar.gz" "$RUNNER_TEMP/dist/$filename"
+  (cd "$mobile" && sha256sum peerunlock-mobile-android.tar.gz) > "$receipt/mobile.sha256"
+  echo "mobile=$filename" >> "$GITHUB_OUTPUT"
+fi
 echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
 {
   echo "source=$GITHUB_SHA"

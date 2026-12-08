@@ -28,6 +28,7 @@ jobs:
       attempt: ${{ steps.build.outputs.attempt }}
       cli: ${{ steps.cli.outputs.artifact-id }}
       daemon: ${{ steps.daemon.outputs.artifact-id }}
+      mobile: ${{ steps.mobile.outputs.artifact-id }}
       evidence: ${{ steps.evidence.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -64,13 +65,24 @@ jobs:
           if-no-files-found: error
           overwrite: true
           retention-days: 14
+      - id: mobile
+        if: env.CANDIDATE == 'true' && inputs.system == 'x86_64-linux'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.build.outputs.mobile }}
+          path: ${{ runner.temp }}/dist/${{ steps.build.outputs.mobile }}
+          archive: false
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 14
       - name: Record direct upload IDs
         if: env.CANDIDATE == 'true'
         env:
           CLI_ID: ${{ steps.cli.outputs.artifact-id }}
           DAEMON_ID: ${{ steps.daemon.outputs.artifact-id }}
+          MOBILE_ID: ${{ steps.mobile.outputs.artifact-id }}
         run: |
-          printf 'cli-artifact=%s\ndaemon-artifact=%s\n' "$CLI_ID" "$DAEMON_ID" >> "$RUNNER_TEMP/evidence/provenance.txt"
+          printf 'cli-artifact=%s\ndaemon-artifact=%s\nmobile-artifact=%s\n' "$CLI_ID" "$DAEMON_ID" "$MOBILE_ID" >> "$RUNNER_TEMP/evidence/provenance.txt"
       - id: evidence
         if: env.CANDIDATE == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -88,6 +100,7 @@ jobs:
       BUILD_ATTEMPT: ${{ needs.build.outputs.attempt }}
       CLI_ID: ${{ needs.build.outputs.cli }}
       DAEMON_ID: ${{ needs.build.outputs.daemon }}
+      MOBILE_ID: ${{ needs.build.outputs.mobile }}
       EVIDENCE_ID: ${{ needs.build.outputs.evidence }}
     outputs:
       receipt: ${{ steps.verify.outputs.receipt }}

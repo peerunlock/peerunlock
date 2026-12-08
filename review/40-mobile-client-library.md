@@ -1,6 +1,6 @@
 # Review 40 — Shared PeerUnlock client library
 
-The CLI and the mobile UniFFI binding both use the `peerunlock-client` Rust library for authenticated client transactions. The Android handoff is a native archive for `arm64-v8a` and `x86_64` with generated Kotlin and notices. Both release libraries cross-linked on Linux and the Kotlin interface ran on a host JVM. Android runtime qualification belongs to the application repository and is pending.
+The CLI and the mobile UniFFI binding both use the `peerunlock-client` Rust library for authenticated client transactions. The Android handoff is a native archive for `arm64-v8a` and `x86_64` with generated Kotlin and notices. Both release libraries cross-linked on Linux and the Kotlin interface ran on a host JVM. The maintainer subsequently confirmed the mobile Nix build, root flake checks and physical Android lab qualification. [Review 42 handoff](42-release-preparation.md)
 
 ## Rust crate boundaries
 
@@ -54,7 +54,7 @@ nix build -L ./mobile
 tar -tzf result/peerunlock-mobile-android.tar.gz
 ```
 
-The archive contains the following payload. Bindings are generated from the compiled arm64 library. The notice generator uses the union of both Android dependency graphs, the existing reviewed Rust and AWS-LC notices, supplemental mobile licenses and the NDK notices.
+The Review 40 archive contains the following payload. Starting with v0.1.2 the archive also includes `build.json` with the application version and source revision. Bindings are generated from the compiled arm64 library. The notice generator uses the union of both Android dependency graphs, the existing reviewed Rust and AWS-LC notices, supplemental mobile licenses and the NDK notices.
 
 ```text
 jniLibs/arm64-v8a/libpeerunlock_mobile.so

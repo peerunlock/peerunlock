@@ -102,7 +102,7 @@ jobs:
           merge-multiple: true
           skip-decompress: true
           digest-mismatch: error
-      - name: Stage and verify six draft assets
+      - name: Stage and verify draft assets
         id: stage
         env:
           GH_TOKEN: ${{ github.token }}

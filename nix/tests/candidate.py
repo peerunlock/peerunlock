@@ -1,5 +1,7 @@
 """Offline candidate assembly, fresh-download and workflow-attempt fixtures."""
 import copy
+import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -34,24 +36,44 @@ class CandidateTest(unittest.TestCase):
                          GITHUB_RUN_ID="123", GITHUB_RUN_ATTEMPT="2", BUILD_ATTEMPT="2",
                          GITHUB_EVENT_NAME="push", OFFICIAL_RELEASE="true",
                          GITHUB_SERVER_URL="https://github.com", GITHUB_REPOSITORY="example/project",
-                         CLI_ID="101", DAEMON_ID="102", EVIDENCE_ID="103")
+                         CLI_ID="101", DAEMON_ID="102", EVIDENCE_ID="103", MOBILE_ID="104")
         env.start()
         self.addCleanup(env.stop)
         for name in ("Cargo.lock", "flake.lock"):
             Path(name).write_text(name + "\n")
         Path("Cargo.toml").write_text(f'[workspace.package]\nversion = "{VERSION}"\n')
+        Path("mobile").mkdir()
+        Path("mobile/Cargo.toml").write_text(f'[package]\nversion = "{VERSION}"\n')
         digests = {}
         for system in candidate["SYSTEMS"]:
             notices = self.root / (system + ".txt")
             notices.write_text("Reviewed notices for " + system + "\n")
             digests[system] = candidate["sha256"](notices)
         Path("nix/licenses").mkdir(parents=True)
-        Path("nix/licenses/reviewed.json").write_text(json.dumps({"licenses": digests}))
+        self.mobile_text = {p: p.encode() for p in ("LICENSES.txt", "licenses/NOTICE", "licenses/NOTICE.toolchain",
+                                                    "kotlin/uniffi/peerunlock_mobile/peerunlock_mobile.kt")}
+        self.android = {p: hashlib.sha256(data).hexdigest() for p, data in self.mobile_text.items()}
+        Path("nix/licenses/reviewed.json").write_text(json.dumps({"licenses": digests, "android": self.android}))
         self.shell = shutil.which("bash")
         self.bin = self.root / "tools"
         self.bin.mkdir()
         for name in ("unzip", "tar", "gzip"):
             (self.bin / name).symlink_to(shutil.which(name))
+
+    def mobile_payload(self):
+        files = dict(self.mobile_text)
+        for abi, machine in (("arm64-v8a", 183), ("x86_64", 62)):
+            files[f"jniLibs/{abi}/libpeerunlock_mobile.so"] = (
+                b"\x7fELF\x02\x01\x01" + bytes(9) + b"\x03\x00" + machine.to_bytes(2, "little") + bytes(44))
+        files["build.json"] = json.dumps(dict(version=VERSION, revision=os.environ["GITHUB_SHA"])).encode()
+        return files
+
+    def mobile_archive(self, path, files):
+        with tarfile.open(path, "w:gz") as output:
+            for name, data in files.items():
+                entry = tarfile.TarInfo("./" + name)
+                entry.size = len(data)
+                output.addfile(entry, io.BytesIO(data))
 
     def row(self, system, *, display=None):
         temp = self.root / system
@@ -61,9 +83,10 @@ class CandidateTest(unittest.TestCase):
         (evidence / "audit").mkdir(parents=True)
         base = 100 + 10 * candidate["SYSTEMS"].index(system)
         os.environ.update(SYSTEM=system, RUNNER_TEMP=str(temp), CLI_ID=str(base + 1),
+                          MOBILE_ID="104" if system == "x86_64-linux" else "",
                           DAEMON_ID="" if system == "aarch64-darwin" else str(base + 2))
         identifier = os.environ["IDENTIFIER"]
-        files = candidate["filenames"](system, identifier)
+        files = candidate["executable_filenames"](system, identifier)
         if display is None:
             display = VERSION if os.environ["OFFICIAL_RELEASE"] == "true" else VERSION + "-dev+g" + os.environ["GITHUB_SHA"][:12]
         outputs = {name: f"/nix/store/fixture-{name}" for name in files}
@@ -74,6 +97,7 @@ class CandidateTest(unittest.TestCase):
         (evidence / "provenance.txt").write_text(
             f'source={build["revision"]}\nsystem={system}\nref={os.environ["GITHUB_REF"]}\nversion={VERSION}\n'
             f'identifier={identifier}\ncli-artifact={os.environ["CLI_ID"]}\ndaemon-artifact={os.environ["DAEMON_ID"]}\n'
+            f'mobile-artifact={os.environ["MOBILE_ID"]}\n'
             'run=https://github.com/example/project/actions/runs/123 attempt=2\n')
         inputs = {"build.json": evidence / "build.json"}
         for name, filename in files.items():
@@ -98,13 +122,17 @@ class CandidateTest(unittest.TestCase):
             inputs.update({name: exe, name + ext: archive, audit: evidence / audit})
         (evidence / "hashes").write_text("".join(f'{candidate["sha256"](path)}  {label}\n'
                                                  for label, path in inputs.items()))
+        if system == "x86_64-linux":
+            archive = dist / candidate["filenames"](system, identifier)["mobile"]
+            self.mobile_archive(archive, self.mobile_payload())
+            (evidence / "mobile.sha256").write_text(f'{candidate["sha256"](archive)}  peerunlock-mobile-android.tar.gz\n')
         return dist, evidence
 
     def verify(self):
         with patch.dict(os.environ, PATH=str(self.bin)):
             return candidate["verify"]()
 
-    def test_five_downloads_and_manifest(self):
+    def test_six_downloads_and_manifest(self):
         receipts = []
         downloads = self.root / "downloads"
         downloads.mkdir()
@@ -113,6 +141,8 @@ class CandidateTest(unittest.TestCase):
             ids = [os.environ["CLI_ID"]]
             if system.endswith("linux"):
                 ids.append(os.environ["DAEMON_ID"])
+            if system == "x86_64-linux":
+                ids.append(os.environ["MOBILE_ID"])
             self.assertEqual(candidate["handoff"](), ",".join(ids))
             # Linux exercises both unpackers. Only Apple's signature tool is a stand-in.
             run = subprocess.run
@@ -131,12 +161,13 @@ class CandidateTest(unittest.TestCase):
             f"peerunlock-{TAG}-x86_64-linux-musl.tar.gz", f"peerunlockd-{TAG}-x86_64-linux-musl.tar.gz",
             f"peerunlock-{TAG}-aarch64-linux-musl.tar.gz", f"peerunlockd-{TAG}-aarch64-linux-musl.tar.gz",
             f"peerunlock-{TAG}-aarch64-darwin.zip",
+            f"peerunlock-mobile-{TAG}-android.tar.gz",
         })
         sums = downloads / "SHA256SUMS"
         manifest, ids = candidate["checksums"](receipts)
-        self.assertEqual(ids, ["101", "102", "111", "112", "121"])
+        self.assertEqual(ids, ["101", "102", "104", "111", "112", "121"])
         sums.write_text(manifest)
-        self.assertEqual(len(sums.read_text().splitlines()), 5)
+        self.assertEqual(len(sums.read_text().splitlines()), 6)
         subprocess.run(["sha256sum", "-c", sums], cwd=downloads, check=True)
         for key in ("revision", "run", "attempt", "identifier", "system"):
             stale = copy.deepcopy(receipts)
@@ -156,7 +187,7 @@ class CandidateTest(unittest.TestCase):
 
     def test_reject_other_platform_notices_even_with_producer_hash(self):
         dist, evidence = self.row("x86_64-linux")
-        archive = next(dist.glob("peerunlock-*.tar.gz"))
+        archive = dist / f"peerunlock-{TAG}-x86_64-linux-musl.tar.gz"
         old = candidate["sha256"](archive)
         assemble(dist.parent / "peerunlock", archive, self.root / "aarch64-linux.txt")
         hashes = evidence / "hashes"
@@ -195,18 +226,40 @@ class CandidateTest(unittest.TestCase):
 
     def test_missing_duplicate_and_old_upload_ids(self):
         for change in (dict(BUILD_ATTEMPT="1"), dict(CLI_ID=""), dict(DAEMON_ID="101"),
-                       dict(EVIDENCE_ID=""), dict(DAEMON_ID="12x"), dict(SYSTEM="aarch64-darwin")):
+                       dict(EVIDENCE_ID=""), dict(DAEMON_ID="12x"), dict(SYSTEM="aarch64-darwin"),
+                       dict(MOBILE_ID=""), dict(MOBILE_ID="102"), dict(SYSTEM="aarch64-linux")):
             with self.subTest(change=change), patch.dict(os.environ, change), self.assertRaises(ValueError):
                 candidate["handoff"]()
+
+    def test_mobile_archive_rejections(self):
+        payload = self.mobile_payload()
+        path = self.root / "mobile.tar.gz"
+        arm = "jniLibs/arm64-v8a/libpeerunlock_mobile.so"
+        changes = [(arm, payload["jniLibs/x86_64/libpeerunlock_mobile.so"]), ("../unexpected", b"extra")]
+        for key in ("version", "revision"):
+            metadata = json.loads(payload["build.json"])
+            metadata[key] = "wrong"
+            changes.append(("build.json", json.dumps(metadata).encode()))
+        changes.extend((name, b"truncated") for name in self.mobile_text)
+        changes.extend((name, None) for name in payload)
+        for name, replacement in changes:
+            files = dict(payload)
+            if replacement is None:
+                del files[name]
+            else:
+                files[name] = replacement
+            self.mobile_archive(path, files)
+            with self.subTest(name=name, missing=replacement is None), self.assertRaises(ValueError):
+                candidate["verify_mobile"](path, VERSION, os.environ["GITHUB_SHA"], self.android)
 
     def test_reject_mismatched_download_or_evidence(self):
         dist, evidence = self.row("x86_64-linux")
         for env in (dict(GITHUB_SHA="b" * 40), dict(GITHUB_REF="refs/tags/v0.2.0"),
-                    dict(GITHUB_RUN_ATTEMPT="3"), dict(GITHUB_RUN_ID="124"), dict(CLI_ID="111")):
+                     dict(GITHUB_RUN_ATTEMPT="3"), dict(GITHUB_RUN_ID="124"), dict(CLI_ID="111"), dict(MOBILE_ID="105")):
             with self.subTest(env=env), patch.dict(os.environ, env), self.assertRaises(ValueError):
                 self.verify()
         exe = next(dist.iterdir())
-        for file in (Path("Cargo.lock"), Path("flake.lock"), exe, evidence / "audit/peerunlock.json",
+        for file in (Path("Cargo.lock"), Path("flake.lock"), exe, evidence / "mobile.sha256", evidence / "audit/peerunlock.json",
                      evidence / "hashes", evidence / "build.json"):
             original = file.read_bytes()
             file.write_bytes(original + b'x')

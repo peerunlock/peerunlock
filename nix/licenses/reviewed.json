@@ -1,8 +1,8 @@
 {
   "inputs": {
-    "Cargo.lock": "31cfd2024100267f3ba197e3d1722d4a1dbaae0f243b91fd31af83a90337b575",
+    "Cargo.lock": "f16e6258290f8f24d1d9ecf329101dfda55fa3505898a955667e096a411dbfab",
     "flake.lock": "3bbd1b2985ccbd56d16f1ed8ef22a2c8950b569e56a869c8c41051b6a972658f",
-    "Cargo.toml": "e715bd2b224125016e6da338c7da13ce6fa3e773c479b77bc14b76fca84efcc3",
+    "Cargo.toml": "10afd306f29f44523ee25e4c1698c8843b4ed9e47730bd67a696eeb0877a5a2b",
     "nix/rust-builds.nix": "4d427338f09dd9d657cc2dcf2b2059b6ec2943c92c2daeb2bdaa9b5b2c0273b0",
     "crates/cli/Cargo.toml": "39ceed728dbc6b5c91b0f57b84584096ff64f279e03e9a8ae6779d78bea35a6a",
     "crates/client/Cargo.toml": "4665b0aa107bc6ebe28efaee27d43b70e189d3a69ebae46827e140ab575e6891",
@@ -16,5 +16,11 @@
     "x86_64-linux": "d30035ade62ad4f39f31159c7a919f09ad33cee8494f8cdf01e6a5e092361d24",
     "aarch64-linux": "865b7cfa48a8d9a60f911d17ac64084f007f5fa1bc2749c3ee21a884a98188d3",
     "aarch64-darwin": "9d4950882ba57c5c1daec119c304d6dae7f39770284bca2d6a4ecf4b33d27ded"
+  },
+  "android": {
+    "LICENSES.txt": "bbd0045e6adf2ecf8ced1dd9ce86758f22d31f525928fcb53f6823d6c3873b83",
+    "kotlin/uniffi/peerunlock_mobile/peerunlock_mobile.kt": "a58536c99373b883e0195caea55fadf860a5119fc48ba4d563049c8223288da1",
+    "licenses/NOTICE": "faf0dc52cf6ce9ab09a04b0c074a378dd2565ee1ed9bc1179d83793bcdba012e",
+    "licenses/NOTICE.toolchain": "789714a9076571c580cf531bdcebec776a4d889c12c3c1108adafc6e4338710a"
   }
 }

@@ -34,6 +34,7 @@ PeerUnlock reports that and never automatically resends the passphrase.
 | Linux x86_64 | Standalone | Qualified NixOS integration |
 | Linux ARM64 | Standalone | Daemon available. Server integration unqualified. |
 | Apple Silicon macOS | Standalone | — |
+| Android arm64-v8a and x86_64 | Native library and Kotlin bindings for the Android app | — |
 
 The qualified server uses a NixOS systemd initrd to unlock a directly backed
 LUKS2 volume. [Server requirements](docs/guides/NIXOS.md) · [Platform limits](docs/releases/v0.1.0.md)
@@ -53,6 +54,8 @@ LUKS2 volume. [Server requirements](docs/guides/NIXOS.md) · [Platform limits](d
 
 PeerUnlock is experimental, with no stable compatibility guarantee before
 v1.0.0. Use the same release for the client and the booted daemon.
+
+Starting with v0.1.2, the Android application can consume both native libraries and matching Kotlin from the versioned mobile release archive. [Archive layout and Android requirements](review/40-mobile-client-library.md#build-and-consume-the-archive)
 
 ### Install with Nix
 
