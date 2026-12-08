@@ -1,0 +1,21 @@
+[package]
+name = "peerunlock-client"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+iroh.workspace = true
+peerunlock-core = { path = "../core" }
+peerunlock-protocol = { path = "../protocol" }
+tokio = { workspace = true, features = ["macros", "sync", "time"] }
+zeroize = "1.9.2"
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt"] }

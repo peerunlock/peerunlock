@@ -1941,10 +1941,22 @@ dependencies = [
  "clap",
  "iroh",
  "noq",
+ "peerunlock-client",
  "peerunlock-core",
  "peerunlock-protocol",
  "rustix",
  "tempfile",
+ "tokio",
+ "zeroize",
+]
+
+[[package]]
+name = "peerunlock-client"
+version = "0.1.1"
+dependencies = [
+ "iroh",
+ "peerunlock-core",
+ "peerunlock-protocol",
  "tokio",
  "zeroize",
 ]
@@ -1976,7 +1988,6 @@ dependencies = [
  "clap",
  "iroh",
  "noq",
- "peerunlock",
  "peerunlock-core",
  "peerunlock-protocol",
  "rustix",

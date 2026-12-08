@@ -1,12 +1,13 @@
 {
   "inputs": {
-    "Cargo.lock": "553e3dea9e0240f0fde10a2c9a03c435b0713a9d7669c1adb4c557211f93e6df",
+    "Cargo.lock": "31cfd2024100267f3ba197e3d1722d4a1dbaae0f243b91fd31af83a90337b575",
     "flake.lock": "3bbd1b2985ccbd56d16f1ed8ef22a2c8950b569e56a869c8c41051b6a972658f",
-    "Cargo.toml": "3ad05dc2dc020ddcabb31bfffd785a1073fdd9d1791a37bbe60b85a0e5be1b74",
+    "Cargo.toml": "e715bd2b224125016e6da338c7da13ce6fa3e773c479b77bc14b76fca84efcc3",
     "nix/rust-builds.nix": "4d427338f09dd9d657cc2dcf2b2059b6ec2943c92c2daeb2bdaa9b5b2c0273b0",
-    "crates/cli/Cargo.toml": "179c2817bbda037d7822ad598f9a939195ae1e3d0742741d8d68a583b9b00999",
+    "crates/cli/Cargo.toml": "39ceed728dbc6b5c91b0f57b84584096ff64f279e03e9a8ae6779d78bea35a6a",
+    "crates/client/Cargo.toml": "4665b0aa107bc6ebe28efaee27d43b70e189d3a69ebae46827e140ab575e6891",
     "crates/core/Cargo.toml": "0cf6a2722cf80d16d3bb010ed24b0dcbc0d932438b0d5960aa5886bdcd1e3b25",
-    "crates/daemon/Cargo.toml": "d298a9fa73f95aef93edc17765b7c4d12b88c9c3eb20b48f00f46678e8a2b11e",
+    "crates/daemon/Cargo.toml": "1f7501b5193b11dd707f50de6fda9dd66aa221a80bf006381d4a539db94d21d6",
     "crates/protocol/Cargo.toml": "3b1ef8604692bad068c2ff47f01ec63456b481df35ab1840a6b64262e4bdca09",
     ".cargo/config": null,
     ".cargo/config.toml": null

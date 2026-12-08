@@ -5,7 +5,7 @@ use std::{collections::BTreeMap, env, net::SocketAddr, path::PathBuf, process::E
 
 use clap::{Arg, ArgMatches, Command, value_parser};
 use iroh::{Endpoint, EndpointId, SecretKey};
-use peerunlock::network;
+use peerunlock::network::{self, error_text};
 use peerunlock_core::{
     identity,
     network::{CONNECT, REQUEST},
@@ -226,20 +226,6 @@ fn execute() -> Result<ExitCode, String> {
         })
 }
 
-fn error_text(error: network::QueryError) -> &'static str {
-    use network::QueryError::*;
-    match error {
-        TimedOut => "connection or request timed out",
-        Unreachable => "unreachable",
-        IdentityVerification => "server identity verification failed",
-        KeyExchange => "required peer key exchange X25519MLKEM768 could not be verified",
-        ConnectionFailed => "authenticated connection failed",
-        Unauthorized => "unauthorized",
-        InvalidResponse => "invalid or unsupported protocol response",
-        Interrupted => "exchange interrupted before a valid response",
-    }
-}
-
 async fn run_ping(
     ep: &Endpoint,
     server: EndpointId,
@@ -260,7 +246,6 @@ async fn run_ping(
             println!("Current path: {path}");
         }
     }
-    conn.close(0u32.into(), b"");
     response.map_err(|e| {
         format!(
             "No valid Pong: {}. Check client authorization and daemon availability",
@@ -307,6 +292,7 @@ async fn run_unlock(
     addr: iroh::EndpointAddr,
     alias: Option<&str>,
 ) -> Result<ExitCode, String> {
+    use peerunlock_client::{QueryError, UnlockError, unlock};
     use peerunlock_protocol::{Status, UnlockResult};
     use tokio::signal::unix::{SignalKind, signal};
 
@@ -333,20 +319,14 @@ async fn run_unlock(
             }
         };
         let secret = terminal::prompt(&target).await?;
-        let submission = network::SubmissionConnection::open(ep, addr)
-            .await
-            .map_err(error_text)?;
-        Ok((submission, id, secret))
+        Ok((id, secret))
     };
-    let (submission, id, secret) = tokio::select! {
+    let (id, secret) = tokio::select! {
         biased;
         _ = &mut cancelled => return Err("cancelled before submission".into()),
-        result = prepare => result.map_err(|reason| format!("passphrase not submitted: {reason}"))?,
+        result = prepare => result.map_err(|reason: &str| format!("passphrase not submitted: {reason}"))?,
     };
-    let outcome = tokio::select! {
-        result = submission.submit(id, secret) => result,
-        _ = cancelled => Err(network::OutcomeUnknown),
-    };
+    let outcome = unlock(ep, addr, id, secret, cancelled).await;
     let (code, message) = match outcome {
         Ok(UnlockResult::Stale) => (4, "Stale unlock request."),
         Ok(UnlockResult::NoPending) => (4, "No eligible remote unlock request."),
@@ -359,7 +339,13 @@ async fn run_unlock(
             "Passphrase contains a NUL byte unsupported by this backend.",
         ),
         Ok(UnlockResult::Unknown) => (5, "Unlock could not be confirmed."),
-        Err(_) => (
+        Err(UnlockError::NotSubmitted(QueryError::Cancelled)) => {
+            return Err("cancelled before submission".into());
+        }
+        Err(UnlockError::NotSubmitted(reason)) => {
+            return Err(format!("passphrase not submitted: {}", error_text(reason)));
+        }
+        Err(UnlockError::Unconfirmed) => (
             5,
             "No valid reply. Passphrase delivery and unlock are unconfirmed.",
         ),

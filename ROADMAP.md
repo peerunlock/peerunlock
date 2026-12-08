@@ -49,9 +49,11 @@ The following priorities guide development across future releases. The
 - **Generic Linux servers.** Investigate Linux Mint's initramfs, installation and
   identity provisioning. Use remote unlock and independent console recovery
   to establish which parts of the NixOS host contract carry over.
-- **Mobile clients.** Explore native Android and iOS clients alongside the
-  first-class desktop and laptop CLI clients. Preserve explicit authorization
-  and independent enrollment for each device.
+- **Mobile clients.** Share the CLI's authenticated unlock transaction with the
+  official Android client. This repository supplies the native libraries and
+  Kotlin bindings. The Android application owns storage, enrollment, UI and
+  device qualification. iOS remains future work.
+  [Client library and archive](review/40-mobile-client-library.md)
 
 ## MVP
 

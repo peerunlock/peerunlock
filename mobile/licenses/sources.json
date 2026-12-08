@@ -1,0 +1,10 @@
+{
+  "dlopen2-license": {
+    "sha256": "39fa265207450e77c62e90c5594a06c085b655d8374c7ced4bf7894b6bd95dd2",
+    "url": "https://raw.githubusercontent.com/OpenByteDev/dlopen2/cc80e4a0a90d499b677fdf7743699b4b3a43a989/LICENSE"
+  },
+  "uniffi-license": {
+    "sha256": "1f256ecad192880510e84ad60474eab7589218784b9a50bc7ceee34c2b91f1d5",
+    "url": "https://raw.githubusercontent.com/mozilla/uniffi-rs/v0.33.0/LICENSE"
+  }
+}

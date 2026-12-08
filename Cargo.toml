@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/protocol", "crates/core", "crates/cli", "crates/daemon"]
+members = ["crates/protocol", "crates/core", "crates/client", "crates/cli", "crates/daemon"]
 resolver = "3"
 
 [workspace.dependencies]

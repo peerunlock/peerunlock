@@ -620,8 +620,9 @@ mod pty {
     }
 
     #[tokio::test]
-    async fn classical_status_or_submission_never_receives_application_bytes() {
+    async fn classical_peer_never_receives_application_bytes() {
         use noq::rustls::crypto::aws_lc_rs;
+        use peerunlock_client::{Client, QueryError};
         if !private_session().await {
             return;
         }
@@ -643,6 +644,18 @@ mod pty {
         let config = classical
             .create_server_config_builder(vec![ALPN.to_vec()])
             .build();
+        let reject = async |id| {
+            let incoming = f.server.accept().await.unwrap();
+            let conn = incoming
+                .accept_with(config.clone().into())
+                .unwrap()
+                .await
+                .unwrap();
+            assert_eq!(conn.remote_id(), id);
+            // The classical server grants credit. Even one request byte would
+            // make a bidi stream visible before the client closes.
+            assert!(conn.accept_bi().await.is_err());
+        };
         timeout(CONNECT, async {
             for reject_submission in [false, true] {
                 let child = if reject_submission {
@@ -655,16 +668,7 @@ mod pty {
                         .spawn()
                         .unwrap()
                 };
-                let incoming = f.server.accept().await.unwrap();
-                let conn = incoming
-                    .accept_with(config.clone().into())
-                    .unwrap()
-                    .await
-                    .unwrap();
-                assert_eq!(conn.remote_id(), f.client);
-                // The classical server grants credit. Even one request byte would
-                // make a bidi stream visible before the client closes.
-                assert!(conn.accept_bi().await.is_err());
+                reject(f.client).await;
                 let out = child.wait_with_output().await.unwrap();
                 assert_eq!(out.status.code(), Some(1));
                 assert!(out.stdout.is_empty());
@@ -678,6 +682,24 @@ mod pty {
                 }
                 f.no_submission().await;
             }
+
+            let key = SecretKey::generate();
+            let id = key.public();
+            let addr = f.server.addr();
+            let client = Client::open(key, true, None).await.unwrap();
+            let (ping, ()) = tokio::join!(client.ping(addr.clone()), reject(id));
+            assert_eq!(ping, Err(QueryError::KeyExchange));
+            let (status, ()) = tokio::join!(client.status(addr.clone()), reject(id));
+            assert_eq!(status, Err(QueryError::KeyExchange));
+            let secret = peerunlock_client::Passphrase::new(SAMPLE.to_vec().into()).unwrap();
+            let (unlock, ()) = tokio::join!(client.unlock(addr, [7; 16], secret), reject(id));
+            assert_eq!(
+                unlock,
+                Err(peerunlock_client::UnlockError::NotSubmitted(
+                    QueryError::KeyExchange
+                ))
+            );
+            client.shutdown().await;
         })
         .await
         .unwrap();

@@ -5,11 +5,7 @@ use iroh::{
     EndpointAddr, SecretKey,
     endpoint::{ConnectError, ConnectingError, ConnectionError, TransportErrorCode, presets},
 };
-use peerunlock::{
-    network::{QueryError, SubmissionConnection, connect, ping, status},
-    secret::Passphrase,
-};
-use peerunlock_core::network::{bind, receive};
+use peerunlock_core::network::{FrameError, RESULT_WAIT, bind, receive};
 use peerunlock_protocol::{ALPN, Status};
 use std::time::Duration;
 use tokio::sync::oneshot;
@@ -65,10 +61,48 @@ fn start_with_backend(
     (stop, task)
 }
 
+// Exercise the daemon as a wire peer, including exchanges deliberately left
+// incomplete. Use the same transport policy and frame codec as production.
+async fn connect(
+    client: &Endpoint,
+    addr: EndpointAddr,
+    limit: Duration,
+) -> Result<Connection, ConnectError> {
+    let conn = timeout(limit, client.connect(addr, ALPN))
+        .await
+        .expect("dial deadline")?;
+    assert!(verified_peer_group(&conn).is_some());
+    Ok(conn)
+}
+
+async fn reply(conn: &Connection, frame: &[u8], limit: Duration) -> Result<Message, FrameError> {
+    timeout(limit, async {
+        let (mut send, mut recv) = conn.open_bi().await.unwrap();
+        send.write_all(frame).await.unwrap();
+        send.finish().unwrap();
+        receive(&mut recv).await
+    })
+    .await
+    .expect("response deadline")
+}
+
+async fn pong(conn: &Connection) {
+    assert_eq!(
+        reply(conn, &Message::Ping.frame(), REQUEST).await,
+        Ok(Message::Pong)
+    );
+}
+
+async fn denied(conn: &Connection) {
+    assert!(matches!(timeout(REQUEST, conn.open_bi()).await.unwrap(),
+        Err(ConnectionError::ApplicationClosed(reason))
+        if reason.error_code == DENIED.into() && reason.reason.is_empty()));
+}
+
 async fn exchange(client: &Endpoint, server: &Endpoint) {
     let conn = connect(client, address(server), CONNECT).await.unwrap();
     assert_eq!(conn.remote_id(), server.id());
-    ping(&conn, REQUEST).await.unwrap();
+    pong(&conn).await;
     conn.close(0u32.into(), b"");
 }
 
@@ -131,11 +165,8 @@ async fn authorized_classical_client_is_denied_before_stream_credit() {
 async fn unauthorized_peer_and_wrong_request_receive_no_pong() {
     let (client, other, server) = tokio::join!(local(false), local(false), local(true));
     let (stop, task) = start(&server, &[client.id()]);
-    let denied = connect(&other, address(&server), CONNECT).await.unwrap();
-    assert!(ping(&denied, REQUEST).await.is_err());
-    assert!(
-        matches!(denied.closed().await, iroh::endpoint::ConnectionError::ApplicationClosed(reason) if reason.error_code == 1u32.into() && reason.reason.is_empty())
-    );
+    let other_conn = connect(&other, address(&server), CONNECT).await.unwrap();
+    denied(&other_conn).await;
 
     for invalid in [
         Message::Pong.frame(),
@@ -151,7 +182,7 @@ async fn unauthorized_peer_and_wrong_request_receive_no_pong() {
         send.finish().unwrap();
         assert!(timeout(REQUEST, receive(&mut recv)).await.unwrap().is_err());
     }
-    assert_eq!(observe(&client, &server).await, Ok(Status::Unavailable));
+    assert_eq!(observe(&client, &server).await, Status::Unavailable);
     exchange(&client, &server).await;
     stop.send(()).unwrap();
     task.await.unwrap();
@@ -242,7 +273,7 @@ async fn full_worker_pool_refuses_connections_then_recovers() {
         let addr = address(&server);
         dials.spawn(async move {
             let conn = connect(&client, addr, CONNECT).await.unwrap();
-            ping(&conn, REQUEST).await.unwrap();
+            pong(&conn).await;
             conn
         });
     }
@@ -272,7 +303,7 @@ async fn full_worker_pool_refuses_connections_then_recovers() {
     timeout(CONNECT, async {
         loop {
             if let Ok(conn) = connect(&client, address(&server), REQUEST).await {
-                ping(&conn, REQUEST).await.unwrap();
+                pong(&conn).await;
                 conn.close(0u32.into(), b"");
                 break;
             }
@@ -285,11 +316,14 @@ async fn full_worker_pool_refuses_connections_then_recovers() {
     task.await.unwrap();
 }
 
-async fn observe(client: &Endpoint, server: &Endpoint) -> Result<Status, QueryError> {
-    let conn = connect(client, address(server), CONNECT).await?;
-    let observation = status(&conn, REQUEST).await;
+async fn observe(client: &Endpoint, server: &Endpoint) -> Status {
+    let conn = connect(client, address(server), CONNECT).await.unwrap();
+    let result = reply(&conn, &Message::StatusRequest.frame(), REQUEST).await;
+    let Message::StatusResponse(status) = result.unwrap() else {
+        panic!("expected status response")
+    };
     conn.close(0u32.into(), b"");
-    observation
+    status
 }
 
 #[tokio::test]
@@ -301,91 +335,38 @@ async fn status_follows_local_lifetime_for_authorized_clients_only() {
         &[a.id(), b.id()],
         Backend::Simulated(source.clone()),
     );
-    assert_eq!(observe(&a, &server).await, Ok(Status::NotAwaiting));
+    assert_eq!(observe(&a, &server).await, Status::NotAwaiting);
     source.lock().unwrap().status = Status::Awaiting(FIRST);
-    let (first, repeated, denied) = tokio::join!(
-        observe(&a, &server),
-        observe(&b, &server),
-        observe(&other, &server)
-    );
-    assert_eq!(first, Ok(Status::Awaiting(FIRST)));
+    let (first, repeated, ()) = tokio::join!(observe(&a, &server), observe(&b, &server), async {
+        denied(&connect(&other, address(&server), CONNECT).await.unwrap()).await
+    });
+    assert_eq!(first, Status::Awaiting(FIRST));
     assert_eq!(first, repeated);
-    assert_eq!(denied, Err(QueryError::Unauthorized));
     for status in [
         Status::NotAwaiting,
         Status::Unavailable,
         Status::Awaiting(NEXT),
     ] {
         source.lock().unwrap().status = status;
-        assert_eq!(observe(&b, &server).await, Ok(status));
+        assert_eq!(observe(&b, &server).await, status);
     }
     stop.send(()).unwrap();
     task.await.unwrap();
 }
 
-#[tokio::test]
-async fn batch_reaches_independent_daemons_despite_unreachable_pin() {
-    use iroh::address_lookup::memory::MemoryLookup;
-    use std::collections::BTreeMap;
-
-    let (one, two) = tokio::join!(local(true), local(true));
-    let lookup = MemoryLookup::new();
-    lookup.add_endpoint_info(address(&one));
-    lookup.add_endpoint_info(address(&two));
-    let builder = Endpoint::builder(presets::Minimal)
-        .clear_ip_transports()
-        .bind_addr("127.0.0.1:0")
-        .unwrap()
-        .address_lookup(lookup);
-    let client = bind(builder, SecretKey::generate()).await.unwrap();
-    let (stop_one, first) = start(&one, &[client.id()]);
-    let source = Simulation::with_status(Status::NotAwaiting);
-    let (stop_two, second) = start_with_backend(&two, &[client.id()], Backend::Simulated(source));
-    let mut targets = BTreeMap::from([("absent".into(), SecretKey::generate().public())]);
-    // More aliases than worker slots exercises refilling the batch.
-    for i in 0..6 {
-        targets.insert(
-            format!("host-{i}"),
-            if i % 2 == 0 { one.id() } else { two.id() },
-        );
-    }
-    let results = peerunlock::network::statuses(&client, targets, None)
-        .await
-        .unwrap();
-    assert_eq!(results.len(), 7);
-    assert!(matches!(
-        results["absent"],
-        Err(QueryError::Unreachable | QueryError::TimedOut)
-    ));
-    for i in 0..6 {
-        let observation = results[&format!("host-{i}")].as_ref().unwrap();
-        assert_eq!(
-            observation.status,
-            if i % 2 == 0 {
-                Status::Unavailable
-            } else {
-                Status::NotAwaiting
-            }
-        );
-    }
-    stop_one.send(()).unwrap();
-    stop_two.send(()).unwrap();
-    first.await.unwrap();
-    second.await.unwrap();
-}
-
 async fn submit(client: &Endpoint, server: &Endpoint, id: [u8; 16]) -> UnlockResult {
-    let submission = SubmissionConnection::open(client, address(server))
-        .await
-        .unwrap();
-    submission
-        .submit(id, Passphrase::new(DISPOSABLE.to_vec().into()).unwrap())
-        .await
-        .unwrap()
+    let conn = connect(client, address(server), CONNECT).await.unwrap();
+    let frame = UnlockRequest::new(id, DISPOSABLE).unwrap().frame();
+    let Message::UnlockResult(result) = reply(&conn, frame.bytes(), RESULT_WAIT).await.unwrap()
+    else {
+        panic!("expected unlock result")
+    };
+    conn.close(0u32.into(), b"");
+    result
 }
 
 async fn pending(client: &Endpoint, server: &Endpoint) -> [u8; 16] {
-    let Status::Awaiting(id) = observe(client, server).await.unwrap() else {
+    let Status::Awaiting(id) = observe(client, server).await else {
         panic!("fixture has no pending request");
     };
     id
@@ -424,7 +405,7 @@ async fn competing_clients_cannot_queue_a_second_submission() {
         result = &mut right => (result, left),
     };
     assert_eq!(rejected, NoPending);
-    assert_eq!(observe(&b, &server).await, Ok(Status::NotAwaiting));
+    assert_eq!(observe(&b, &server).await, Status::NotAwaiting);
     exchange(&b, &server).await;
     source.lock().unwrap().status = Status::Awaiting(NEXT);
     let next = pending(&b, &server).await;
@@ -474,7 +455,7 @@ async fn disconnect_keeps_observation_until_timeout_and_releases_the_next_public
     let next = pending(&client, &server).await;
     let _held = source.lock().unwrap().hold();
     assert_eq!(submit(&client, &server, next).await, UnlockResult::Unknown);
-    assert_eq!(observe(&client, &server).await, Ok(Status::NotAwaiting));
+    assert_eq!(observe(&client, &server).await, Status::NotAwaiting);
     stop.send(()).unwrap();
     task.await.unwrap();
 }
@@ -548,10 +529,9 @@ async fn incomplete_and_interrupted_submissions() {
         start_with_backend(&server, &[client.id()], Backend::Simulated(source.clone()));
     let id = pending(&client, &server).await;
 
-    let prepared = SubmissionConnection::open(&client, address(&server))
-        .await
-        .unwrap();
-    drop(prepared);
+    let conn = connect(&client, address(&server), CONNECT).await.unwrap();
+    drop(timeout(REQUEST, conn.open_bi()).await.unwrap().unwrap());
+    conn.close(0u32.into(), b"");
     let frame = UnlockRequest::new(id, DISPOSABLE).unwrap().frame();
     for complete in [false, true] {
         let conn = connect(&client, address(&server), CONNECT).await.unwrap();
@@ -575,18 +555,13 @@ async fn incomplete_and_interrupted_submissions() {
 
     // Stop the daemon after local acceptance, before the result can be delivered.
     let release = source.lock().unwrap().hold();
-    let prepared = SubmissionConnection::open(&client, address(&server))
-        .await
-        .unwrap();
-    let (result, ()) = tokio::join!(
-        prepared.submit(id, Passphrase::new(DISPOSABLE.to_vec().into()).unwrap()),
-        async {
-            wait_for_acceptance(&source, 1).await;
-            stop.send(()).unwrap();
-            task.await.unwrap();
-        }
-    );
-    assert_eq!(result, Err(peerunlock::network::OutcomeUnknown));
+    let conn = connect(&client, address(&server), CONNECT).await.unwrap();
+    let (result, ()) = tokio::join!(reply(&conn, frame.bytes(), RESULT_WAIT), async {
+        wait_for_acceptance(&source, 1).await;
+        stop.send(()).unwrap();
+        task.await.unwrap();
+    });
+    assert!(result.is_err());
     assert!(release.is_closed());
     assert_eq!(source.lock().unwrap().accepted, 1);
 }
@@ -610,16 +585,11 @@ async fn restart_invalidates_observation_and_rechecks_authorization() {
         if let Some(old) = observed {
             assert_ne!(pending(&retained, &server).await, old);
             assert_eq!(submit(&retained, &server, old).await, UnlockResult::Stale);
-            assert!(matches!(
-                SubmissionConnection::open(&revoked, address(&server)).await,
-                Err(QueryError::Unauthorized)
-            ));
+            let conn = connect(&revoked, address(&server), CONNECT).await.unwrap();
+            denied(&conn).await;
             let mut wrong = address(&server);
             wrong.id = SecretKey::generate().public();
-            assert!(matches!(
-                SubmissionConnection::open(&retained, wrong).await,
-                Err(QueryError::IdentityVerification)
-            ));
+            assert!(connect(&retained, wrong, CONNECT).await.is_err());
         } else {
             observed = Some(pending(&revoked, &server).await);
         }

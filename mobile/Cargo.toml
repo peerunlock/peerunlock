@@ -1,0 +1,28 @@
+# Independent lock keeps UniFFI and Android tooling out of native package builds.
+[workspace]
+resolver = "3"
+
+[package]
+name = "peerunlock-mobile"
+edition = "2024"
+version = "0.1.1"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[dependencies]
+iroh = { version = "=1.6.0", default-features = false, features = ["tls-aws-lc-rs"] }
+peerunlock-client = { path = "../crates/client" }
+peerunlock-protocol = { path = "../crates/protocol" }
+thiserror = "2"
+zeroize = "1.9.2"
+uniffi = { version = "=0.33.0", default-features = false, features = ["macro-scaffolding", "tokio"] }
+
+[dev-dependencies]
+peerunlock-core = { path = "../crates/core" }
+tokio = { version = "1", features = ["macros", "rt"] }

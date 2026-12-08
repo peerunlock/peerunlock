@@ -1,0 +1,33 @@
+# Additional license selections for the mobile Cargo graph
+all|anyhow-1.0.105|LICENSE-APACHE
+all|async-compat-0.2.7|LICENSE-APACHE
+all|async-trait-0.1.92|LICENSE-APACHE
+all|camino-1.2.6|LICENSE-APACHE
+all|cesu8-1.1.0|$LICENSE-APACHE COPYRIGHT-RUST.txt
+all|combine-4.6.9|LICENSE
+all|dlopen2-0.8.2|@dlopen2-license
+all|fs-err-3.3.2|LICENSE-APACHE
+all|heck-0.5.0|LICENSE-APACHE
+all|indexmap-2.14.2|LICENSE-APACHE
+all|jni-0.21.1|LICENSE-APACHE
+all|jni-0.22.4|$LICENSE-APACHE
+all|jni-macros-0.22.4|$LICENSE-APACHE
+all|jni-sys-0.3.1|LICENSE-APACHE
+all|jni-sys-0.4.1|LICENSE-APACHE
+all|jni-sys-macros-0.4.1|$LICENSE-APACHE
+all|ndk-context-0.1.1|$LICENSE-APACHE
+all|rustls-platform-verifier-android-0.2.0|$LICENSE-APACHE
+all|serde_spanned-1.1.3|LICENSE-APACHE
+all|simd_cesu8-1.2.0|LICENSE-APACHE
+all|siphasher-1.0.4|LICENSE-APACHE COPYING
+all|static_assertions-1.1.0|LICENSE-APACHE
+all|thiserror-1.0.69|LICENSE-APACHE
+all|thiserror-impl-1.0.69|LICENSE-APACHE
+all|toml-1.2.3+spec-1.1.0|LICENSE-APACHE
+all|toml_writer-1.2.0+spec-1.1.0|LICENSE-APACHE
+all|uniffi-0.33.0|@uniffi-license
+all|uniffi_core-0.33.0|@uniffi-license
+all|uniffi_internal_macros-0.33.0|@uniffi-license
+all|uniffi_macros-0.33.0|@uniffi-license
+all|uniffi_meta-0.33.0|@uniffi-license
+all|uniffi_pipeline-0.33.0|@uniffi-license

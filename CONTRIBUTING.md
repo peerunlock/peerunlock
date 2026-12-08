@@ -64,7 +64,7 @@ subset on the same platform and inputs.
 | Cumulative change | Qualification |
 | --- | --- |
 | Documentation, release notes or historical reports | Check facts, commands, links and `git diff --check`. Exercise a newly claimed configuration before extending the support claim. |
-| Version only | Compare the parsed Cargo manifest and lock against the previous qualified version. Verify that only the workspace version and four local package versions changed. Review the changed licensing input hashes. Tagged CI verifies the new release identity, notices and archive bytes. |
+| Version only | Compare the parsed Cargo manifest and lock against the previous qualified version. Verify that only the workspace version and local package versions changed. Review the changed licensing input hashes. Tagged CI verifies the new release identity, notices and archive bytes. |
 | Release or publication tooling | Exercise the affected mocked preflight, archive or publication tests and workflow checks. Use the successful tag attempt for live publication and public download evidence. |
 | Archive layout, licensing or notices only | Review affected grants, target inventories and complete notice texts. Exercise the generator, rejection fixtures, affected native archives and fresh-runner checks. Reuse boot evidence when the installed daemon, host and fixtures retain their behavior. |
 | Ordinary production implementation | Run **quick** with `nix run .#qualify -- quick` on the affected native platform. Linux quick covers both packages, formatting, Clippy, workspace and host tests, and two encrypted-root/swap boots for remote unlock and offline console recovery. Darwin quick covers the client, formatting, Clippy and workspace tests. |

@@ -13,15 +13,20 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def records(path, system):
+def scoped_records(path):
     for line in path.read_text().splitlines():
         if not line or line.startswith("#"):
             continue
         scope, component, sources = line.split("|")
         if scope not in (*SYSTEMS, "all", "linux", "arm64"):
             raise ValueError(f"unknown platform scope {scope}")
+        yield scope, component, sources.split()
+
+
+def records(path, system):
+    for scope, component, sources in scoped_records(path):
         if scope in ("all", system, system.split("-")[1]) or (scope == "arm64" and system.startswith("aarch64")):
-            yield component, sources.split()
+            yield component, sources
 
 
 def read_notice(root, selector):
@@ -39,7 +44,7 @@ def read_notice(root, selector):
 
 
 def external_packages(tree):
-    workspace = {"peerunlock", "peerunlock-core", "peerunlock-protocol", "peerunlockd"}
+    workspace = {"peerunlock", "peerunlock-client", "peerunlock-core", "peerunlock-protocol", "peerunlockd", "peerunlock-mobile"}
     packages = set()
     for line in tree.read_text().splitlines():
         if line:
@@ -67,9 +72,19 @@ def generate(args):
     if resolved != crates.keys():
         raise ValueError(f"unreviewed Cargo graph for {args.system}: {sorted(resolved ^ crates.keys())}")
 
+    target = external_packages(args.target_tree)
+    if not target <= resolved:
+        raise ValueError("target tree disagrees with the full Cargo graph")
+    data = render(args, crates, target, records(catalog / "runtime.txt", args.system),
+                  json.loads((catalog / "sources.json").read_text()))
+    if not args.review_output and digest(data) != reviewed["licenses"][args.system]:
+        raise ValueError(f"unexpected LICENSES.txt for {args.system}; review the text before updating its digest")
+    args.output.write_bytes(data)
+
+
+def render(args, crates, target, runtime, supplemental):
     bodies = {}
     associations = defaultdict(set)
-    supplemental = json.loads((catalog / "sources.json").read_text())
 
     def collect(component, root, selector):
         if selector.startswith("@"):
@@ -99,9 +114,6 @@ def generate(args):
         bodies[key] = min(body, bodies.get(key, body))
         associations[key].add(component)
 
-    target = external_packages(args.target_tree)
-    if not target <= resolved:
-        raise ValueError("target tree disagrees with the full Cargo graph")
     for crate, sources in crates.items():
         if sources == ["host-only"]:
             if crate in target:
@@ -110,7 +122,7 @@ def generate(args):
         for source in sources:
             collect(crate, args.vendor / crate, source)
     roots = {"project": args.project, "std": args.std, "musl": args.musl, "vendor": args.vendor}
-    for component, sources in records(catalog / "runtime.txt", args.system):
+    for component, sources in runtime:
         for source in sources:
             kind, path = source.split(":", 1)
             collect(component, roots[kind], path)
@@ -120,10 +132,7 @@ def generate(args):
                 "Each section lists the components to which its text applies."]
     for key, components in sorted(associations.items(), key=lambda item: (sorted(item[1]), item[0])):
         sections.append("\n".join(sorted(components)) + "\n" + "-" * 72 + "\n" + bodies[key])
-    data = ("\n\n".join(sections) + "\n").encode("utf-8")
-    if not args.review_output and digest(data) != reviewed["licenses"][args.system]:
-        raise ValueError(f"unexpected LICENSES.txt for {args.system}; review the text before updating its digest")
-    args.output.write_bytes(data)
+    return ("\n\n".join(sections) + "\n").encode("utf-8")
 
 
 if __name__ == "__main__":

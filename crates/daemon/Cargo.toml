@@ -22,5 +22,4 @@ zeroize = "1.9.2"
 
 [dev-dependencies]
 noq.workspace = true
-peerunlock = { path = "../cli" }
 tempfile = "3.27.0"

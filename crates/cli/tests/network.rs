@@ -1,7 +1,4 @@
-use std::time::Duration;
-
 use iroh::{Endpoint, EndpointAddr, SecretKey, endpoint::presets};
-use peerunlock::network::{QueryError, connect, ping, status};
 use peerunlock_core::network::{CONNECT, REQUEST, bind, receive};
 use peerunlock_protocol::{ALPN, Message, Status};
 use tokio::time::timeout;
@@ -57,38 +54,6 @@ async fn shared_endpoint_offers_only_relay_v3() {
     };
     assert_eq!(protocols, ["iroh-relay-v3"]);
     endpoint.close().await;
-}
-
-#[tokio::test]
-async fn bounded_connect_and_ping_waits() {
-    let (client, server) = tokio::join!(local(), local());
-    let addr = EndpointAddr::new(server.id()).with_ip_addr(server.bound_sockets()[0]);
-    // Hold the handshake in the accept queue, then let it proceed on a fresh connection.
-    let short = Duration::from_millis(100);
-    assert_eq!(
-        connect(&client, addr, short).await.unwrap_err(),
-        QueryError::TimedOut
-    );
-    let (client, server) = tokio::join!(local(), local());
-    let (conn, incoming) = tokio::join!(
-        connect(
-            &client,
-            EndpointAddr::new(server.id()).with_ip_addr(server.bound_sockets()[0]),
-            CONNECT
-        ),
-        async {
-            timeout(CONNECT, async {
-                server.accept().await.unwrap().await.unwrap()
-            })
-            .await
-            .unwrap()
-        }
-    );
-    let conn = conn.unwrap();
-    assert!(timeout(short, conn.open_bi()).await.is_err());
-    incoming.set_max_concurrent_bi_streams(1u32.into());
-    assert_eq!(ping(&conn, short).await, Err(QueryError::TimedOut));
-    drop(incoming);
 }
 
 fn cli(home: &std::path::Path, args: &[&str]) -> std::process::Output {
@@ -163,64 +128,6 @@ async fn cli_dials_the_enrolled_or_explicit_id_at_the_supplied_address() {
         assert!(text.contains("Received Pong."));
     }
     timeout(REQUEST, responder).await.unwrap().unwrap();
-}
-
-#[tokio::test]
-async fn status_requires_a_complete_supported_response_and_fin() {
-    let (client, server) = tokio::join!(local(), local());
-    let addr = EndpointAddr::new(server.id()).with_ip_addr(server.bound_sockets()[0]);
-    use QueryError::{Interrupted, InvalidResponse, TimedOut};
-    enum End {
-        Fin,
-        Hold,
-        Disconnect,
-    }
-    use End::*;
-    let frames = [
-        (vec![], Disconnect, Interrupted),
-        (vec![0xff; 4], Hold, InvalidResponse),
-        (vec![0, 0, 0, 0], Fin, InvalidResponse),
-        (vec![0, 0, 0], Fin, InvalidResponse),
-        (vec![0, 0, 0, 3, 0x82, 3], Fin, InvalidResponse),
-        (vec![0, 0, 0, 3, 0x82, 3, 0xff], Fin, InvalidResponse),
-        (vec![0, 0, 0, 3, 0x82, 3, 1, 0], Fin, InvalidResponse),
-        (Message::Pong.frame(), Fin, InvalidResponse),
-        (
-            Message::StatusResponse(Status::NotAwaiting).frame(),
-            Hold,
-            TimedOut,
-        ),
-    ];
-    for (frame, end, expected_error) in frames {
-        let (conn, incoming) = tokio::join!(connect(&client, addr.clone(), CONNECT), async {
-            server.accept().await.unwrap().await.unwrap()
-        },);
-        let conn = conn.unwrap();
-        incoming.set_max_concurrent_bi_streams(1u32.into());
-        let (_, result) = tokio::join!(
-            async {
-                let (mut send, mut recv) = incoming.accept_bi().await.unwrap();
-                assert_eq!(receive(&mut recv).await.unwrap(), Message::StatusRequest);
-                send.write_all(&frame).await.unwrap();
-                match end {
-                    Fin => send.finish().unwrap(),
-                    Hold => (),
-                    Disconnect => incoming.close(0u32.into(), b""),
-                }
-                incoming.closed().await;
-            },
-            async {
-                let limit = match end {
-                    Hold => Duration::from_millis(300),
-                    Fin | Disconnect => REQUEST,
-                };
-                let result = status(&conn, limit).await;
-                conn.close(0u32.into(), b"");
-                result
-            }
-        );
-        assert_eq!(result, Err(expected_error));
-    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -303,4 +210,71 @@ async fn cli_status_targets_order_and_exit_codes() {
         Some(1)
     );
     responder.abort();
+}
+
+#[tokio::test]
+async fn batch_reaches_independent_servers_despite_unreachable_pin() {
+    use iroh::address_lookup::memory::MemoryLookup;
+    use peerunlock_client::QueryError;
+    use std::collections::BTreeMap;
+
+    async fn respond(ep: Endpoint, client: iroh::EndpointId, status: Status) {
+        for _ in 0..3 {
+            let conn = ep.accept().await.unwrap().await.unwrap();
+            assert_eq!(conn.remote_id(), client);
+            conn.set_max_concurrent_bi_streams(1u32.into());
+            let (mut send, mut recv) = conn.accept_bi().await.unwrap();
+            assert_eq!(receive(&mut recv).await.unwrap(), Message::StatusRequest);
+            send.write_all(&Message::StatusResponse(status).frame())
+                .await
+                .unwrap();
+            send.finish().unwrap();
+            conn.closed().await;
+        }
+    }
+
+    let (one, two) = tokio::join!(local(), local());
+    let lookup = MemoryLookup::new();
+    lookup.add_endpoint_info(EndpointAddr::new(one.id()).with_ip_addr(one.bound_sockets()[0]));
+    lookup.add_endpoint_info(EndpointAddr::new(two.id()).with_ip_addr(two.bound_sockets()[0]));
+    let builder = Endpoint::builder(presets::Minimal)
+        .clear_ip_transports()
+        .bind_addr("127.0.0.1:0")
+        .unwrap()
+        .address_lookup(lookup);
+    let client = bind(builder, SecretKey::generate()).await.unwrap();
+    let mut targets = BTreeMap::from([("absent".into(), SecretKey::generate().public())]);
+    // More aliases than worker slots exercises refilling the batch.
+    for i in 0..6 {
+        targets.insert(
+            format!("host-{i}"),
+            if i % 2 == 0 { one.id() } else { two.id() },
+        );
+    }
+    let (results, (), ()) = timeout(CONNECT + REQUEST, async {
+        tokio::join!(
+            peerunlock::network::statuses(&client, targets, None),
+            respond(one, client.id(), Status::Unavailable),
+            respond(two, client.id(), Status::NotAwaiting),
+        )
+    })
+    .await
+    .unwrap();
+    let results = results.unwrap();
+    assert_eq!(results.len(), 7);
+    assert!(matches!(
+        results["absent"],
+        Err(QueryError::Unreachable | QueryError::TimedOut)
+    ));
+    for i in 0..6 {
+        let observation = results[&format!("host-{i}")].as_ref().unwrap();
+        assert_eq!(
+            observation.status,
+            if i % 2 == 0 {
+                Status::Unavailable
+            } else {
+                Status::NotAwaiting
+            }
+        );
+    }
 }
