@@ -1,13 +1,14 @@
 # User flows
 
-The client implements `init`, `id`, `pair`, `unpair`, `list`,
+The desktop CLI implements `init`, `id`, `pair`, `unpair`, `list`,
 `ping <name-or-server-id>`, `status [name-or-server-id]` and `unlock <name-or-server-id>`. The daemon
 implements `init`, `id` and `serve --authorized-peer CLIENT_ID`. For a runnable two-machine example,
 see the [two-machine procedure](../CONTRIBUTING.md#ping-between-two-machines). The [NixOS initrd guide](NIXOS.md) covers early-boot setup. Post-boot presence remains future work. See the [systemd backend](SYSTEMD.md) for runtime disk unlocking.
 
 PeerUnlock has two primary workflows: pair once, then unlock remotely when
-needed. The first target is a Linux CLI and a LUKS-encrypted NixOS server with a
-systemd initrd. See [the roadmap](../ROADMAP.md), [the protocol](PROTOCOL.md)
+needed. Use the desktop CLI or Android app with a LUKS-encrypted NixOS server
+with a systemd initrd. The examples below use the CLI. For the phone workflow,
+see [Android enrollment and unlocking](https://github.com/peerunlock/peerunlock-android#enroll-and-unlock). See [the roadmap](../ROADMAP.md), [the protocol](PROTOCOL.md)
 and [the threat model](THREAT-MODEL.md) for scope and security requirements.
 
 ## 1. Pairing
@@ -327,6 +328,6 @@ passphrase interactively and confirm actual disk unlocking. No dedicated VPN,
 SSH service or key server should be required. Local unlocking remains available.
 
 Build and test authenticated connectivity first, then the unlock protocol, then
-initrd integration. Post-boot presence, stored unlocking keys, mobile clients,
+initrd integration. Post-boot presence, stored unlocking keys, iOS support,
 Termux compatibility, additional discovery providers and alternate transports
 are optional future work. They must not delay the core workflow.

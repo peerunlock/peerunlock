@@ -40,7 +40,7 @@ After application publication succeeds, make the packaging change in `peerunlock
 
 ## Adopt the Android library
 
-After the public downloads verify, the Android repository can replace its temporary `requireFile` with a version-specific fetch of `https://github.com/peerunlock/peerunlock/releases/download/<tag>/peerunlock-mobile-<tag>-android.tar.gz`. Pin the SHA-256 of the compressed file from that release’s verified `SHA256SUMS`. Consume both libraries, Kotlin and notices from that one archive.
+After the public downloads verify, the Android repository can update its version-specific fetch of `https://github.com/peerunlock/peerunlock/releases/download/<tag>/peerunlock-mobile-<tag>-android.tar.gz`. Pin the SHA-256 of the compressed file from that release’s verified `SHA256SUMS`. Consume both libraries, Kotlin and notices from that one archive.
 
 ## Failure and recovery
 

@@ -1,15 +1,19 @@
-# PeerUnlock
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="design/icons/logo-horizontal-on-dark.svg">
+    <img alt="PeerUnlock" src="design/icons/logo-horizontal-on-light.svg" width="360">
+  </picture>
+</h1>
 
 **Peer-to-peer remote disk unlocking at boot. No SSH, VPNs, port forwarding, or dedicated key servers.**
 
-When a server restarts, its disk passphrase prompt can appear before remote
-login is available. PeerUnlock lets you answer that prompt from your laptop
-during boot, without SSH, a VPN, port forwarding or a dedicated key server.
+When a server restarts, you can check its status and enter its disk passphrase
+from the desktop CLI or an enrolled Android phone before remote login is available.
 The ordinary console prompt stays available if the network is down.
 
-**[GitHub Releases](https://github.com/peerunlock/peerunlock/releases) · [Quickstart: Your first remote unlock](docs/guides/QUICKSTART.md)**
+**[Desktop releases](https://github.com/peerunlock/peerunlock/releases) · [Android app](https://github.com/peerunlock/peerunlock-android) · [Android releases](https://github.com/peerunlock/peerunlock-android/releases) · [Quickstart](docs/guides/QUICKSTART.md)**
 
-## Unlock from your laptop
+## Unlock with the desktop CLI
 
 Once you've paired a server (named `vault` here), check whether it's waiting
 for a passphrase. The last column shows how the status check reached it.
@@ -34,41 +38,43 @@ PeerUnlock reports that and never automatically resends the passphrase.
 | Linux x86_64 | Standalone | Qualified NixOS integration |
 | Linux ARM64 | Standalone | Daemon available. Server integration unqualified. |
 | Apple Silicon macOS | Standalone | — |
-| Android arm64-v8a and x86_64 | Native library and Kotlin bindings for the Android app | — |
+| Android 9+ (arm64-v8a and x86_64) | Official Android app | — |
 
 The qualified server uses a NixOS systemd initrd to unlock a directly backed
 LUKS2 volume. [Server requirements](docs/guides/NIXOS.md) · [Platform limits](docs/releases/v0.1.0.md)
 
 ## Install and configure
 
-1. **Install the client on your laptop.** With Nix, use the official
-   distribution flake as shown below. For a standalone installation, download
-   your platform's release archive and verify it against `SHA256SUMS`.
+1. **Install a client and create its identity.** On Android, follow the app’s
+   [installation and verification instructions](https://github.com/peerunlock/peerunlock-android#download-and-install).
+   On desktop, install with Nix below or verify your standalone archive against
+   `SHA256SUMS`, then run `peerunlock init`.
    [Linux installation](docs/guides/LINUX.md) · [Apple Silicon installation](docs/guides/MACOS.md)
-2. **Configure PeerUnlock on your encrypted server.** Set up early networking,
-   select your LUKS2 volume and authorize your laptop's verified public ID.
-   Keep a known-good boot entry. [NixOS server setup](docs/guides/NIXOS.md)
-3. **Pair the machines and unlock remotely.** Pin the server ID you verified
-   at its console. Test a console unlock with networking disconnected before
-   trying your first remote boot. [Quickstart](docs/guides/QUICKSTART.md)
+2. **Authorize the client on your server.** Verify the public ID shown by
+   the app’s Identity screen or by `peerunlock id`. Add it to the server’s
+   allowlist and deploy the boot entry for your LUKS2 volume with early
+   networking enabled. Keep a known-good boot entry. [NixOS server setup](docs/guides/NIXOS.md)
+3. **Enroll the server on your client.** Verify the server’s public ID at
+   its console, then pin it with **Add server** on Android or `peerunlock pair`
+   on desktop. Test a console unlock with networking disconnected before your
+   first remote boot. [Quickstart](docs/guides/QUICKSTART.md)
 
-PeerUnlock is experimental, with no stable compatibility guarantee before
-v1.0.0. Use the same release for the client and the booted daemon.
-
-Starting with v0.1.2, the Android application can consume both native libraries and matching Kotlin from the versioned mobile release archive. [Archive layout and Android requirements](review/40-mobile-client-library.md#build-and-consume-the-archive)
+PeerUnlock is experimental before v1.0.0. Match the desktop CLI or the Android
+app’s bundled PeerUnlock library to the booted daemon release. Android v0.1.0
+bundles PeerUnlock v0.1.2 and requires the v0.1.2 daemon. [Android release](https://github.com/peerunlock/peerunlock-android/releases/tag/v0.1.0)
 
 ### Install with Nix
 
 `github:peerunlock/peerunlock-nixos` is the recommended Nix interface for
-published releases. To install the v0.1.1 client on Linux or Apple Silicon,
+published releases. To install the v0.1.2 client on Linux or Apple Silicon,
 use the distribution's version tag.
 
 ```sh
-nix profile add github:peerunlock/peerunlock-nixos/v0.1.1#peerunlock
+nix profile add github:peerunlock/peerunlock-nixos/v0.1.2#peerunlock
 peerunlock --version
 ```
 
-Expect `peerunlock 0.1.1`. For a declarative installation, pin the same
+Expect `peerunlock 0.1.2`. For a declarative installation, pin the same
 distribution input on both machines. It provides the client package and a
 NixOS module that selects the matching prebuilt daemon. [NixOS and Home Manager examples](https://github.com/peerunlock/peerunlock-nixos#install-with-nixos-or-home-manager) · [Server setup](docs/guides/NIXOS.md#import-the-module)
 
@@ -89,8 +95,8 @@ or interrupt the connection, but it cannot read the passphrase.
 
 ```mermaid
 flowchart LR
-    laptop[Laptop] <-->|Direct| server[Server initrd]
-    laptop <--> relay[Public relay] <--> server
+    client[Desktop CLI or Android app] <-->|Direct| server[Server initrd]
+    client <--> relay[Public relay] <--> server
 ```
 
 Hybrid X25519 and ML-KEM-768 key establishment protects against
@@ -109,6 +115,7 @@ expect, since authentication alone cannot verify boot integrity.
 - [Protocol](docs/PROTOCOL.md) describes what the client and daemon exchange.
 - [Security reporting](SECURITY.md) explains how to report a vulnerability privately.
 - [Contributing](CONTRIBUTING.md) covers building and testing PeerUnlock.
+- [Android native archive](review/40-mobile-client-library.md#build-and-consume-the-archive) documents the libraries and Kotlin bindings for app developers.
 - [Roadmap](ROADMAP.md) describes the project’s scope and plans.
 
 ## License

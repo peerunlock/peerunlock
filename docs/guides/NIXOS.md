@@ -8,10 +8,10 @@ For a NixOS 26.11 host using Limine Secure Boot and TPM2, the maintainer qualifi
 
 ## Import the module
 
-For a published release, use the official distribution flake, `github:peerunlock/peerunlock-nixos`. In your existing host flake, select the same distribution tag as the client. Keep your host's corrected Nixpkgs input.
+For a published release, use the official distribution flake, `github:peerunlock/peerunlock-nixos`. In your existing host flake, select the tag matching your desktop CLI or the Android app’s bundled PeerUnlock library. Keep your host's corrected Nixpkgs input.
 
 ```nix
-inputs.peerunlockDist.url = "github:peerunlock/peerunlock-nixos/v0.1.1";
+inputs.peerunlockDist.url = "github:peerunlock/peerunlock-nixos/v0.1.2";
 ```
 
 Add `peerunlockDist` to the flake's `outputs` arguments. Import its module alongside the existing server configuration. It selects the prebuilt daemon from the same release as the module. The host still provides the kernel, systemd and cryptsetup.
@@ -48,7 +48,7 @@ sudo "$daemon_package/bin/peerunlockd" --identity-file /etc/peerunlock/identity 
 sudo "$daemon_package/bin/peerunlockd" --identity-file /etc/peerunlock/identity id
 ```
 
-Use `init` once. Both commands print the **public** server ID. Give that ID to each laptop user through a trusted channel for enrollment. Protect the **private** identity file and any backup. The installer requires a singly linked 32-byte regular file owned by root, mode 0400 or 0600. Every directory in its physical path must be root-owned and protected from group and other writes. Avoid symlinks. Keep the source and its path stable during installation.
+Use `init` once. Both commands print the **public** server ID. Give that ID to each client user through a trusted channel for enrollment. Protect the **private** identity file and any backup. The installer requires a singly linked 32-byte regular file owned by root, mode 0400 or 0600. Every directory in its physical path must be root-owned and protected from group and other writes. Avoid symlinks. Keep the source and its path stable during installation.
 
 The installer appends the seed directly to the bootable initrd outside the Nix store. **Anyone who can copy this initrd can impersonate the server.** Protect the mounted EFI System Partition (ESP), other boot copies, raw device access and backups. For a VFAT ESP mounted at `/boot`, include these mount options in its existing definition.
 
@@ -60,11 +60,11 @@ Apply the restrictions to the **mounted** filesystem before installing a secret-
 
 For signed initrds or UKIs, the append example is unsuitable. The module also accepts a single `runtimeIdentityFile` under `/run` supplied independently in stage 1. Its producer, ordering and credential protection are deployment-specific. A missing identity leaves remote unlock unavailable. See the technical guide for signed images, external provisioning or an upgrade from a historical PeerUnlock appender. [Provisioning options](../NIXOS.md#provision-and-enroll) · [Historical installations](../NIXOS.md#upgrading-from-the-historical-appender)
 
-## Select the target and authorize the laptop
+## Select the target and authorize the client
 
 In your host configuration, identify the existing `boot.initrd.luks.devices` entry for root. Use its **mapping name** as `target`. Its `device` must name the outer LUKS device by canonical lowercase UUID, as `/dev/disk/by-uuid/<uuid>` or `UUID=<uuid>`. On the running server, `lsblk -o NAME,TYPE,FSTYPE,UUID,MOUNTPOINTS` shows the outer `crypto_LUKS` device and the filesystem inside it. Verify the outer UUID against the working boot configuration. Only one mapping may select that UUID.
 
-This example assumes the existing mapping is named `cryptroot`. Replace `CLIENT_PUBLIC_ID` with the full lowercase hex output of `peerunlock id` on the laptop after independently checking it. The label `laptop` is for the administrator.
+This example assumes the existing mapping is named `cryptroot`. Replace `CLIENT_PUBLIC_ID` with the independently verified public ID from `peerunlock id` on desktop or the Identity screen on Android. The label `laptop` is for the administrator.
 
 ```nix
 boot.initrd.services.peerunlock = {

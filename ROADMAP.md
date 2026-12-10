@@ -12,16 +12,15 @@ possible or through a relay when necessary. Disk unlocking secrets remain under
 the administrator's control rather than being stored on a remote key server.
 
 The first use case is simple: a home server reboots while its administrator is
-away. From a laptop on another network, the administrator can connect, enter
+away. From a laptop or phone on another network, the administrator can connect, enter
 its LUKS passphrase and let it finish booting.
 
 ## Current priorities
 
-v0.1.2 is in preparation. Tagged CI will publish the Android native library
-and Kotlin bindings alongside the five CLI and daemon archives. After
-publication the NixOS distribution follows its ordinary update procedure and
-the Android repository pins the official archive by version and hash.
-[Release notes](docs/releases/v0.1.2.md) · [Review 42](review/42-release-preparation.md)
+**PeerUnlock Android v0.1.0 is released.** The maintainer installed the
+production-signed APK on their primary phone, enrolled two physical NixOS
+servers and unlocked both. The app uses the shared PeerUnlock v0.1.2 client.
+[Android release](https://github.com/peerunlock/peerunlock-android/releases/tag/v0.1.0) · [PeerUnlock v0.1.2 release](https://github.com/peerunlock/peerunlock/releases/tag/v0.1.2)
 
 **Review 40 is accepted.** The maintainer’s mobile archive build and root
 flake checks passed. On a physical Android device the application completed
@@ -32,7 +31,6 @@ against the lab. [Shared client and binding](review/40-mobile-client-library.md)
 Nix interface for published releases. The maintainer migrated an existing
 NixOS client and physical server to the distribution flake and confirmed
 normal operation after both remote unlock and independent console unlock.
-v0.1.2 can proceed independently of Secure Boot integration.
 [Installation](README.md#install-with-nix) · [Review 37 closure](review/37-binary-distribution.md#final-closure)
 
 **Review 38 is closed.** The maintainer qualified optional TPM2 + PCR 7 runtime credentials for the PeerUnlock identity and Wi-Fi configuration on NixOS 26.11 with Limine Secure Boot. Repeated remote LUKS unlocks and independent console unlocking succeeded. The same encrypted blobs worked across multiple signed generation updates without resealing. [Deployment guide](docs/NIXOS.md#tpm-backed-runtime-credentials-on-limine) · [Hardware evidence and limits](review/38-tpm-runtime-credentials.md#maintainer-confirmed-deployment)
@@ -52,7 +50,7 @@ The following priorities guide development across future releases. The
   early-boot configuration. Record the versions and configurations exercised.
   [Server contract](docs/SYSTEMD.md#host-compatibility)
 - **Physical deployment.** Broaden physical hardware coverage beyond the
-  first deployment and verify remote unlock and independent console recovery
+  two deployed servers and verify remote unlock and independent console recovery
   on each supported configuration.
 - **Generic Linux servers.** Investigate Linux Mint's initramfs, installation and
   identity provisioning. Use remote unlock and independent console recovery
@@ -234,7 +232,7 @@ module from the matching application release. [Distribution repository](https://
 | Apple Silicon macOS CLI | Standalone native CLI qualified on hosted Apple Silicon and a physical Apple Silicon laptop. Intel macOS is outside scope. |
 | Windows CLI | Future work |
 | Android via Termux | Possible best-effort use case |
-| Native Android client | Shared client with Kotlin bindings for arm64-v8a and x86_64. Physical Android lab qualification over Wi-Fi and cellular. |
+| Native Android client | Released app for Android 9+ on arm64-v8a and x86_64. The production-signed APK unlocked two physical servers. |
 | Native iOS client | Future work |
 | Other Linux initramfs integrations | Future work |
 
@@ -247,10 +245,15 @@ practical, but do not let additional platforms complicate the existing clients.
 
 - Maintain the shared Rust client library and the separate UniFFI binding for
   Kotlin. The Android repository owns application packaging and device testing.
+- Reduce status query latency and add operation-specific cancellation.
+- Explore optional secure passphrase storage on Android with user authentication
+  and explicit approval for each unlock. The released app uses manual entry.
+- Add QR-based enrollment with independent verification of the server identity.
+- Explore Android notification integration. An alert must leave the decision
+  to unlock with the operator.
 - Investigate Swift bindings for iOS. Mobile apps should use OS-protected
   client identity storage and require explicit user authorization for each
-  unlock. QR-code pairing should preserve independent verification of the
-  server identity.
+  unlock.
 - Broaden macOS and Windows client support. Termux remains a possible
   best-effort environment. Consider a Go client only if there is actual demand
   and a suitable way to interoperate with Iroh.

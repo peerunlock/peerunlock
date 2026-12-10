@@ -1,7 +1,7 @@
 # PeerUnlock design principles
 
 1. **User control.** The operator chooses which servers to trust, which clients may connect and when to submit a passphrase. Each remote unlock requires an explicit decision.
-2. **Device independence.** The operator can enroll several clients, use any authorized one for an unlock and revoke each independently. Desktop and laptop clients are first-class alongside future mobile clients.
+2. **Device independence.** The operator can enroll several clients, use any authorized one for an unlock and revoke each independently. The desktop CLI and Android app are both first-class clients.
 3. **Platform independence.** Clients and servers can run different operating systems. Keep the protocol and application implementation independent of distribution-specific tooling, packaging and bootloaders. Prefer standard operating system interfaces. Early-boot networking, credential provisioning, Secure Boot and service integration belong to the deployment environment. Preserve the same security guarantees across integrations and publish the qualification limits for each supported platform.
 4. **Infrastructure independence.** Operators can connect peers directly. Discovery and relays can provide reachability without holding disk secrets or deciding whom to trust. Unlocking must remain possible without a project-operated service.
 5. **Security by design.** Use established authenticated encryption, verify enrolled peer identities and bound early-boot requests. Keep disk secrets under the operator's control and limit the daemon to the configured unlock target.
