@@ -350,6 +350,12 @@ For a later experiment record monotonic deltas for queue, permit, seed, open ent
 
 ## Appendix — Optional probe sources
 
+[Review 51](51-connection-latency.md) updated the pending-open trials.
+An immediate success is collected and retired. Check the reported counts
+against the targets of 20 Rust drops and four ABI cancellations. A short
+count is inconclusive. For 50B and later use the
+[shutdown adaptation](50B-native-client-retirement.md#reproduction).
+
 <details>
 <summary>Rust lifecycle probe for the temporary workspace</summary>
 
@@ -428,25 +434,32 @@ async fn success(c: &Client, s: &Endpoint) {
 #[tokio::test]
 async fn lifecycle() {
     snap("base");
-    for j in 0..20 {
+    let mut partial = 0;
+    for _ in 0..80 {
         let mut b = Box::pin(Client::open(key(), true, None));
-        assert!(
-            b.as_mut()
-                .poll(&mut Context::from_waker(Waker::noop()))
-                .is_pending()
-        );
-        if j == 0 {
+        if let std::task::Poll::Ready(result) =
+            b.as_mut().poll(&mut Context::from_waker(Waker::noop()))
+        {
+            let c = result.unwrap();
+            c.shutdown().await;
+            continue;
+        }
+        if partial == 0 {
             snap("partial")
         }
         let t = Instant::now();
         drop(b);
-        if j == 0 {
+        if partial == 0 {
             println!("bind drop {:?}", t.elapsed());
             snap("dropped")
         }
         pause(5).await;
+        partial += 1;
+        if partial == 20 {
+            break;
+        }
     }
-    snap("partial x20");
+    snap(&format!("partial x{partial}"));
     pause(200).await;
     snap("quiet");
     for j in 1..=50 {
@@ -727,12 +740,11 @@ def sample():
 def run(mode):
     h=fn("u.func_open_session",H,B,I,B)(buf(b"\0\0\0 "+os.urandom(32)),1,buf(bytes(4)))
     r=poll(h,"u64")
-    if mode=="pending":
-        assert r
+    if mode=="pending" and r:
         fn("f.rust_future_cancel_u64",None,H)(h)
         sample()
         free(h,"u64")
-        return
+        return True
     while r: r=poll(h,"u64")
     if mode=="discard":
         free(h,"u64")
@@ -749,7 +761,14 @@ def run(mode):
     assert not s.code
 for mode in ["warm","pending","normal","discard","discard"]:
     print(mode,flush=True)
-    for _ in range(1 if mode=="warm" else 4): run(mode)
+    if mode=="pending":
+        pending=0
+        for _ in range(16):
+            if run(mode): pending+=1
+            if pending==4: break
+        print("pending count",pending,flush=True)
+    else:
+        for _ in range(1 if mode=="warm" else 4): run(mode)
     sample()
 time.sleep(3)
 sample()
