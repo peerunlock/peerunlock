@@ -73,7 +73,7 @@ hardware authenticity, boot integrity or physical location.
 
 ## Resource availability
 
-Iroh 1.6.0 uses keyed hashing for endpoint maps. Address translations influenced
+Iroh 1.7.0 uses keyed hashing for endpoint maps. Address translations influenced
 by reachable peers can still outlive their connections. The NixOS
 initrd module requests a 64 MiB service memory ceiling, zero service swap,
 cgroup OOM group killing and rate-limited abnormal-failure restart. The

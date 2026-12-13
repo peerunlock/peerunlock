@@ -40,7 +40,8 @@ Endpoint binding and dialing each have a 20-second budget. Ping and Status have 
 - `ObservedUnlocked` reports an observed open target mapping. Boot completion requires independent observation.
 - `NewRequest`, `Stale`, `NoPending`, `Busy`, `Unavailable` and `UnsupportedPassphrase` preserve the daemon's result codes. In particular, the systemd backend can reject NUL-containing bytes.
 - `Unknown` is an explicit daemon reply. `DeliveryUnconfirmed` means writing may have started and a valid result was lost, interrupted or cancelled. Both require independent inspection. The library never automatically resends a passphrase.
-- Local validation, dial, pin, hybrid-group and admission failures raise typed `ClientException` variants before submission. `cancelPending()` before admission returns `ClientException.Cancelled`. After the write can begin it yields `DeliveryUnconfirmed` if the operation loses its result.
+- Local validation, dial, pin, hybrid-group and stream admission failures raise typed `ClientException` variants before submission.
+- `cancelPending()` signals only operations already subscribed on this session. A call first polled later can still enter a Ready session. Only the first native poll of `shutdown()` permanently closes admission. An Unlock refused at that cutoff or cancelled while waiting for the authorized stream returns `ClientException.Cancelled`. Once writing may begin, loss of the result yields `DeliveryUnconfirmed`.
 - Cancelling the Kotlin coroutine itself frees its Rust future and can discard the result. Treat a cancelled Unlock coroutine as delivery unconfirmed. To display the phase-specific result, call `cancelPending()` from another coroutine and let the original caller finish. Cancellation cannot recall bytes or stop a local cryptsetup operation.
 
 ### Session ownership

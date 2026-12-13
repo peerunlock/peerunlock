@@ -29,17 +29,16 @@ def records(path, system):
             yield component, sources
 
 
-def read_notice(root, selector):
-    path, _, span = selector.partition("#")
-    text = (root / path).read_text(encoding="utf-8")
+def read_notice(path, span):
+    text = path.read_text(encoding="utf-8")
     if span:
         start, end = map(int, span.split("-"))
         lines = text.splitlines()
         if not 1 <= start <= end <= len(lines):
-            raise ValueError(f"invalid source range: {selector}")
+            raise ValueError(f"invalid source range: {path}#{span}")
         text = "\n".join(lines[start - 1:end])
     if not text.strip():
-        raise ValueError(f"empty notice: {selector}")
+        raise ValueError(f"empty notice: {path}")
     return text.rstrip("\n")
 
 
@@ -85,20 +84,24 @@ def generate(args):
 def render(args, crates, target, runtime, supplemental):
     bodies = {}
     associations = defaultdict(set)
+    files = {}
+    for key, spec in supplemental.items():
+        path = args.extra / spec.get("file", key)
+        if digest(path.read_bytes()) != spec["sha256"]:
+            raise ValueError(f"changed supplemental source: {key}")
+        files[key] = path
 
     def collect(component, root, selector):
-        if selector.startswith("@"):
-            selector = selector[1:]
-            key = selector.partition("#")[0]
-            root = args.extra
-            if digest((root / key).read_bytes()) != supplemental[key]["sha256"]:
-                raise ValueError(f"changed supplemental source: {key}")
-        elif selector.startswith("$"):
-            selector = selector[1:]
-            root = args.project
-        body = read_notice(root, selector)
-        if "#" in selector:
-            component += " (" + selector.split("#")[0] + ")"
+        name, _, span = selector.partition("#")
+        if name.startswith("@"):
+            path = files[name[1:]]
+        elif name.startswith("$"):
+            path = args.project / name[1:]
+        else:
+            path = root / name
+        body = read_notice(path, span)
+        if span:
+            component += " (" + name.lstrip("@$") + ")"
         # Keep each MIT holder alongside its component when several packages
         # use the same permission and warranty text with different headings.
         prefix, permission, terms = body.partition("Permission is hereby granted, free of charge")

@@ -16,7 +16,7 @@ crate-type = ["cdylib"]
 unsafe_code = "forbid"
 
 [dependencies]
-iroh = { version = "=1.6.0", default-features = false, features = ["tls-aws-lc-rs"] }
+iroh = { version = "=1.7.0", default-features = false, features = ["tls-aws-lc-rs"] }
 peerunlock-client = { path = "../crates/client" }
 peerunlock-protocol = { path = "../crates/protocol" }
 thiserror = "2"

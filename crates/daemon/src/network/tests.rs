@@ -207,38 +207,27 @@ async fn correct_address_cannot_replace_expected_identity() {
 #[tokio::test]
 async fn unsupported_alpn_is_rejected_during_handshake() {
     let (client, server) = tokio::join!(local(false), local(true));
-    // The hybrid ClientHello spans Initial packets. Noq 1.6.0 can report
-    // no_application_protocol locally without delivering the alert to the dialer.
-    let rejection = async {
-        let error = server.accept().await.unwrap().await.unwrap_err();
-        assert!(matches!(error, ConnectingError::ConnectionError {
-            source: ConnectionError::TransportError(error), ..
-        } if error.code == TransportErrorCode::crypto(120)));
-    };
-    let ((), dial) = tokio::join!(
-        async { timeout(REQUEST, rejection).await.unwrap() },
-        timeout(
-            REQUEST,
-            client.connect(address(&server), b"unrelated-protocol")
-        ),
-    );
-    assert!(!matches!(dial, Ok(Ok(_))));
-
-    // Preserve the client-side alert regression for a single-packet ClientHello.
+    // Exercise both the multi-Initial hybrid ClientHello (Noq #892) and
+    // the single-Initial classical control. A timeout is not a TLS alert.
     let classical = classical_client().await;
+    for dialer in [&client, &classical] {
+        let rejection = async {
+            let error = server.accept().await.unwrap().await.unwrap_err();
+            assert!(matches!(error, ConnectingError::ConnectionError {
+                source: ConnectionError::TransportError(error), ..
+            } if error.code == TransportErrorCode::crypto(120)));
+        };
+        let dial = dialer.connect(address(&server), b"unrelated-protocol");
+        let ((), result) = timeout(REQUEST, async { tokio::join!(rejection, dial) })
+            .await
+            .unwrap();
+        assert!(matches!(result.unwrap_err(), ConnectError::Connecting {
+            source: ConnectingError::ConnectionError {
+                source: ConnectionError::ConnectionClosed(close), ..
+            }, ..
+        } if close.error_code == TransportErrorCode::crypto(120)));
+    }
     let (stop, task) = start(&server, &[client.id()]);
-    let error = timeout(
-        REQUEST,
-        classical.connect(address(&server), b"unrelated-protocol"),
-    )
-    .await
-    .unwrap()
-    .unwrap_err();
-    assert!(matches!(error, ConnectError::Connecting {
-        source: ConnectingError::ConnectionError {
-            source: ConnectionError::ConnectionClosed(close), ..
-        }, ..
-    } if close.error_code == TransportErrorCode::crypto(120)));
     exchange(&client, &server).await;
     stop.send(()).unwrap();
     task.await.unwrap();

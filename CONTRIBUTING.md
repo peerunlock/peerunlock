@@ -332,6 +332,15 @@ run `python3 -B nix/tests/resource-evidence.py`.
 
 The archive derivation resolves the frozen production Cargo tree for its target. Both Linux programs share the same third-party selections on their respective architectures. The package catalog includes the normal proc-macro branch to cover generated implementations. Identified host-only manifest parsers and name-conversion tools contribute no target implementation. A second tree without proc macros checks those exclusions. Build-only tools, test fixtures, the optional Ring provider and host-supplied system libraries are outside that catalog. Native and standard-library sources have a separate inventory. [Crate selections](nix/licenses/crates.txt) · [Runtime selections](nix/licenses/runtime.txt) · [Supplemental source pins](nix/licenses/sources.json)
 
+Both generators read [local supplemental inputs](nix/licenses/supplemental) and verify
+every SHA-256 in their catalogs, including the [mobile additions](mobile/licenses/sources.json)
+for Android. Only fetch upstream files when adding or refreshing them. Store the
+original bytes under the manifest key, or set `file` to an existing identical
+input. Keep each URL and digest even when sharing bytes. The five GCC source
+files are verbatim notice inputs under GPLv3 or later with the GCC Runtime
+Library Exception 3.1. Keep `gcc-gpl` and `gcc-exception` alongside them.
+These sources are never compiled by the notice generator.
+
 When a pin, feature, release recipe or incorporated source changes, compare each program’s target tree, enabled features and installed inventory with Review 31. Review native build lists, generated data and runtime inputs separately. Select the grants and actual notices for each new or changed component. Record missing crate texts from immutable upstream revisions with SHA-256. A source range in the runtime catalog is inclusive and must contain the applicable notice and conditions. Update the reviewed input hashes after that inspection. [Review 31](review/31-final-security-dependency-licensing.md)
 
 To inspect proposed text on a native release builder before accepting its digest, use the locked flake inputs from the checkout:

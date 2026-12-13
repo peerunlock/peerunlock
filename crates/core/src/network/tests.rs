@@ -5,20 +5,44 @@ use iroh::{
 };
 use peerunlock_protocol::ALPN;
 
+fn local() -> Builder {
+    Endpoint::builder(presets::Minimal)
+        .clear_ip_transports()
+        .bind_addr("127.0.0.1:0")
+        .unwrap()
+        .alpns(vec![ALPN.to_vec()])
+}
+
 #[tokio::test]
 async fn hybrid_group_on_full_and_confirmed_resumed_handshakes() {
-    let local = || {
-        bind(
-            Endpoint::builder(presets::Minimal)
-                .clear_ip_transports()
-                .bind_addr("127.0.0.1:0")
-                .unwrap()
-                .alpns(vec![ALPN.to_vec()]),
-            SecretKey::generate(),
-        )
+    let server = bind(local(), SecretKey::generate()).await.unwrap();
+    check_handshakes(server, NamedGroup::X25519MLKEM768).await;
+}
+
+#[tokio::test]
+async fn classical_group_rejected_on_full_and_confirmed_resumed_handshakes() {
+    let mut provider = aws_lc_rs::default_provider();
+    provider.kx_groups = vec![kx_group::X25519];
+    let server = configured_endpoint(local(), SecretKey::generate())
+        .crypto_provider(provider.into())
+        .bind()
+        .await
+        .unwrap();
+    check_handshakes(server, NamedGroup::X25519).await;
+}
+
+async fn check_handshakes(server: Endpoint, group: NamedGroup) {
+    let client = bind(local(), SecretKey::generate()).await.unwrap();
+    let check_group = |conn: &Connection| {
+        let data = conn
+            .handshake_data()
+            .unwrap()
+            .downcast::<HandshakeData>()
+            .unwrap();
+        assert_eq!(data.negotiated_key_exchange_group, Some(group));
+        let expected = (group == NamedGroup::X25519MLKEM768).then_some("X25519MLKEM768");
+        assert_eq!(verified_peer_group(conn), expected);
     };
-    let (client, server) = tokio::join!(local(), local());
-    let (client, server) = (client.unwrap(), server.unwrap());
     let groups: Vec<_> = client
         .tls_config()
         .crypto_provider()
@@ -41,7 +65,7 @@ async fn hybrid_group_on_full_and_confirmed_resumed_handshakes() {
         let (outgoing, incoming) = tokio::join!(client.connect(addr.clone(), ALPN), accept());
         let outgoing = outgoing.unwrap();
         for conn in [&outgoing, &incoming] {
-            assert_eq!(verified_peer_group(conn), Some("X25519MLKEM768"));
+            check_group(conn);
         }
         assert_eq!(verified_group(None), None);
         assert_eq!(
@@ -62,7 +86,8 @@ async fn hybrid_group_on_full_and_confirmed_resumed_handshakes() {
             data.negotiated_key_exchange_group = group;
             assert_eq!(verified_group(Some(data)), None);
         }
-        // Round trip after Finished so the client has received its session ticket.
+        // Raw test peers grant credit after Finished to witness ticket receipt
+        // even in the negative control. No application bytes are sent.
         incoming.set_max_concurrent_bi_streams(1u32.into());
         let _streams = outgoing.open_bi().await.unwrap();
         outgoing.close(0u32.into(), b"");
@@ -84,7 +109,7 @@ async fn hybrid_group_on_full_and_confirmed_resumed_handshakes() {
         assert_eq!(outgoing.remote_id(), server.id());
         assert_eq!(incoming.remote_id(), client.id());
         for conn in [&outgoing, &incoming] {
-            assert_eq!(verified_peer_group(conn), Some("X25519MLKEM768"));
+            check_group(conn);
         }
     })
     .await

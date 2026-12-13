@@ -89,6 +89,22 @@ async fn submission_requires_both_the_pin_and_stream_admission() {
 }
 
 #[tokio::test]
+async fn incompatible_alpn_is_a_protocol_error() {
+    let (client, server) = tokio::join!(local(), local());
+    server.set_alpns(vec![b"unrelated-protocol".to_vec()]);
+    let addr = EndpointAddr::new(server.id()).with_ip_addr(server.bound_sockets()[0]);
+    timeout(REQUEST, async {
+        let (dial, rejection) = tokio::join!(connect(&client, addr, CONNECT), async {
+            server.accept().await.unwrap().await
+        });
+        assert!(rejection.is_err());
+        assert_eq!(dial.unwrap_err(), QueryError::InvalidResponse);
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
 async fn bounded_connect_and_ping_waits() {
     let (client, server) = tokio::join!(local(), local());
     let addr = EndpointAddr::new(server.id()).with_ip_addr(server.bound_sockets()[0]);

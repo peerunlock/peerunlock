@@ -13,11 +13,7 @@ let
       (lib.fileset.maybeMissing ../../.cargo/config)
     ];
   };
-  sources = builtins.fromJSON (builtins.readFile ./sources.json);
-  extra = pkgs.linkFarm "peerunlock-license-inputs" (lib.mapAttrsToList (name: spec: {
-    inherit name;
-    path = pkgs.fetchurl { inherit name; inherit (spec) url sha256; };
-  }) sources);
+  extra = ./supplemental;
 in
 pkgs.runCommand "peerunlock-${system}-LICENSES.txt" {
   nativeBuildInputs = [ pkgs.cargo pkgs.rustc pkgs.python3 ]

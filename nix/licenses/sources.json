@@ -25,11 +25,13 @@
   },
   "core-foundation-sys-0.8.7-copyright": {
     "sha256": "ec82b96487e9e778ee610c7ab245162464782cfa1f555c2299333f8dbe5c036a",
-    "url": "https://raw.githubusercontent.com/servo/core-foundation-rs/652bab0a62d87df8a974ffad2ad9f7be218a8b56/COPYRIGHT"
+    "url": "https://raw.githubusercontent.com/servo/core-foundation-rs/652bab0a62d87df8a974ffad2ad9f7be218a8b56/COPYRIGHT",
+    "file": "core-foundation-0.10.1-copyright"
   },
   "dispatch2-0.3.1": {
     "sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54",
-    "url": "https://raw.githubusercontent.com/madsmtm/objc2/8852b424193ca41602281b3d7540d7c8ed51e49a/LICENSE.md"
+    "url": "https://raw.githubusercontent.com/madsmtm/objc2/8852b424193ca41602281b3d7540d7c8ed51e49a/LICENSE.md",
+    "file": "block2-0.6.2"
   },
   "fiat-authors": {
     "sha256": "ad74c036a6afaedc418fed65f171c877c2f74a4c70938a03930aa11c98a20508",
@@ -65,7 +67,7 @@
   },
   "iroh": {
     "sha256": "903131e2786f073a942fbf8fae122d9e576e4dad758c6da7f9f2ba58fd8611ab",
-    "url": "https://raw.githubusercontent.com/n0-computer/iroh/9432590936f1bb9b7ad6d3933d5584c0da1478fd/LICENSE-APACHE"
+    "url": "https://raw.githubusercontent.com/n0-computer/iroh/21eba9a79aacee3542db5ca2e820c8414e36f26f/LICENSE-APACHE"
   },
   "iroh-metrics": {
     "sha256": "7953ad8cebf4e01199521a5faa221ef59bec5cee0a9856b179590613a8560cbc",
@@ -81,7 +83,8 @@
   },
   "n0-error": {
     "sha256": "7953ad8cebf4e01199521a5faa221ef59bec5cee0a9856b179590613a8560cbc",
-    "url": "https://raw.githubusercontent.com/n0-computer/n0-error/43c4be4c27ad4601b722ad2b97dc85b768756ac9/LICENSE-APACHE"
+    "url": "https://raw.githubusercontent.com/n0-computer/n0-error/43c4be4c27ad4601b722ad2b97dc85b768756ac9/LICENSE-APACHE",
+    "file": "iroh-metrics"
   },
   "net-tools": {
     "sha256": "7986218ec4ea89de3511a843ae27fea2584a525036c220ff7b26589179f07888",
@@ -89,7 +92,8 @@
   },
   "objc2-0.6.5": {
     "sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54",
-    "url": "https://raw.githubusercontent.com/madsmtm/objc2/d7d2fa23ceaa5e6096c923b081040e5d81b3b9df/LICENSE.md"
+    "url": "https://raw.githubusercontent.com/madsmtm/objc2/d7d2fa23ceaa5e6096c923b081040e5d81b3b9df/LICENSE.md",
+    "file": "block2-0.6.2"
   },
   "objc2-authors-mit": {
     "sha256": "f6a2e783669a0dd7a2c3b8a4f76db40ae49033e66e1bdc30f3aa25fe5577b070",
@@ -97,11 +101,13 @@
   },
   "objc2-core-foundation-0.3.2": {
     "sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54",
-    "url": "https://raw.githubusercontent.com/madsmtm/objc2/7b1abfd750a2cacaea71d6a56ecfb83cb7de560b/LICENSE.md"
+    "url": "https://raw.githubusercontent.com/madsmtm/objc2/7b1abfd750a2cacaea71d6a56ecfb83cb7de560b/LICENSE.md",
+    "file": "block2-0.6.2"
   },
   "objc2-encode-4.1.0": {
     "sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54",
-    "url": "https://raw.githubusercontent.com/madsmtm/objc2/8d214f5477365ffcbcbb7de058c86ed9a518efb7/LICENSE.md"
+    "url": "https://raw.githubusercontent.com/madsmtm/objc2/8d214f5477365ffcbcbb7de058c86ed9a518efb7/LICENSE.md",
+    "file": "block2-0.6.2"
   },
   "objc2-mit": {
     "sha256": "e353f37b12aefbb9f9b29490e837cfee05d9bda70804b3562839a3285c1df1e5",
@@ -133,6 +139,7 @@
   },
   "unwind-license": {
     "sha256": "b5efebcaca80879234098e52d1725e6d9eb8fb96a19fce625d39184b705f7b6d",
-    "url": "https://raw.githubusercontent.com/rust-lang/llvm-project/1b9c0d5ff9bbe7634aead059efe6b11a7eeba145/libunwind/LICENSE.TXT"
+    "url": "https://raw.githubusercontent.com/rust-lang/llvm-project/1b9c0d5ff9bbe7634aead059efe6b11a7eeba145/libunwind/LICENSE.TXT",
+    "file": "llvm-unwind"
   }
 }

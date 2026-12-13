@@ -93,12 +93,7 @@
             };
           arm = library "aarch64" "arm64-v8a";
           x86 = library "x86_64" "x86_64";
-          sources = builtins.fromJSON (builtins.readFile ../nix/licenses/sources.json)
-            // builtins.fromJSON (builtins.readFile ./licenses/sources.json);
-          extra = pkgs.linkFarm "peerunlock-mobile-license-inputs" (lib.mapAttrsToList (name: spec: {
-            inherit name;
-            path = pkgs.fetchurl { inherit name; inherit (spec) url sha256; };
-          }) sources);
+          extra = ../nix/licenses/supplemental;
           licenses = pkgs.runCommand "peerunlock-mobile-LICENSES.txt" {
             nativeBuildInputs = [ rust pkgs.python3 ];
           } (cargoConfig + ''

@@ -68,6 +68,21 @@ class LicenseTest(unittest.TestCase):
         with self.assertRaises(FileNotFoundError):
             generate(self.args)
 
+    def test_shared_file_preserves_source_names_and_checks_each_pin(self):
+        catalog = self.args.catalog / "sources.json"
+        sources = json.loads(catalog.read_text())
+        sources["other"] = dict(sources["NOTICE"], file="NOTICE")
+        catalog.write_text(json.dumps(sources))
+        (self.args.catalog / "crates.txt").write_text("linux|alpha-1.0|LICENSE\n")
+        (self.args.catalog / "runtime.txt").write_text("linux|Other|project:@other#1-1\n")
+        self.args.review_output = True
+        generate(self.args)
+        self.assertIn("Other (other)", self.args.output.read_text())
+        sources["NOTICE"]["sha256"] = "0" * 64
+        catalog.write_text(json.dumps(sources))
+        with self.assertRaisesRegex(ValueError, "changed supplemental source: NOTICE"):
+            generate(self.args)
+
     def test_target_package_cannot_be_classified_as_host_only(self):
         (self.args.catalog / "crates.txt").write_text("linux|alpha-1.0|host-only\n")
         with self.assertRaisesRegex(ValueError, "host-only classification invalid"):

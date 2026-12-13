@@ -1,8 +1,8 @@
 # Scope | Cargo package and version | selected license and notice paths (@ = supplemental input, $ = project)
 # host-only = parser, name conversion or manifest lookup, verified absent from the target graph
-all|aead-0.5.2|LICENSE-APACHE
-all|aes-0.8.4|LICENSE-APACHE
-all|aes-gcm-0.10.3|LICENSE-APACHE
+all|aead-0.6.1|LICENSE-APACHE
+all|aes-0.9.4|LICENSE-APACHE
+all|aes-gcm-0.11.1|LICENSE-APACHE
 all|anstyle-1.0.14|LICENSE-APACHE
 all|arc-swap-1.9.5|LICENSE-APACHE
 all|arrayvec-0.7.9|LICENSE-APACHE
@@ -21,7 +21,7 @@ aarch64-darwin|block2-0.6.2|@objc2-mit @objc2-authors-mit @block2-0.6.2
 all|bytes-1.12.2|LICENSE
 all|cfg-if-1.0.5|LICENSE-APACHE
 all|chacha20-0.10.2|LICENSE-APACHE
-all|cipher-0.4.4|LICENSE-APACHE
+all|cipher-0.5.2|LICENSE-APACHE
 all|clap-4.6.10|LICENSE-APACHE
 all|clap_builder-4.6.10|LICENSE-APACHE
 all|clap_lex-1.1.2|LICENSE-APACHE
@@ -33,11 +33,10 @@ all|convert_case-0.10.0|host-only
 all|cordyceps-0.3.5|LICENSE
 aarch64-darwin|core-foundation-0.10.1|LICENSE-APACHE @core-foundation-0.10.1-copyright
 aarch64-darwin|core-foundation-sys-0.8.7|LICENSE-APACHE @core-foundation-sys-0.8.7-copyright
-all|cpufeatures-0.2.17|LICENSE-APACHE
+all|cpubits-0.1.1|LICENSE-APACHE
 all|cpufeatures-0.3.1|LICENSE-APACHE
-all|crypto-common-0.1.7|LICENSE-APACHE
 all|crypto-common-0.2.2|LICENSE-APACHE
-all|ctr-0.9.2|LICENSE-APACHE
+all|ctr-0.10.1|LICENSE-APACHE
 all|ctutils-0.4.8|LICENSE-APACHE
 all|curve25519-dalek-5.1.0|LICENSE ACKNOWLEDGEMENTS.md
 x86_64-linux|curve25519-dalek-derive-0.1.1|LICENSE-APACHE
@@ -70,9 +69,8 @@ all|futures-macro-0.3.34|LICENSE-APACHE
 all|futures-sink-0.3.34|LICENSE-APACHE
 all|futures-task-0.3.34|LICENSE-APACHE
 all|futures-util-0.3.34|LICENSE-APACHE
-all|generic-array-0.14.7|LICENSE
 all|getrandom-0.4.3|LICENSE-APACHE
-all|ghash-0.5.1|LICENSE-APACHE
+all|ghash-0.6.0|LICENSE-APACHE
 all|hashbrown-0.17.2|LICENSE-APACHE
 all|heck-0.5.0|host-only
 all|http-1.5.0|LICENSE-APACHE
@@ -96,14 +94,14 @@ all|idna-1.1.0|LICENSE-APACHE
 all|idna_adapter-1.2.2|LICENSE-APACHE
 linux|indexmap-2.14.2|host-only
 aarch64-darwin|indexmap-2.14.2|LICENSE-APACHE
-all|inout-0.1.4|LICENSE-APACHE
+all|inout-0.2.6|LICENSE-APACHE
 all|ipnet-2.12.3|LICENSE-APACHE
-all|iroh-1.6.0|@iroh LICENSE-BSD3
-all|iroh-base-1.6.0|@iroh
-all|iroh-dns-1.6.0|@iroh
+all|iroh-1.7.0|@iroh LICENSE-BSD3
+all|iroh-base-1.7.0|@iroh
+all|iroh-dns-1.7.0|@iroh
 all|iroh-metrics-1.0.3|LICENSE-APACHE
 all|iroh-metrics-derive-1.0.1|@iroh-metrics
-all|iroh-relay-1.6.0|@iroh LICENSE-BSD3
+all|iroh-relay-1.7.0|@iroh LICENSE-BSD3
 all|itoa-1.0.19|LICENSE-APACHE
 all|libc-0.2.191|LICENSE-APACHE
 linux|linux-raw-sys-0.12.1|LICENSE-APACHE COPYRIGHT
@@ -126,9 +124,9 @@ linux|netlink-packet-route-0.33.0|LICENSE-MIT
 linux|netlink-proto-0.13.0|LICENSE-MIT
 linux|netlink-sys-0.9.0|LICENSE-MIT
 all|netwatch-0.20.3|@net-tools
-all|noq-1.6.0|LICENSE-APACHE
-all|noq-proto-1.6.0|LICENSE-APACHE
-all|noq-udp-1.6.0|LICENSE-APACHE
+all|noq-1.7.0|LICENSE-APACHE
+all|noq-proto-1.7.0|LICENSE-APACHE
+all|noq-udp-1.7.0|LICENSE-APACHE
 aarch64-darwin|num-conv-0.2.2|LICENSE-Apache
 all|num_enum-0.7.6|LICENSE-APACHE
 all|num_enum_derive-0.7.6|LICENSE-APACHE
@@ -137,7 +135,6 @@ aarch64-darwin|objc2-core-foundation-0.3.2|@objc2-mit @objc2-authors-mit @objc2-
 aarch64-darwin|objc2-encode-4.1.0|@objc2-mit @objc2-authors-mit @objc2-encode-4.1.0
 aarch64-darwin|objc2-system-configuration-0.3.2|@objc2-mit @objc2-authors-mit @objc2-core-foundation-0.3.2
 all|once_cell-1.21.4|LICENSE-APACHE
-all|opaque-debug-0.3.1|LICENSE-APACHE
 linux|openssl-probe-0.2.2|LICENSE-APACHE
 all|papaya-0.2.5|LICENSE.md
 all|parking-2.2.1|LICENSE-APACHE LICENSE-THIRD-PARTY
@@ -148,7 +145,7 @@ all|pin-project-internal-1.2.0|LICENSE-APACHE
 all|pin-project-lite-0.2.19|LICENSE-APACHE
 all|pkcs8-0.11.0|LICENSE-APACHE
 aarch64-darwin|plist-1.10.5|LICENCE
-all|polyval-0.6.2|LICENSE-APACHE
+all|polyval-0.7.3|LICENSE-APACHE
 all|portable-atomic-1.15.0|LICENSE-APACHE
 all|postcard-1.2.0|LICENSE-APACHE
 all|postcard-derive-0.2.3|LICENSE-APACHE
@@ -174,10 +171,10 @@ all|ryu-1.0.23|LICENSE-APACHE
 aarch64-darwin|security-framework-3.7.0|LICENSE-APACHE
 aarch64-darwin|security-framework-sys-2.17.0|LICENSE-APACHE
 all|seize-0.5.1|LICENSE
-all|serde-1.0.229|LICENSE-APACHE
+all|serde-1.0.230|LICENSE-APACHE
 all|serde_bytes-0.11.19|LICENSE-APACHE
-all|serde_core-1.0.229|LICENSE-APACHE
-all|serde_derive-1.0.229|LICENSE-APACHE
+all|serde_core-1.0.230|LICENSE-APACHE
+all|serde_derive-1.0.230|LICENSE-APACHE
 all|serdect-0.4.3|LICENSE-APACHE
 all|sha1_smol-1.0.1|LICENSE AUTHORS
 all|sha2-0.11.3|LICENSE-APACHE
@@ -230,7 +227,7 @@ all|typenum-1.20.1|LICENSE-APACHE
 all|unicode-ident-1.0.27|LICENSE-APACHE LICENSE-UNICODE
 all|unicode-segmentation-1.13.3|host-only
 all|unicode-xid-0.2.6|host-only
-all|universal-hash-0.5.1|LICENSE-APACHE
+all|universal-hash-0.6.1|LICENSE-APACHE
 all|untrusted-0.9.0|LICENSE.txt
 all|url-2.5.9|LICENSE-APACHE
 all|utf8_iter-1.1.0|LICENSE-APACHE COPYRIGHT
