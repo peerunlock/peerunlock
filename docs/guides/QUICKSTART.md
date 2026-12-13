@@ -6,7 +6,7 @@ Command examples assume a POSIX-compatible shell, such as Bash or Zsh.
 
 ## Set up the two machines
 
-1. **On Android**, install the signed APK and create your identity using the [Android guide](https://github.com/peerunlock/peerunlock-android). For Android v0.1.0, configure the server with PeerUnlock v0.1.2.
+1. **On Android**, install the signed APK and create your identity using the [Android guide](https://github.com/peerunlock/peerunlock-android). Match the server to the app’s bundled native library. Android v0.1.0 and v0.2.1 require PeerUnlock v0.1.2.
 
    **On desktop**, use the same release as the server. With Nix, install the published client from `github:peerunlock/peerunlock-nixos` at the same distribution tag (such as `v0.1.2`) that you will use for the server module. For development, build both peers from the same application revision. [Nix installation](../../README.md#install-with-nix) · [Standalone Linux client](LINUX.md) · [Standalone Apple Silicon client](MACOS.md)
 

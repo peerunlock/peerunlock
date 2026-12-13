@@ -11,7 +11,7 @@ The session and submission regressions live with the client crate. The daemon's 
 ## Official client interface
 
 The lifecycle guidance here includes [Review 50B](50B-native-client-retirement.md)
-for development builds. The released v0.1.2 binding predates joinable shutdown
+for v0.1.3. The released v0.1.2 binding predates joinable shutdown
 and its typed failure. Keep a single protected owner on that release.
 
 The API is internal to official PeerUnlock clients. Use the libraries and Kotlin from one archive, and use a matching daemon release or source revision. The calling application owns identity protection, enrollment, out-of-band pin verification, UI and preferences. The CLI retains its existing file creation, ownership, permission and length checks. [Binding](../mobile/src/lib.rs) · [CLI identities](../docs/IDENTITIES.md)

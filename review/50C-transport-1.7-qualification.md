@@ -1,5 +1,9 @@
 # Review 50C — Transport 1.7 and dependency qualification
 
+**Accepted.** The maintainer subsequently confirmed the flake check and
+builds passed. [Review 52](52-v0.1.3-release.md) consolidates the results
+and supersedes the outstanding checklist in section 9.
+
 13 December 2026. Started on `main` at committed [50B](50B-native-client-retirement.md)
 `4ecbbb44e2076b14f7dd7cbbfde3333ab37760e5`. `git status --porcelain=v1 --branch`
 showed only `## main...origin/main`. Confirmed with `git rev-parse HEAD`.

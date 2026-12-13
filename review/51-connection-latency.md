@@ -23,8 +23,12 @@ negative response ended the attempt immediately.
 Status destruction was 33 µs. Closing after a cancelled silent handshake
 could take another 3 s. Recreating an endpoint forfeited relay readiness.
 A 1/2/5 s sequence helped at some offsets and delayed success at others.
-Carry an uninterrupted control and early-failure recovery into Review 52.
 There is no basis here for a production retry schedule.
+
+**Maintainer decision after this investigation.** Defer progressive retries,
+adaptive polling, further discovery latency optimization and native phase
+reporting indefinitely unless actual use demonstrates a need.
+[Review 52](52-v0.1.3-release.md) prepares the native release.
 
 This is host evidence for Status only. No application changes, device
 operations, public discovery, public relay, cellular, boot or disk tests.
@@ -598,7 +602,7 @@ implementation in this review.
    traces and failure counts privately, then publish only sanitized
    durations and route classes. Do not infer tails from five runs.
 
-## Review 52 candidates and open questions
+## Deferred candidates and open questions
 
 | Candidate | Expected benefit and cost to test |
 |---|---|
@@ -627,7 +631,7 @@ Status before credential authorization, a separately pinned and hybrid-
 verified submission connection and at most one authorized submission.
 Preserve protected secret ownership and conservative unknown delivery.
 **Never apply these Status experiments to automatic unlock retries.**
-No Review 52 work or production policy selected.
+These experiments left production networking policy unchanged.
 
 ## Reproduction and checks
 

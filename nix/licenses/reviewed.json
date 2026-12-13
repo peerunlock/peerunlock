@@ -1,8 +1,8 @@
 {
   "inputs": {
-    "Cargo.lock": "39b64111435aa53d576c06181719771855a9addbb1277b8752c472c05573dd72",
+    "Cargo.lock": "feb3a7555721e09b52b4a7d5f1bfca8b6324a8dc6c8438517c598199677570f3",
     "flake.lock": "3bbd1b2985ccbd56d16f1ed8ef22a2c8950b569e56a869c8c41051b6a972658f",
-    "Cargo.toml": "d9c77b82d575325fc4df8c9b73df026380a04eda40b21913137434e3186c9eeb",
+    "Cargo.toml": "293b8b7112e451bccc4ee84b2ca211da7f74eb1e1b56dcd0f21617c3bb53a7c3",
     "nix/rust-builds.nix": "4d427338f09dd9d657cc2dcf2b2059b6ec2943c92c2daeb2bdaa9b5b2c0273b0",
     "crates/cli/Cargo.toml": "39ceed728dbc6b5c91b0f57b84584096ff64f279e03e9a8ae6779d78bea35a6a",
     "crates/client/Cargo.toml": "c81732dba1f55e814f84fc9a6d3c567be4b34bd933022fbcaf93a7ab951ee748",

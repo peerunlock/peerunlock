@@ -17,6 +17,11 @@ its LUKS passphrase and let it finish booting.
 
 ## Current priorities
 
+**PeerUnlock v0.1.3 is in preparation.** The native release includes joinable
+client shutdown and Iroh and Noq 1.7.0. Review 53 will cover Android adoption,
+including handling failed shutdown and testing on devices.
+[Release notes](docs/releases/v0.1.3.md) · [Review 52](review/52-v0.1.3-release.md)
+
 **PeerUnlock Android v0.1.0 is released.** The maintainer installed the
 production-signed APK on their primary phone, enrolled two physical NixOS
 servers and unlocked both. The app uses the shared PeerUnlock v0.1.2 client.
@@ -232,7 +237,7 @@ module from the matching application release. [Distribution repository](https://
 | Apple Silicon macOS CLI | Standalone native CLI qualified on hosted Apple Silicon and a physical Apple Silicon laptop. Intel macOS is outside scope. |
 | Windows CLI | Future work |
 | Android via Termux | Possible best-effort use case |
-| Native Android client | Released app for Android 9+ on arm64-v8a and x86_64. The production-signed APK unlocked two physical servers. |
+| Native Android client | Native libraries target API 28 on arm64-v8a and x86_64. Check the app release for its Android requirements. The production-signed v0.1.0 APK unlocked two physical servers. |
 | Native iOS client | Future work |
 | Other Linux initramfs integrations | Future work |
 
@@ -245,7 +250,10 @@ practical, but do not let additional platforms complicate the existing clients.
 
 - Maintain the shared Rust client library and the separate UniFFI binding for
   Kotlin. The Android repository owns application packaging and device testing.
-- Reduce status query latency and add operation-specific cancellation.
+- Keep cancellation of individual Status calls independent of session
+  retirement. Defer progressive retries, adaptive polling, further discovery
+  latency optimization and native phase reporting indefinitely unless actual
+  use demonstrates a need. [Latency investigation](review/51-connection-latency.md)
 - Explore optional secure passphrase storage on Android with user authentication
   and explicit approval for each unlock. The released app uses manual entry.
 - Add QR-based enrollment with independent verification of the server identity.
