@@ -65,7 +65,7 @@ async fn raw_identity_and_input_validation() {
         session.ping(target).await,
         Err(ClientError::InvalidPin)
     ));
-    session.shutdown().await;
+    session.shutdown().await.unwrap();
 }
 
 async fn server() -> (Endpoint, Server) {
@@ -151,7 +151,7 @@ async fn session_visits_two_servers_and_submits_exactly_the_observed_request() {
                     outcome
                 );
             }
-            client.shutdown().await;
+            client.shutdown().await.unwrap();
             assert!(client.status(second).await.is_err());
         });
     })
@@ -181,7 +181,7 @@ async fn cancelling_an_unlock_drops_the_connection_while_awaiting_a_reply() {
             }
         };
         conn.closed().await;
-        client.shutdown().await;
+        client.shutdown().await.unwrap();
     })
     .await
     .unwrap();
@@ -217,7 +217,50 @@ async fn explicit_cancellation_distinguishes_admission_from_an_unconfirmed_write
                 assert!(matches!(result, Err(ClientError::Cancelled)));
             }
         }
-        client.shutdown().await;
+        client.shutdown().await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn retirement_is_session_local_and_preserves_submission_uncertainty() {
+    let (ep, target) = server().await;
+    let ordinary = open_session(disposable(&[8; 32]), true, vec![])
+        .await
+        .unwrap();
+    let transaction = open_session(disposable(&[8; 32]), true, vec![])
+        .await
+        .unwrap();
+    timeout(CONNECT, async {
+        let late = ordinary.unlock(target.clone(), vec![1; 16], disposable(b"demo"));
+        let mut sending =
+            Box::pin(transaction.unlock(target.clone(), vec![1; 16], disposable(b"demo")));
+        let (conn, _reply) = tokio::select! {
+            _ = &mut sending => panic!("expected pending submission"),
+            peer = async {
+                let conn = ep.accept().await.unwrap().await.unwrap();
+                conn.set_max_concurrent_bi_streams(1u32.into());
+                let (send, mut recv) = conn.accept_bi().await.unwrap();
+                receive_request(&mut recv).await.unwrap();
+                (conn, send)
+            } => peer,
+        };
+        ordinary.shutdown().await.unwrap();
+        assert!(matches!(late.await, Err(ClientError::Cancelled)));
+        tokio::select! {
+            biased;
+            _ = &mut sending => panic!("ordinary shutdown interrupted submission"),
+            _ = std::future::ready(()) => (),
+        }
+        let (result, shutdown) = tokio::join!(sending, transaction.shutdown());
+        assert_eq!(result.unwrap(), UnlockOutcome::DeliveryUnconfirmed);
+        shutdown.unwrap();
+        conn.closed().await;
+        assert!(matches!(
+            transaction.status(target).await,
+            Err(ClientError::Cancelled)
+        ));
     })
     .await
     .unwrap();

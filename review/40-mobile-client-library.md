@@ -10,6 +10,10 @@ The session and submission regressions live with the client crate. The daemon's 
 
 ## Official client interface
 
+The lifecycle guidance here includes [Review 50B](50B-native-client-retirement.md)
+for development builds. The released v0.1.2 binding predates joinable shutdown
+and its typed failure. Keep a single protected owner on that release.
+
 The API is internal to official PeerUnlock clients. Use the libraries and Kotlin from one archive, and use a matching daemon release or source revision. The calling application owns identity protection, enrollment, out-of-band pin verification, UI and preferences. The CLI retains its existing file creation, ownership, permission and length checks. [Binding](../mobile/src/lib.rs) · [CLI identities](../docs/IDENTITIES.md)
 
 | Kotlin operation | Contract |
@@ -20,8 +24,8 @@ The API is internal to official PeerUnlock clients. Use the libraries and Kotlin
 | `session.ping(server)` | Authenticate the pin, send Ping, validate Pong and FIN, then close the connection. |
 | `session.status(server)` | Return `Unavailable`, `NotAwaiting`, or `Awaiting(requestId)`. The ID is an opaque 16-byte array scoped to this server. |
 | `session.unlock(server, requestId, passphrase)` | Submit once on a fresh authenticated connection. Supply the retained target, exact request ID and a 1–255-byte `ByteArray`. All byte values are preserved. |
-| `session.cancelPending()` | Cancel operations currently running on the session. Later operations can reuse the endpoint. |
-| `session.shutdown()` | Cancel pending work and await endpoint closure. Then release the UniFFI object with `session.close()`. |
+| `session.cancelPending()` | Signal current subscribers on this session. Future calls can still use a Ready session. |
+| `session.shutdown()` | First native poll permanently closes admission and signals cancellation. All waiters join the same cleanup. Success permits wrapper disposal with `session.close()`. |
 
 `Server(serverId, directAddress)` holds the verified public ID and optional numeric socket address. The session selects the Iroh transport preset at bind time. A discovery session uses N0 discovery and relays and takes servers with an absent address. A direct-only session uses Minimal and takes a numeric IP and port for each server. Either session can dial distinct pins. The Android app supplies active-network DNS server IPs from `LinkProperties` at session creation, using its network-state permission. The explicit Iroh resolver uses those servers with its ordinary public fallback tier. Open a fresh session to apply a changed DNS snapshot.
 
@@ -37,13 +41,35 @@ Endpoint binding and dialing each have a 20-second budget. Ping and Status have 
 - `NewRequest`, `Stale`, `NoPending`, `Busy`, `Unavailable` and `UnsupportedPassphrase` preserve the daemon's result codes. In particular, the systemd backend can reject NUL-containing bytes.
 - `Unknown` is an explicit daemon reply. `DeliveryUnconfirmed` means writing may have started and a valid result was lost, interrupted or cancelled. Both require independent inspection. The library never automatically resends a passphrase.
 - Local validation, dial, pin, hybrid-group and admission failures raise typed `ClientException` variants before submission. `cancelPending()` before admission returns `ClientException.Cancelled`. After the write can begin it yields `DeliveryUnconfirmed` if the operation loses its result.
-- Cancelling the Kotlin coroutine itself frees its Rust future and can discard the result. Treat a cancelled Unlock coroutine as delivery unconfirmed. To display the phase-specific result, call `cancelPending()` from another coroutine and let the original caller finish. During teardown, await `shutdown()` in a live or `NonCancellable` context, then `close()` the handle. Cancellation cannot recall bytes or stop a local cryptsetup operation.
+- Cancelling the Kotlin coroutine itself frees its Rust future and can discard the result. Treat a cancelled Unlock coroutine as delivery unconfirmed. To display the phase-specific result, call `cancelPending()` from another coroutine and let the original caller finish. Cancellation cannot recall bytes or stop a local cryptsetup operation.
+
+### Session ownership
+
+Protect opening, result collection and handoff from cancellation. With the pinned
+UniFFI, losing a ready open before collection can leak the endpoint. Collect
+even a late session and retire it if its owner has left. Cancel a single
+ordinary Status by cancelling its own coroutine. Keep sensitive work on a
+separate session with an independent result owner.
+
+During teardown let admitted calls unwind or destroy their futures. Await
+`shutdown()` in a live or `NonCancellable` context. A suspended foreign call can
+hold cleanup indefinitely if its owner neither polls nor disposes of it.
+If a shutdown waiter leaves, another can join. A valid operation first polled
+after cutoff gets `ClientException.Cancelled` before any submission.
+
+Success means admission is closed, admitted native operations have finished or
+been destroyed, endpoint close has completed and PeerUnlock has released its
+endpoint references. Then dispose of the wrapper. A
+`ClientException.ShutdownFailed` permanently retires the session without
+confirming cleanup. Keep outstanding work accounted for and withhold its
+capacity. Neither failure nor wrapper disposal establishes settlement.
+Shutdown provides no evidence about a submitted passphrase or remote outcome.
 
 ## Secret ownership
 
 Generation and public derivation borrow a direct buffer for the synchronous call. The caller chooses when and where to protect the generated seed. Opening a session accepts a byte array so no foreign pointer survives an async call. UniFFI's `SecretBytes` is a Kotlin `ByteArray` alias. Its Rust converter moves the lifted vector into a zeroizing owner before the first poll. Validation failures, cancellation before polling and ordinary drops release it through that owner. Passing the passphrase to the shared Rust transaction moves the vector handle. Its bounded padded frame has a separate zeroizing owner. Iroh holds the signing identity for the endpoint lifetime.
 
-Wipe caller-owned byte arrays and direct buffers after use, including exceptional paths. Avoid immutable passphrase strings. UniFFI serialization creates temporary native buffers, and JNA, the JVM, UI/input methods, cryptographic and transport libraries, the OS and crash handling may retain copies beyond Rust's zeroization guarantee. Closing the session and disposing the handle releases the endpoint's remaining owners. [Secret-handling limits](../docs/THREAT-MODEL.md)
+Wipe caller-owned byte arrays and direct buffers after use, including exceptional paths. Avoid immutable passphrase strings. UniFFI serialization creates temporary native buffers, and JNA, the JVM, UI/input methods, cryptographic and transport libraries, the OS and crash handling may retain copies beyond Rust's zeroization guarantee. Upstream tasks, sockets and buffers can outlive successful shutdown. [Secret-handling limits](../docs/THREAT-MODEL.md)
 
 ## Build and consume the archive
 

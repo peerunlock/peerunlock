@@ -14,8 +14,8 @@ workspace = true
 iroh.workspace = true
 peerunlock-core = { path = "../core" }
 peerunlock-protocol = { path = "../protocol" }
-tokio = { workspace = true, features = ["macros", "sync", "time"] }
+tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
 zeroize = "1.9.2"
 
 [dev-dependencies]
-tokio = { workspace = true, features = ["rt"] }
+tokio = { workspace = true, features = ["rt-multi-thread"] }

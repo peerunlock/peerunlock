@@ -48,6 +48,8 @@ pub enum ClientError {
     Interrupted,
     #[error("{}", error_text(QueryError::Cancelled))]
     Cancelled,
+    #[error("client retired but cleanup could not be confirmed")]
+    ShutdownFailed,
 }
 
 impl From<QueryError> for ClientError {
@@ -217,8 +219,11 @@ impl ClientSession {
         self.client.cancel_pending();
     }
 
-    pub async fn shutdown(&self) {
-        self.client.shutdown().await;
+    pub async fn shutdown(&self) -> Result<(), ClientError> {
+        self.client
+            .shutdown()
+            .await
+            .map_err(|_| ClientError::ShutdownFailed)
     }
 }
 

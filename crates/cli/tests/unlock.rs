@@ -699,7 +699,7 @@ mod pty {
                     QueryError::KeyExchange
                 ))
             );
-            client.shutdown().await;
+            client.shutdown().await.unwrap();
         })
         .await
         .unwrap();

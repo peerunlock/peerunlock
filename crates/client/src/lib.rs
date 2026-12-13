@@ -3,7 +3,7 @@
 //! Supply the persistent client key to [`Client::open`]. Derive the ID for
 //! enrollment offline with [`iroh::SecretKey::public`].
 
-use std::{net::SocketAddr, time::Duration};
+use std::{net::SocketAddr, sync::Mutex, time::Duration};
 
 mod submission;
 pub use submission::{OutcomeUnknown, Passphrase, SubmissionConnection};
@@ -17,7 +17,10 @@ use iroh::{
 };
 use peerunlock_core::network::{CONNECT, FrameError, REQUEST, bind, receive, verified_peer_group};
 use peerunlock_protocol::{ALPN, DENIED, Message, Status};
-use tokio::{sync::watch, time::timeout};
+use tokio::{runtime::Handle, sync::watch, time::timeout};
+
+#[cfg(test)]
+mod tests;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum QueryError {
@@ -242,9 +245,27 @@ pub async fn query(ep: &Endpoint, addr: EndpointAddr) -> Result<Observation, Que
 
 /// One transient endpoint. The caller supplies the verified server pin for each dial.
 pub struct Client {
-    endpoint: Endpoint,
+    ready: Mutex<Option<Ready>>,
     cancel: watch::Sender<()>,
+    settled: watch::Receiver<()>,
 }
+
+struct Ready {
+    endpoint: Endpoint,
+    runtime: Handle,
+    settled: watch::Sender<()>,
+}
+
+// Each subscription is also one admitted operation. Rust drops struct fields
+// in declaration order, so the endpoint must precede the receiver.
+struct Operation {
+    endpoint: Endpoint,
+    cancel: watch::Receiver<()>,
+}
+
+/// Retirement is permanent, but cleanup could not be confirmed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ShutdownFailed;
 
 impl Client {
     pub async fn open(
@@ -260,30 +281,46 @@ impl Client {
         if let Some(resolver) = resolver {
             builder = builder.dns_resolver(resolver);
         }
-        Ok(Self {
+        let (settled, receiver) = watch::channel(());
+        let ready = Ready {
             endpoint: bind(builder, key).await?,
+            runtime: Handle::current(),
+            settled,
+        };
+        Ok(Self {
+            ready: Mutex::new(Some(ready)),
             cancel: watch::Sender::new(()),
+            settled: receiver,
+        })
+    }
+
+    fn admit(&self) -> Result<Operation, QueryError> {
+        let ready = self.ready.lock().expect("client admission poisoned");
+        let ready = ready.as_ref().ok_or(QueryError::Cancelled)?;
+        Ok(Operation {
+            endpoint: ready.endpoint.clone(),
+            cancel: self.cancel.subscribe(),
         })
     }
 
     pub async fn ping(&self, addr: EndpointAddr) -> Result<(), QueryError> {
-        let mut cancel = self.cancel.subscribe();
+        let mut op = self.admit()?;
         tokio::select! {
             biased;
-            _ = cancel.changed() => Err(QueryError::Cancelled),
+            _ = op.cancel.changed() => Err(QueryError::Cancelled),
             result = async {
-                let conn = connect(&self.endpoint, addr, CONNECT).await?;
+                let conn = connect(&op.endpoint, addr, CONNECT).await?;
                 ping(&conn, REQUEST).await
             } => result,
         }
     }
 
     pub async fn status(&self, addr: EndpointAddr) -> Result<Status, QueryError> {
-        let mut cancel = self.cancel.subscribe();
+        let mut op = self.admit()?;
         tokio::select! {
             biased;
-            _ = cancel.changed() => Err(QueryError::Cancelled),
-            result = query(&self.endpoint, addr) => Ok(result?.status),
+            _ = op.cancel.changed() => Err(QueryError::Cancelled),
+            result = query(&op.endpoint, addr) => Ok(result?.status),
         }
     }
 
@@ -293,9 +330,9 @@ impl Client {
         id: [u8; 16],
         secret: Passphrase,
     ) -> Result<peerunlock_protocol::UnlockResult, UnlockError> {
-        let mut cancel = self.cancel.subscribe();
-        unlock(&self.endpoint, addr, id, secret, async {
-            let _ = cancel.changed().await;
+        let mut op = self.admit().map_err(UnlockError::NotSubmitted)?;
+        unlock(&op.endpoint, addr, id, secret, async {
+            let _ = op.cancel.changed().await;
         })
         .await
     }
@@ -305,9 +342,38 @@ impl Client {
         self.cancel.send_replace(());
     }
 
-    pub async fn shutdown(&self) {
-        self.cancel_pending();
-        self.endpoint.close().await;
+    /// First poll permanently closes admission. Dropping a waiter leaves cleanup
+    /// running. Suspended calls still need to be polled or destroyed by their owners.
+    /// Success covers our operations, endpoint close and our endpoint references.
+    /// It says nothing about transport resources or delivery of an unlock.
+    pub async fn shutdown(&self) -> Result<(), ShutdownFailed> {
+        let ready = self.ready.lock().expect("client admission poisoned").take();
+        if let Some(Ready {
+            endpoint,
+            runtime,
+            settled,
+        }) = ready
+        {
+            self.cancel_pending();
+            let cancel = self.cancel.clone();
+            runtime.spawn(async move {
+                endpoint.close().await;
+                if !endpoint.is_closed() {
+                    return;
+                }
+                drop(endpoint);
+                // No new subscriptions can appear after the take above.
+                cancel.closed().await;
+                settled.send_replace(());
+            });
+        }
+        // Keep the original receiver at version zero for late joiners. Losing
+        // the sole sender before publication (panic or runtime stop) fails all.
+        self.settled
+            .clone()
+            .changed()
+            .await
+            .map_err(|_| ShutdownFailed)
     }
 }
 

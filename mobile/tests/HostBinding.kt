@@ -3,6 +3,9 @@
 import java.net.DatagramSocket
 import java.net.InetAddress
 import java.nio.ByteBuffer
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import uniffi.peerunlock_mobile.*
@@ -37,6 +40,27 @@ fun main(args: Array<String>) = runBlocking {
         }
         check(runCatching { session.ping(server.copy(serverId = generated)) }.exceptionOrNull()
             is ClientException.IdentityVerification)
+
+        DatagramSocket(0, InetAddress.getByName("127.0.0.1")).use { silent ->
+            val target = Server(generated, "127.0.0.1:${silent.localPort}")
+            val alias = FfiConverterTypeClientSession.lift(session.uniffiCloneHandle())
+            val read = async(start = CoroutineStart.UNDISPATCHED) {
+                runCatching { alias.status(target) }.exceptionOrNull()
+            }
+            check(!read.isCompleted)
+            alias.close() // The suspended method owns its own native reference.
+            check(runCatching { alias.cancelPending() }.exceptionOrNull() is IllegalStateException)
+
+            // Hold the read's continuation on this event loop until both waiters leave.
+            repeat(2) {
+                val waiter = launch(start = CoroutineStart.UNDISPATCHED) { session.shutdown() }
+                check(!waiter.isCompleted)
+                waiter.cancel()
+            }
+            check(read.await() is ClientException.Cancelled)
+            session.shutdown()
+            check(runCatching { session.status(server) }.exceptionOrNull() is ClientException.Cancelled)
+        }
     } finally {
         session.shutdown()
         session.close()

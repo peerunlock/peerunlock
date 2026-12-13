@@ -46,14 +46,17 @@ async fn pinned_client_closes_each_exchange_and_keeps_its_identity() {
     };
     timeout(CONNECT, async {
         tokio::join!(responder, async {
-            client.ping(addr.clone()).await.unwrap();
+            let ping = client.ping(addr.clone());
+            drop(client.shutdown()); // An unpolled shutdown has no effect.
+            client.cancel_pending(); // A reusable broadcast misses future subscribers.
+            ping.await.unwrap();
             assert_eq!(
                 client.ping(addr.clone()).await,
                 Err(QueryError::InvalidResponse)
             );
             assert_eq!(client.status(addr.clone()).await.unwrap(), snapshot);
         });
-        client.shutdown().await;
+        client.shutdown().await.unwrap();
         server.close().await;
     })
     .await
@@ -173,4 +176,91 @@ async fn status_requires_a_complete_supported_response_and_fin() {
         );
         assert_eq!(result, Err(expected_error));
     }
+}
+
+#[tokio::test]
+async fn retirement_joins_active_calls_and_rejects_late_first_polls() {
+    use peerunlock_client::{Client, Passphrase, UnlockError};
+    use std::task::{Context, Waker};
+    use zeroize::Zeroizing;
+
+    let server = local().await;
+    let addr = EndpointAddr::new(server.id()).with_ip_addr(server.bound_sockets()[0]);
+    let client = Client::open(SecretKey::generate(), true, None)
+        .await
+        .unwrap();
+    let late = client.status(addr.clone());
+    let mut active = Box::pin(client.status(addr.clone()));
+    let mut ping = Box::pin(client.ping(addr.clone()));
+    let mut cx = Context::from_waker(Waker::noop());
+    assert!(active.as_mut().poll(&mut cx).is_pending());
+    assert!(ping.as_mut().poll(&mut cx).is_pending());
+
+    for _ in 0..3 {
+        let mut waiter = Box::pin(client.shutdown());
+        assert!(waiter.as_mut().poll(&mut cx).is_pending());
+    }
+    assert_eq!(late.await, Err(QueryError::Cancelled));
+    let secret = Passphrase::new(Zeroizing::new(vec![1])).unwrap();
+    assert_eq!(
+        client.unlock(addr.clone(), [1; 16], secret).await,
+        Err(UnlockError::NotSubmitted(QueryError::Cancelled))
+    );
+    assert_eq!(active.await, Err(QueryError::Cancelled));
+    drop(ping);
+    timeout(CONNECT, async {
+        tokio::try_join!(client.shutdown(), client.shutdown()).unwrap();
+        client.shutdown().await.unwrap();
+        assert_eq!(client.ping(addr).await, Err(QueryError::Cancelled));
+        server.close().await;
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn dropping_one_status_preserves_a_sibling_and_replacement() {
+    let server = local().await;
+    let addr = EndpointAddr::new(server.id()).with_ip_addr(server.bound_sockets()[0]);
+    let key = SecretKey::generate();
+    timeout(CONNECT, async {
+        for _ in 0..3 {
+            let client = peerunlock_client::Client::open(key.clone(), true, None)
+                .await
+                .unwrap();
+            let accept = async || {
+                let conn = server.accept().await.unwrap().await.unwrap();
+                conn.set_max_concurrent_bi_streams(1u32.into());
+                let (send, mut recv) = conn.accept_bi().await.unwrap();
+                assert_eq!(receive(&mut recv).await.unwrap(), Message::StatusRequest);
+                (conn, send)
+            };
+            let mut first = Box::pin(client.status(addr.clone()));
+            let (one, _held) = tokio::select! {
+                _ = &mut first => panic!("expected pending status"),
+                pair = accept() => pair,
+            };
+            let mut second = Box::pin(client.status(addr.clone()));
+            let (two, mut send) = tokio::select! {
+                _ = &mut second => panic!("expected pending sibling"),
+                pair = accept() => pair,
+            };
+            drop(first);
+            one.closed().await;
+            send.write_all(&Message::StatusResponse(Status::NotAwaiting).frame())
+                .await
+                .unwrap();
+            send.finish().unwrap();
+            assert_eq!(second.await, Ok(Status::NotAwaiting));
+            two.closed().await;
+            client.shutdown().await.unwrap();
+            assert_eq!(
+                client.status(addr.clone()).await,
+                Err(QueryError::Cancelled)
+            );
+        }
+        server.close().await;
+    })
+    .await
+    .unwrap();
 }
