@@ -1,5 +1,11 @@
 # Threat model (draft)
 
+Only unlock when you expect the server to be waiting. A copied server
+identity can solicit your passphrase, even over an authenticated connection.
+Protect every boot copy. [Rotate exposed credentials](guides/MANAGING-IDENTITIES.md#revoke-or-replace-an-identity)
+and keep independent local recovery available. If delivery is uncertain,
+[inspect the server before retrying](guides/TROUBLESHOOTING.md).
+
 ## Assets and trust
 
 Disk secrets, enrolled client identities, boot integrity and the authorized device list are security-sensitive. The network, address discovery and relays are untrusted for confidentiality and integrity. They may deny service or observe connection metadata. Pin the remote endpoint identity before sending any secret and check the client identity against the server allowlist before handling requests.
@@ -25,6 +31,23 @@ PCR 7 measures Secure Boot policy and signing authorities. Different signed kern
 
 Peer authentication does not prove physical location, boot integrity or possession of the original hardware. Do not approve unexpected unlocks. Remote attestation is out of scope for the MVP.
 
+## Client devices
+
+Protect the [desktop identity and enrollment files](IDENTITIES.md). A copied
+client identity can authenticate to servers that still allow it. Opening a
+locked volume also requires a valid disk secret. The CLI takes interactive
+input and keeps no persistent passphrase cache.
+
+The [Android app](https://github.com/peerunlock/peerunlock-android#security)
+encrypts the client identity using Android Keystore. On eligible devices,
+users can also save an encrypted disk passphrase protected by a hardware-backed
+key. Saving and each biometric unlock require authentication. Any eligible
+biometric enrolled on the device can authorize use. Ciphertext length can
+reveal approximate passphrase length. A hostile keyboard, compromised app
+or operating system can expose plaintext. Keep independent recovery credentials
+even if biometric unlocking works. Losing the phone or its keys can prevent
+access to the saved passphrase.
+
 ## Listener exposure
 
 A predictable UDP port makes a reachable initrd easier to locate and target. The client still authenticates its expected server, and the daemon checks the authenticated client against its allowlist before granting application stream credit. SEC-002's transport resource-exhaustion risk and the 64 MiB containment and restart policy still apply.
@@ -46,7 +69,10 @@ In the default mode, the signed public record associates the endpoint identity w
 - Clearly document the impersonation risks of unprotected file-based server
   identities. Hardware-backed credential provisioning and remote attestation
   are not MVP requirements.
-- Interactive secret input only; no arguments, environment variables, logging or persistent caching.
+- Require explicit approval for each unlock. Never supply passphrases in
+  arguments or environment variables or log them. Keep persistent passphrase
+  storage out of the CLI, shared native client and daemon. The Android app
+  owns its optional biometric storage separately.
 - Minimize secret copies and lifetime; use audited secret-handling libraries when implementing.
 - Reject unauthorized peers before reading application requests; bound connections, message sizes and attempts.
 - No arbitrary commands or user-selected device paths; use a configured local unlock target.
@@ -185,7 +211,7 @@ input fails before local encoding. For a supported passphrase, one bounded
 zeroizing allocation holds the positive prefix, exact bytes and NUL terminator through a single
 nonblocking send. The response buffer and receive owner drop before result
 observation, including on error. No plaintext enters the marker, diagnostics
-or a PeerUnlock cache. Systemd may temporarily cache an agent-supplied
+or a daemon cache. Systemd may temporarily cache an agent-supplied
 passphrase in its kernel keyring according to local password-cache policy.
 That extends exposure and can let other locally configured volumes reuse it.
 PeerUnlock cannot erase copies in systemd, cryptsetup, transport or kernel

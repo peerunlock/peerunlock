@@ -1,31 +1,25 @@
-# User flows
+# PeerUnlock CLI behavior and user flows
 
-The desktop CLI implements `init`, `id`, `pair`, `unpair`, `list`,
-`ping <name-or-server-id>`, `status [name-or-server-id]` and `unlock <name-or-server-id>`. The daemon
-implements `init`, `id` and `serve --authorized-peer CLIENT_ID`. For a runnable two-machine example,
-see the [two-machine procedure](../CONTRIBUTING.md#ping-between-two-machines). The [NixOS initrd guide](NIXOS.md) covers early-boot setup. Post-boot presence remains future work. See the [systemd backend](SYSTEMD.md) for runtime disk unlocking.
-
-PeerUnlock has two primary workflows: pair once, then unlock remotely when
-needed. Use the desktop CLI or Android app with a LUKS-encrypted NixOS server
-with a systemd initrd. The examples below use the CLI. For the phone workflow,
-see [Android enrollment and unlocking](https://github.com/peerunlock/peerunlock-android#enroll-and-unlock). See [the roadmap](../ROADMAP.md), [the protocol](PROTOCOL.md)
-and [the threat model](THREAT-MODEL.md) for scope and security requirements.
+For installation, see the [quickstart](guides/QUICKSTART.md). This reference
+describes the [desktop and daemon commands](#6-command-reference), their
+outputs and failure behavior. For the phone workflow, see
+[Android enrollment and unlocking](https://github.com/peerunlock/peerunlock-android#enroll-and-unlock).
+The [unprivileged connectivity example](../CONTRIBUTING.md#ping-between-two-machines)
+works without disk secrets. The [systemd backend](SYSTEMD.md) handles local
+delivery. [Post-boot presence](#5-optional-post-boot-presence) is a proposal.
 
 ## 1. Pairing
 
 Enrollment pins a server public ID on the client. Independently, the server's
 administrator authorizes client public IDs. Verify both public IDs through a
-trusted out-of-band administrative channel. Private identity keys and disk
-secrets stay on their respective machines.
+trusted out-of-band administrative channel. Keep private keys and passphrases
+out of the enrollment exchange.
 
 ### Create the server identity
 
-On the running server:
-
-```sh
-sudo peerunlockd init
-sudo peerunlockd id
-```
+Use the [NixOS provisioning procedure](guides/NIXOS.md#prepare-the-private-identity-and-boot-storage).
+Select the configured source explicitly with `--identity-file`. The daemon's
+standalone default differs from the installation example.
 
 The server identity must persist across boots and be made available to the
 initrd. Identity generation must be explicit and must not silently overwrite
@@ -41,7 +35,7 @@ unavailable. Local console unlocking must continue to work.
 
 ### Create the client identity
 
-On the laptop:
+On the desktop client, create the identity once and display its public ID again with `id`.
 
 ```sh
 peerunlock init
@@ -58,10 +52,12 @@ For a manually started daemon, repeat `--authorized-peer CLIENT_ID` for each ver
 
 ### Enroll the server on the client
 
-Verify the server's public identity through a trusted channel, then run:
+Verify the server's public identity through a trusted channel. Run the first
+line alone, paste the verified ID and press Enter before running `pair`.
 
 ```sh
-peerunlock pair homeserver <server-public-id>
+read -r server_id
+peerunlock pair homeserver "$server_id"
 ```
 
 Pairing is local and works offline, even before client identity initialization.
@@ -94,7 +90,6 @@ the same pins. See [identity and enrollment storage](IDENTITIES.md).
 
 ```sh
 peerunlock unlock homeserver
-peerunlock unlock "$server_id" --direct-addr 192.0.2.10:61212
 ```
 
 Use the enrolled name alone for ordinary internet access. When the stage-1 IP and port are known, `--direct-addr` on ping, status or unlock selects direct UDP without public lookup or relay fallback. This also works through an existing routed VPN or subnet router. For IPv6, quote the socket address, for example `peerunlock status homeserver --direct-addr '[fd12:3456::10]:61212'`. Enrollment and the expected server ID are identical on either path. [Server options and examples](NIXOS.md#configure-udp-listeners)
@@ -110,8 +105,8 @@ stdin. An explicit ID is displayed as the first 12 and last 8 lowercase hex digi
 of the authenticated ID, separated by three dots. Both connections use the full pin.
 
 ```text
-$ peerunlock unlock home
-Unlock home
+$ peerunlock unlock homeserver
+Unlock homeserver
 Passphrase:
 Target unlocked.
 ```
@@ -214,10 +209,10 @@ An authenticated `status unavailable` counts as a valid response.
 | Unauthorized client | Reject the request without accepting a secret. |
 | Wrong server identity | Abort; never silently accept the new identity. |
 | No eligible remote unlock request | Exit before prompting if seen at status, or report rejection if eligibility changed during entry. A retired publication can still be visible locally. |
-| Direct connection unavailable | Use encrypted relay fallback when available. |
+| Direct connection unavailable | The default mode can use a relay. Direct-only connections fail without a reachable UDP route. |
 | Local or concurrent remote unlock | Report the observed target or request state. A verified mapping can result from an independent console answer. |
 | Disconnect after submission | Report unlock result unknown; do not automatically resend the passphrase. |
-| Already online (presence enabled) | Report no remote unlock available; do not prompt for a secret. |
+| Already booted | The initrd daemon has stopped. Check normal login independently. |
 | Remote unlocking unavailable | Preserve normal local console unlocking and recovery. |
 
 Use bounded requests, serialized unlock attempts, and request-specific state to
@@ -327,7 +322,7 @@ client, reboot the encrypted server, connect from a separate network, enter a
 passphrase interactively and confirm actual disk unlocking. No dedicated VPN,
 SSH service or key server should be required. Local unlocking remains available.
 
-Build and test authenticated connectivity first, then the unlock protocol, then
-initrd integration. Post-boot presence, stored unlocking keys, iOS support,
+The Android app can save a passphrase with biometric authorization.
+The CLI always requires interactive entry. Post-boot presence, iOS support,
 Termux compatibility, additional discovery providers and alternate transports
 are optional future work. They must not delay the core workflow.

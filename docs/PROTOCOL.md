@@ -7,7 +7,7 @@ implementation scope.
 
 ## Transport and trust
 
-Experimental v0.1.0 requires `X25519MLKEM768` on every end-to-end Iroh
+PeerUnlock requires `X25519MLKEM768` on every end-to-end Iroh
 QUIC/TLS 1.3 application connection, direct or relayed. Both endpoints use
 the non-FIPS AWS-LC provider. A relay carries encrypted peer packets inside
 a separate TLS connection. Classical groups remain available for public relay
@@ -19,7 +19,7 @@ and discovery TLS. There is no classical-only fallback for application traffic.
   negotiation before application stream credit. Relay-enabled endpoints separately
   require Iroh relay protocol V3 or later for relay registration. V3 binds the
   signed challenge to the relay URL.
-- Use matching client and daemon builds. Pre-adoption Ring-based peers cannot
+- Use [matching releases](guides/README.md#matching-releases) or the same development revision. Pre-adoption Ring-based peers cannot
   establish an accepted application connection with hybrid builds. Historical
   builds can also negotiate the same ALPN and interpret result bytes differently.
 - Pairing is an explicit out-of-band exchange of Ed25519 public endpoint identities.
@@ -163,6 +163,10 @@ server. An ID grants no authority.
    no alias lookup, fallback, reconnect or application-level resend.
 4. Accept only an UnlockResult and FIN on this stream. The one request and
    matching response bind the result to the attempt without a result-side ID.
+
+On Android, the app rechecks the request and requires explicit manual
+or biometric approval. The terminal requirements above apply to the CLI.
+[Android storage and device trust](THREAT-MODEL.md#client-devices)
 
 An authorized client may submit directly if it knows the current ID. Status
 observation grants neither a reservation nor authorization. Once writing starts, an unexpected response,

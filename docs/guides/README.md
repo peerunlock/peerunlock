@@ -1,30 +1,52 @@
 # PeerUnlock user guides
 
-PeerUnlock lets you type a LUKS passphrase on your desktop, laptop or Android phone while a NixOS server is waiting at its early-boot disk prompt. **Start with [Your first remote unlock](QUICKSTART.md)** if you have an encrypted server that you can already unlock at its console.
+[Start with your first remote unlock](QUICKSTART.md) if you already unlock
+your encrypted NixOS server at its console. For an existing deployment, pick
+the task you need below.
 
-Command examples assume a POSIX-compatible shell, such as Bash or Zsh.
+The POSIX shell examples assume Bash or a compatible shell.
 
-| To do this | Use this guide |
+| I want to… | Guide |
 | --- | --- |
-| Add PeerUnlock to an existing encrypted boot configuration | [NixOS server setup](NIXOS.md) |
-| Install the desktop CLI | [With Nix](../../README.md#install-with-nix) or from a standalone archive for [Linux](LINUX.md) or [Apple Silicon macOS](MACOS.md) |
-| Install the Android app, enroll a server and unlock | [Android user guide](https://github.com/peerunlock/peerunlock-android) |
-| Pair another server, add or revoke a client, or connect by address | [Managing identities and connections](MANAGING-IDENTITIES.md) |
-| Interpret a message or recover a locked machine | [Troubleshooting](TROUBLESHOOTING.md) |
+| Set up a server | [NixOS server setup](NIXOS.md) |
+| Install just the desktop client | [Nix](../../README.md#install-with-nix) · [Linux archive](LINUX.md) · [Apple Silicon archive](MACOS.md) |
+| Install the Android app | [Verify the signed APK](https://github.com/peerunlock/peerunlock-android#download-and-install) · [Enroll and unlock](https://github.com/peerunlock/peerunlock-android#enroll-and-unlock) |
+| Add another device | [Authorize a client](MANAGING-IDENTITIES.md#authorize-another-client) · [Enroll a server](MANAGING-IDENTITIES.md#add-a-server) |
+| Update or revert an installation | [Upgrade and roll back](UPGRADING.md) |
+| Recover from a failed unlock | [Troubleshooting and local recovery](TROUBLESHOOTING.md) |
+| Respond to a lost device or exposed key | [Revoke or replace an identity](MANAGING-IDENTITIES.md#revoke-or-replace-an-identity) |
+
+## Matching releases
+
+Use this set for a new installation. For an existing server, ask the
+administrator which daemon release is in the **booted** entry.
+
+| Component | Release | What to use |
+| --- | --- | --- |
+| PeerUnlock | [v0.1.3 downloads](https://github.com/peerunlock/peerunlock/releases/tag/v0.1.3) | Desktop CLI and server daemon from the same release |
+| peerunlock-nixos | [v0.1.3 distribution](https://github.com/peerunlock/peerunlock-nixos/tree/v0.1.3) | Prebuilt packages and the matching NixOS module |
+| PeerUnlock Android | [v0.2.2 downloads](https://github.com/peerunlock/peerunlock-android/releases/tag/v0.2.2) | Signed APK with PeerUnlock **0.1.3** built in |
+
+The Android app has its own version number. Match `mobile_library_version`
+in the app release's `build.json` to the daemon. The `peerunlock-mobile`
+archive in the desktop release is for app developers. If your devices use
+different native releases, use the console until you can update them together.
 
 ## Qualified platforms
 
-- **x86_64 NixOS server.** Installed EFI guests with encrypted root and swap and a physical server with encrypted root have completed remote unlock and independent console recovery. The installation guide uses a systemd initrd and stock systemd-boot. Generic Linux daemon installation is deferred.
-- **Linux client.** Standalone x86_64 and aarch64 executables have run natively. ARM64 Linux qualification covers executable and host-side checks. Encrypted boot and physical ARM64 server deployment remain unqualified.
-- **Apple Silicon client.** A standalone client has unlocked a physical NixOS server. Intel Macs are unsupported. Older macOS releases remain unqualified and notarization is deferred.
-- **Android client.** The maintainer enrolled and unlocked two physical servers with the production-signed v0.1.0 app. [Android release](https://github.com/peerunlock/peerunlock-android/releases/tag/v0.1.0)
+- **Server** — x86_64 NixOS with a systemd initrd and one directly backed
+  LUKS2 mapping that asks for a passphrase. The standard guide covers stock
+  EFI systemd-boot with a separate initrd. The optional Limine setup below
+  has a narrower scope. An ARM64 daemon package exists, but ARM64 encrypted
+  boot and generic Linux server installations remain unqualified.
+- **Desktop** — Linux x86_64 and ARM64, or Apple Silicon macOS. Check the
+  [Linux CPU limits](LINUX.md) and [macOS requirements](MACOS.md).
+- **Android** — Android 11 (API 30) or later, `arm64-v8a` or `x86_64`,
+  including for manual passphrase entry.
 
-Match the booted daemon to the desktop CLI or the Android app’s bundled PeerUnlock library (v0.1.2 for Android v0.1.0). For development builds use the same source revision on both machines. The version string alone cannot distinguish historical development builds. [Platform qualification record](../../review/28-qualification-closure.md#platform-qualification-matrix)
+## Advanced setup and security
 
-## Who can see the passphrase?
-
-You pin the server's public identity on your client. The server accepts requests only from clients whose public identities you have authorized. You enter the disk passphrase when you choose to unlock. PeerUnlock needs no LUKS passphrase in its configuration.
-
-By default Iroh uses public services for discovery and connectivity. A connection can go directly between peers or through a public relay. You need neither a personal VPS nor a Tailscale account. Both the status check and the passphrase submission require end-to-end hybrid X25519 and ML-KEM-768 key establishment. Under the documented transport assumptions, a relay cannot decrypt the passphrase. Public services can observe connection metadata or become unavailable.
-
-The endpoints authenticate with Ed25519, a classical signature scheme without post-quantum authentication. A stolen server private identity lets someone impersonate the enrolled server and ask for your passphrase. An authenticated connection cannot prove boot integrity. Unlock only a boot you expect, and keep independent local console recovery available. [Threat model](../THREAT-MODEL.md)
+- [Direct connections without discovery or relays](MANAGING-IDENTITIES.md#connect-to-a-known-address) · [Wi-Fi in early boot](../NIXOS.md#wireless-networking-in-the-initrd)
+- [Encrypted swap](../NIXOS.md#encrypted-root-and-swap) · [Boot notifications](../NIXOS.md#optional-ntfy-boot-notification)
+- [External identities](../NIXOS.md#provision-and-enroll) · [Limine Secure Boot and TPM2 on NixOS 26.11](../NIXOS.md#tpm-backed-runtime-credentials-on-limine)
+- [Security overview](../../README.md#security) · [Threat model](../THREAT-MODEL.md) · [Technical NixOS reference](../NIXOS.md)

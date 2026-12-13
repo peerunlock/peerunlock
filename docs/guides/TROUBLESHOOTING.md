@@ -2,18 +2,57 @@
 
 If you need the server now, use its normal console LUKS prompt. If the new entry cannot boot, select a known-good local recovery entry or use recovery media. Isolate an obsolete or vulnerable initrd from reachable networks before booting it. Keep the passphrase out of command lines, logs and support requests.
 
-## Cannot reach the disk prompt from the laptop
+**Did you already submit a passphrase?** A lost reply, an interrupted app
+or **Unconfirmed** can mean the disk is already open. Inspect the console,
+mapping and normal login independently before deciding whether to try again.
+Never automate a retry. [Desktop unlock results](#interpret-an-unlock-result)
+
+**Lost a device or found an unexpected ID?** Stop and
+[revoke or replace the identity](MANAGING-IDENTITIES.md#revoke-or-replace-an-identity).
+
+## Cannot reach the disk prompt
+
+First check whether normal login works. PeerUnlock stops during boot, so
+**unreachable can mean the server has already started**. If it is still at
+the disk prompt, compare the [client and booted daemon releases](README.md#matching-releases)
+and check the network below. On Android, long-press the server and open
+**Details** for diagnostics.
+
+### Desktop status and errors
 
 | Status or diagnostic | What to check |
 | --- | --- |
 | `unreachable` or `connection or request timed out` | At the server console, confirm it booted the intended generation and is still waiting at the disk prompt. A server that completed boot has stopped PeerUnlock. A timeout alone cannot distinguish that from a powered-off or disconnected host. |
 | `server identity verification failed` | Compare the full ID in `peerunlock list` with the public ID of the protected server source at its console. For a direct connection, check the current stage-1 address and port. Stop on a mismatch. Re-enroll only after independently verifying an intentional replacement. |
 | `unauthorized` | Run `peerunlock id` as the client user. Compare its ID with the authorized peers in the **booted** generation. After an allowlist change, install and boot the rebuilt initrd. |
-| `required peer key exchange X25519MLKEM768 could not be verified` or `invalid or unsupported protocol response` | Check the client build and the daemon selected in the installed boot entry. Use matching releases or development revisions on both machines. |
+| `required peer key exchange X25519MLKEM768 could not be verified` or `invalid or unsupported protocol response` | Check the client build and the daemon selected in the installed boot entry. Use [matching releases](README.md#matching-releases). |
 | `not awaiting unlock` or `passphrase not submitted: no eligible remote unlock request` | The daemon has no request it can accept now. Check locally whether the disk is open, another agent has answered, or the remaining prompt belongs to another device. A previously answered request can still be visible. |
 | `status unavailable` | The daemon cannot report reliable disk status. A networking-only daemon has no configured target. Check the selected mapping and the actual systemd password prompt. |
 
-**No initrd network.** Recover locally first. After logging in, inspect the early portion of this boot's journal:
+### Android status and errors
+
+The age beside a status shows how long the app has observed that status.
+Open **Details** for the time of the last completed check. **Last unlock**
+shows a separate result and age that survive an app restart.
+
+- **Unknown** or **Unreachable** — tap the row to refresh.
+- **Successful** means the volume opened. **Verified** under **Biometric
+  unlocking** means the app previously observed an unlock after submitting
+  that saved passphrase. Check normal boot separately in both cases.
+- **Client authorization failed** — compare the public ID under **Identity**
+  with the allowlist in the booted entry. For **Server identity verification
+  failed**, stop and check the server ID through a trusted channel.
+- **No pending unlock** or **Unlock unavailable** — check the local prompt
+  and the configured target. **Still locked** means another request appeared.
+  Verify the target before a fresh attempt. The app removes a saved passphrase
+  after a new request and offers manual entry.
+- **Network session cleanup failed** — check any uncertain unlock independently
+  first. If the app stalls, force stop PeerUnlock in Android settings and
+  reopen it. Keep the app data intact. [App recovery and biometric settings](https://github.com/peerunlock/peerunlock-android#enroll-and-unlock)
+
+### Check the early boot network
+
+Recover locally first. After logging in, inspect the early portion of this boot's journal.
 
 ```sh
 sudo journalctl -b -o short-monotonic -u systemd-networkd -u systemd-resolved -u peerunlock
@@ -23,7 +62,9 @@ Look for the intended NIC, driver, carrier or Wi-Fi association, DHCP address, r
 
 **Discovery or relay outage.** If the LAN or another routed UDP path works, try `peerunlock ping vault --direct-addr 192.0.2.10:61212` with your pinned alias and the server's actual stage-1 address. Otherwise use the console. Ordinary internet mode needs working discovery and outbound connectivity to the public services. [Direct-address commands](MANAGING-IDENTITIES.md#connect-to-a-known-address)
 
-**Unsupported backend configuration.** Check the target against the actual outer LUKS2 UUID, mapping name, ordinary passphrase request and supported crypttab options. The module can reject settings during a build, and the running backend also checks the helper and live request. Keep local unlocking available for configurations outside this profile. [Supported options and recovery](../NIXOS.md#runtime-option-compatibility-and-recovery)
+### Check the disk configuration
+
+Check the target against the actual outer LUKS2 UUID, mapping name, ordinary passphrase request and supported crypttab options. The module can reject settings during a build, and the running backend also checks the helper and live request. Keep local unlocking available for configurations outside this profile. [Supported options and recovery](../NIXOS.md#runtime-option-compatibility-and-recovery)
 
 ## Interpret an unlock result
 

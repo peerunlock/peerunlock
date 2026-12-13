@@ -1,24 +1,45 @@
 # Managing identities and connections
 
-Each laptop has a private client identity. Each server has a separate private early-boot identity. Two independent decisions control access. The laptop pins the server public ID under a local alias, and the server administrator allows the laptop public ID in the initrd. The LUKS passphrase belongs in neither configuration.
+Give each client its own private identity and each server a separate
+early-boot identity. The server **authorizes** a client public ID. The
+client **pins** the server public ID, saving it for comparison on every
+connection. You need both steps and a [matching release](README.md#matching-releases).
+Discovery cannot verify an ID for you.
 
-## Add a server to a laptop
+## Add a server
 
-On the laptop, `peerunlock id` shows the existing public ID. Run `peerunlock init` once for a new client. On the server, use the daemon's `id` command with the **same source path used at installation**, as shown in [server setup](NIXOS.md#prepare-the-private-identity-and-boot-storage). Exchange the full public IDs by a trusted channel such as the consoles. Discovery cannot verify an ID for you.
+1. Get your existing client public ID with `peerunlock id` or **Identity**
+   on Android. Have the administrator verify it through a trusted channel
+   and [authorize it on the new server](#authorize-another-client).
+2. At the server console, check the daemon's `id` using the
+   [configured identity source](NIXOS.md#prepare-the-private-identity-and-boot-storage).
+   Compare the full public ID with the one you received.
+3. [Enroll the verified server](QUICKSTART.md#3-enroll-the-server-on-the-client)
+   under a new name, such as `backup`. Desktop names start with a lowercase
+   ASCII letter and contain up to 32 lowercase ASCII letters, digits or
+   hyphens. Check the saved ID, then check status at the next disk prompt.
 
-Choose an alias starting with a lowercase ASCII letter, with up to 32 lowercase letters, digits or hyphens in total. Here `vault` and `backup` are example names. At each `read`, paste the corresponding verified public ID and press Enter before continuing.
+To forget `backup`, run `peerunlock unpair backup` or long-press the Android
+row and choose **Remove**. This only changes the local enrollment. The server
+still authorizes that client.
 
-```sh
-read -r server_id
-peerunlock pair vault "$server_id"
-read -r second_server_id
-peerunlock pair backup "$second_server_id"
-peerunlock list
+## Authorize another client
+
+Use the existing client identity or [create one on a new device](QUICKSTART.md#1-install-a-client-and-create-its-identity).
+Verify the new public ID independently. Add it under a distinct label in the
+existing server allowlist. Keep the other clients that should retain access.
+
+```nix
+boot.initrd.services.peerunlock.authorizedPeers = {
+  laptop = "FIRST_CLIENT_PUBLIC_ID";
+  phone = "SECOND_CLIENT_PUBLIC_ID";
+};
 ```
 
-Each `pair` changes only the local pins. A different ID for an existing alias requires explicit removal. To forget the local pin for `backup`, run `peerunlock unpair backup`. The server still has its own client allowlist.
-
-The client private file is `$XDG_CONFIG_HOME/peerunlock/identity.key`, falling back to `$HOME/.config/peerunlock/identity.key`. The local pin table is `enrollment/servers.tsv` under the same PeerUnlock directory. Use `--identity-file PATH` to select a different private file and `--enrollment-dir DIR` to select a different pin directory. Changing the private file alone keeps the same pins. [Ownership, modes and backup](../IDENTITIES.md)
+Replace both placeholders with the verified IDs. [Install the boot entry](NIXOS.md#install-the-boot-entry)
+and [enroll the server on the new device](QUICKSTART.md#3-enroll-the-server-on-the-client).
+At the next boot into that entry, confirm the new client sees `awaiting unlock`
+while the console is waiting for the passphrase.
 
 ## Check a server or unlock it
 
@@ -32,6 +53,55 @@ The client private file is `$XDG_CONFIG_HOME/peerunlock/identity.key`, falling b
 
 Run `unlock` only for a boot you expect. A status check reserves no request. The client establishes a fresh authenticated connection to the same pinned identity for submission. A route shown for status can change. For the result and how to check that normal boot finished, see [the quickstart](QUICKSTART.md#test-recovery-then-try-a-remote-boot).
 
+## Revoke or replace an identity
+
+**Stop remote unlocks on an unexpected identity change.** Use a trusted
+console and verify what changed before sending another passphrase.
+
+### Lost or compromised client
+
+1. Remove its public ID from **every** affected server. If necessary,
+   [authorize a replacement](#authorize-another-client) with a fresh identity
+   on a trusted device. The enabled module requires at least one client.
+   [Disable PeerUnlock](NIXOS.md#disable-peerunlock) to remove all access.
+2. [Install and boot the revised entry](NIXOS.md#install-the-boot-entry).
+   Check the deployed allowlist against the remaining verified IDs.
+   A rebuild cannot change a running initrd.
+3. [Restrict older copies](#secure-old-boot-entries) on each server.
+   Revocation cannot invalidate a disk passphrase. If it may have been
+   exposed, including through a compromised phone with a saved credential,
+   follow your local LUKS passphrase-change procedure for every affected volume.
+
+For a new identity on the same trusted desktop, select a fresh protected file
+with `peerunlock --identity-file "$HOME/.config/peerunlock/replacement.key" init`.
+Use that `--identity-file` with all subsequent commands. The existing server
+pins remain in place. On Android, clearing data or uninstalling destroys
+local enrollment. Revoke the old ID even if you cannot access it on the phone.
+
+### Lost or compromised server identity
+
+1. On the trusted server, [provision a new identity](NIXOS.md#prepare-the-private-identity-and-boot-storage)
+   at a **new protected filename**. Update `identityFile` or replace the
+   [external credential](../NIXOS.md#provision-and-enroll). If boot media
+   was exposed, address that exposure before installing the replacement.
+2. Install and boot the new entry, verify local recovery and
+   [secure old boot entries](#secure-old-boot-entries). Verify the new public
+   ID at the console and share it through a trusted channel.
+3. On **every desktop**, run `peerunlock unpair vault` for the affected
+   alias and [pair the verified replacement](QUICKSTART.md#3-enroll-the-server-on-the-client).
+   On **Android**, long-press the row, choose **Details**, edit the public ID
+   and tap **Save**. Compare the old and new IDs before choosing **Replace ID**.
+   This removes the saved passphrase. Confirm each new pin before using it.
+4. If a passphrase might have reached an impersonator, treat it as exposed.
+   Change it locally on all affected volumes and keep independent recovery.
+
+### Secure old boot entries
+
+Retire or restrict older generations, EFI partition copies and backups that
+retain a revoked allowlist or private identity. Keep a tested local recovery
+path. Some generations still need their original protected source file during
+installation. [Rotation and retention details](../NIXOS.md#rejected-installations-and-rotation)
+
 ## Connect to a known address
 
 When you know the server's numeric **initrd** IP and UDP port, supply them to any of the three network commands. Replace the documentation address below with the address assigned in stage 1 and adjust the default port if needed. A reachable direct UDP route in both directions is required.
@@ -42,25 +112,16 @@ peerunlock status vault --direct-addr 192.0.2.10:61212
 peerunlock unlock vault --direct-addr 192.0.2.10:61212
 ```
 
-This uses the same pin, with public lookup and relay fallback disabled for that invocation. Quote an IPv6 socket address, for example `'[2001:db8::10]:61212'`. The default server also accepts direct connections. An administrator who configures `directOnly = true;` on the server must supply a reachable address to clients. [Listener options](../NIXOS.md#configure-udp-listeners)
+On Android, open **Details → Advanced settings**, enter the numeric address
+and port, then save. Clear the address to restore discovery and relay support.
 
-## Authorize another laptop
+The CLI uses the same pin, with public lookup and relay fallback disabled for that invocation. Quote an IPv6 socket address, for example `'[2001:db8::10]:61212'`. The default server also accepts direct connections. An administrator who configures `directOnly = true;` on the server must supply a reachable address to clients. [Listener options](../NIXOS.md#configure-udp-listeners)
 
-On the new laptop, create its own identity and enroll the server. Verify the new client's public ID independently. Add a distinct label alongside the first in the server configuration. Substitute each laptop's actual verified public ID for its placeholder.
+## Desktop identity files
 
-```nix
-boot.initrd.services.peerunlock.authorizedPeers = {
-  laptop = "FIRST_CLIENT_PUBLIC_ID";
-  spare = "SECOND_CLIENT_PUBLIC_ID";
-};
-```
-
-Rebuild and install the boot entry. The revised list takes effect when the server boots that initrd. Check the new laptop with `peerunlock ping vault` at the next disk prompt. [Install the boot entry](NIXOS.md#install-the-boot-entry)
-
-## Revoke or replace an identity
-
-- **Lost or compromised client.** Remove that client's entry from every affected server. For a replacement, create a fresh identity on a trusted laptop, verify its public ID and authorize it there. The enabled module needs at least one authorized client. Disable PeerUnlock if all access should be removed. Install and boot the revised configuration on each server. If replacing a key on the same trusted laptop, choose a fresh file, for example `peerunlock --identity-file "$HOME/.config/peerunlock/replacement.key" init`. Use that same `--identity-file` on subsequent `id`, `ping`, `status` and `unlock` commands.
-- **Old boot generations.** A rebuild cannot revoke a client on a running old initrd, another bootable generation or a restored copy. Identify and retire or restrict entries, ESP copies and backups carrying the old allowlist. Keep a tested console recovery path throughout. Local `unpair` takes effect immediately on that laptop only.
-- **Lost or compromised server identity.** Suspend remote submissions and use the local console. Generate a new dedicated seed on the trusted server using the [provisioning procedure](NIXOS.md#prepare-the-private-identity-and-boot-storage) with a **new protected filename**. Update `identityFile`, install and boot the new generation, and address copies holding the old seed. At the console verify the replacement public ID. On **every** laptop remove the old alias with `peerunlock unpair vault`, then run `read -r replacement_server_id`, paste the newly verified public ID and press Enter. Pair with `peerunlock pair vault "$replacement_server_id"` and check the pin with `peerunlock list`. If a passphrase may have been sent to an impersonator, treat it as exposed and use your local LUKS recovery and passphrase-change procedure.
-
-An unexpected identity change is a reason to stop and check the server in person or via a trusted administrator. [Provisioning and rotation details](../NIXOS.md#rejected-installations-and-rotation)
+The client private file is `$XDG_CONFIG_HOME/peerunlock/identity.key`, falling
+back to `$HOME/.config/peerunlock/identity.key`. The local pin table is
+`enrollment/servers.tsv` under the same PeerUnlock directory. Use
+`--identity-file PATH` for a different private file and `--enrollment-dir DIR`
+for a different pin directory. Protect the files and any backups.
+[Ownership, modes and backup](../IDENTITIES.md)

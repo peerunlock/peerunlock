@@ -17,30 +17,9 @@ its LUKS passphrase and let it finish booting.
 
 ## Current priorities
 
-**PeerUnlock v0.1.3 is in preparation.** The native release includes joinable
-client shutdown and Iroh and Noq 1.7.0. Review 53 will cover Android adoption,
-including handling failed shutdown and testing on devices.
-[Release notes](docs/releases/v0.1.3.md) · [Review 52](review/52-v0.1.3-release.md)
-
-**PeerUnlock Android v0.1.0 is released.** The maintainer installed the
-production-signed APK on their primary phone, enrolled two physical NixOS
-servers and unlocked both. The app uses the shared PeerUnlock v0.1.2 client.
-[Android release](https://github.com/peerunlock/peerunlock-android/releases/tag/v0.1.0) · [PeerUnlock v0.1.2 release](https://github.com/peerunlock/peerunlock/releases/tag/v0.1.2)
-
-**Review 40 is accepted.** The maintainer’s mobile archive build and root
-flake checks passed. On a physical Android device the application completed
-authenticated status and remote LUKS unlocking over Wi-Fi and cellular
-against the lab. [Shared client and binding](review/40-mobile-client-library.md)
-
-**Review 37 is closed.** The official distribution flake is the recommended
-Nix interface for published releases. The maintainer migrated an existing
-NixOS client and physical server to the distribution flake and confirmed
-normal operation after both remote unlock and independent console unlock.
-[Installation](README.md#install-with-nix) · [Review 37 closure](review/37-binary-distribution.md#final-closure)
-
-**Review 38 is closed.** The maintainer qualified optional TPM2 + PCR 7 runtime credentials for the PeerUnlock identity and Wi-Fi configuration on NixOS 26.11 with Limine Secure Boot. Repeated remote LUKS unlocks and independent console unlocking succeeded. The same encrypted blobs worked across multiple signed generation updates without resealing. [Deployment guide](docs/NIXOS.md#tpm-backed-runtime-credentials-on-limine) · [Hardware evidence and limits](review/38-tpm-runtime-credentials.md#maintainer-confirmed-deployment)
-
-**Review 39 is closed.** The maintainer confirmed ntfy delivery from the initrd on two physical NixOS servers. One used a TPM-encrypted notification credential. The second used stock systemd-boot and an ordinary initrd secret that curl read directly. [NixOS recipes](docs/NIXOS.md#optional-ntfy-boot-notification) · [Confirmed results](review/39-boot-notifications.md#maintainer-confirmed-results)
+The desktop CLI, NixOS integration and Android app are released.
+See [matching releases and supported configurations](docs/guides/README.md)
+for deployment and [release notes](docs/releases/) for individual changes.
 
 The following priorities guide development across future releases. The
 [design principles](docs/PRINCIPLES.md) apply to all of them.
@@ -65,6 +44,14 @@ The following priorities guide development across future releases. The
   Kotlin bindings. The Android application owns storage, enrollment, UI and
   device qualification. iOS remains future work.
   [Client library and archive](review/40-mobile-client-library.md)
+
+## Deployment and release records
+
+- [Native release](review/52-v0.1.3-release.md) · [Shared Android client and device tests](review/40-mobile-client-library.md) · [Nix distribution migration](review/37-binary-distribution.md#final-closure)
+- [Limine Secure Boot and TPM2 credentials](review/38-tpm-runtime-credentials.md#maintainer-confirmed-deployment) · [Early-boot notifications](review/39-boot-notifications.md#maintainer-confirmed-results)
+- The maintainer used the signed [Android v0.1.0 APK](https://github.com/peerunlock/peerunlock-android/releases/tag/v0.1.0)
+  with its bundled PeerUnlock v0.1.2 client to enroll and unlock two physical NixOS servers.
+- [All engineering reviews](review/)
 
 ## MVP
 
@@ -232,12 +219,12 @@ module from the matching application release. [Distribution repository](https://
 
 | Platform | Priority |
 | --- | --- |
-| NixOS (systemd initrd) | Initial server target |
+| NixOS (systemd initrd) | Qualified on x86_64 within the [server requirements](docs/guides/NIXOS.md) |
 | Linux CLI and daemon | Both static musl programs qualified natively on x86_64 and aarch64. ARM64 Linux encrypted boot and physical-server qualification remain outstanding. |
 | Apple Silicon macOS CLI | Standalone native CLI qualified on hosted Apple Silicon and a physical Apple Silicon laptop. Intel macOS is outside scope. |
 | Windows CLI | Future work |
 | Android via Termux | Possible best-effort use case |
-| Native Android client | Native libraries target API 28 on arm64-v8a and x86_64. Check the app release for its Android requirements. The production-signed v0.1.0 APK unlocked two physical servers. |
+| Native Android client | The [official app](https://github.com/peerunlock/peerunlock-android) requires Android 11 (API 30) or later on arm64-v8a or x86_64. API 28 applies only to the native library. |
 | Native iOS client | Future work |
 | Other Linux initramfs integrations | Future work |
 
@@ -254,8 +241,8 @@ practical, but do not let additional platforms complicate the existing clients.
   retirement. Defer progressive retries, adaptive polling, further discovery
   latency optimization and native phase reporting indefinitely unless actual
   use demonstrates a need. [Latency investigation](review/51-connection-latency.md)
-- Explore optional secure passphrase storage on Android with user authentication
-  and explicit approval for each unlock. The released app uses manual entry.
+- Maintain manual entry and optional biometric unlocking in the Android app.
+  Both paths require explicit approval for each unlock.
 - Add QR-based enrollment with independent verification of the server identity.
 - Explore Android notification integration. An alert must leave the decision
   to unlock with the operator.

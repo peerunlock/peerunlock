@@ -1,41 +1,35 @@
 # NixOS systemd initrd integration
 
-PeerUnlock adds one optional password agent to an existing LUKS2 configuration. The isolated x86_64 Linux EFI fixture used NixOS `27.05pre-git (Axolotl)`, systemd 262.2 and stock systemd-boot 262.2 from nixpkgs `78cc855faf4382e44b781c23bf9f456b924ef0e2`. This revision always uses systemd in stage 1 and has removed `boot.initrd.systemd.enable`. The maintainer separately confirmed a comprehensive pass on published NixOS 26.11. Its exact revisions and guest versions are outstanding. [Baseline results](../review/05-encrypted-boot.md#nixpkgs-baselines)
+PeerUnlock adds one optional password agent to an existing LUKS2 configuration.
+Start with [NixOS server setup](guides/NIXOS.md) for the published module
+and prebuilt daemon. This reference covers the systemd initrd (stage 1).
+The normal system takes over at switch-root (stage 2).
 
-On the locked baseline the maintainer qualified runtime secondary volumes, the module/image check and installed EFI boots. The two single-entry remote boots and the boot after incorrect-passphrase renewal returned exit 0. On the link-loss boot the driver disconnected the NIC when the local request was retired. The client exited 5 with an unknown outcome. The guest independently verified root mounted and swap active. The maintainer reported that local recovery reached `multi-user.target` with one console entry when the initrd identity was absent or malformed, when the backend failed, and when the network was disconnected. [Installed-boot qualification record](../review/05-encrypted-boot.md)
+- [Storage and encrypted swap](#configure-one-target) · [Wi-Fi](#wireless-networking-in-the-initrd) · [UDP listeners](#configure-udp-listeners)
+- [Identity sources](#provision-and-enroll) · [Limine Secure Boot and TPM2](#tpm-backed-runtime-credentials-on-limine) · [Boot notifications](#optional-ntfy-boot-notification)
+- [Package overrides and backend restrictions](#runtime-option-compatibility-and-recovery) · [Installation and rotation](#installation-and-rotation) · [Qualification history](#qualification-history)
 
-Those boot results predate the SEC-001 provisioning change. The maintainer qualified the corrected `identityFile` appender on the locked baseline with a fresh lab installation, an independent local console unlock and a production-network unlock. [SEC-001 closure record](../review/08-sec-001-provisioning.md)
-
-A separate physical deployment before hybrid adoption demonstrated wireless initrd networking, remote unlocking and disconnected console recovery on one x86_64 NixOS 26.05 configuration with stock systemd-boot. It used the module's `package` override to select the static daemon built against PeerUnlock's locked Nixpkgs input. [Physical qualification record](../review/23-physical-deployment.md)
-
-Pre-release development protocols are unstable. Deploy the client and rebuild the intended boot generation from the same PeerUnlock revision. Both static Linux executables embed the transport. After a transport security update, install the rebuilt client and boot the rebuilt initrd. Retained generations can still start the vulnerable listener on the network, including when the operator unlocks at the console. Use the independent console for historical generations, even if both binaries advertise `peerunlock/1`. Isolate a vulnerable rollback generation from reachable networks before booting it. The installed qualification fixture builds its prior and current generations with the same daemon, boots the retained entry after a failed publication, then boots the repaired generation.
-
-A hybrid client rejects the classical handshake of a pre-adoption Ring-based
-daemon before sending an application request. A hybrid daemon denies a
-pre-adoption client stream credit. The enrolled Ed25519 identities continue
-to identify the peers across the upgrade. [Transport contract](PROTOCOL.md#transport-and-trust)
+Match the [client and booted daemon releases](guides/README.md#matching-releases).
+For [development builds](../CONTRIBUTING.md#build-from-source) use the same
+application revision. Both static Linux executables embed the transport.
+After a security update, replace both and boot the rebuilt initrd. Isolate
+obsolete rollback generations from reachable networks before booting them,
+even for console recovery. [Upgrade and rollback](guides/UPGRADING.md)
 
 ## Configure one target
 
-For a published release, pin `github:peerunlock/peerunlock-nixos` to the client's distribution tag and import `peerunlockDist.nixosModules.default`. The installation guide gives the host flake configuration for releases and source builds. [Import the module](guides/NIXOS.md#import-the-module)
-
-The service is disabled by default. The following example enables it on an **ordinary separate initrd installed by NixOS systemd-boot**.
-
-```nix
-boot.initrd.services.peerunlock = {
-  enable = true;
-  target = "cryptroot";
-  identityFile = "/etc/peerunlock/identity";
-  authorizedPeers = {
-    laptop = "<verified 64-character lowercase hex public ID>";
-    spare = "<independently verified second client ID>";
-  };
-};
-```
+The service is disabled by default. [Import the module](guides/NIXOS.md#import-the-module)
+and [select the root mapping and authorized client IDs](guides/NIXOS.md#select-the-target-and-authorize-the-client).
+The `target` name must match `[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}`.
 
 Use the existing attribute name in `boot.initrd.luks.devices`. Its `device` must be `/dev/disk/by-uuid/<uuid>` or `UUID=<uuid>` with a canonical lowercase UUID. Only one configured mapping may select that UUID. PeerUnlock checks the primary LUKS2 header at startup and the directly backed mapping at observation. A label, PARTUUID, guessed UUID, detached header or custom key acquisition needs a different integration. Keep the normal console password agent enabled. The module does not edit crypttab.
 
-For a previously installed encrypted root and encrypted swap sharing a passphrase, the fixture uses ordinary NixOS settings of this form. Substitute the actual LUKS UUIDs from the two outer devices. The root filesystem, swap signature and a single ordinary passphrase slot on each disposable volume are prepared during installation.
+### Encrypted root and swap
+
+This example assumes ext4 on `cryptroot` and a separate `cryptswap`, both
+already configured with the same LUKS2 passphrase. Substitute the two outer
+LUKS UUIDs. The [systemd cache](SYSTEMD.md#cache-policy) can temporarily retain
+even an incorrect passphrase and make it available to other configured volumes.
 
 ```nix
 boot.loader.systemd-boot.enable = true;
@@ -63,6 +57,8 @@ boot.initrd.systemd.services."systemd-cryptsetup@cryptswap" = {
 ```
 
 This keeps the console on the root prompt across incorrect attempts. After root opens, systemd can reuse the cached passphrase for swap. The installed-boot result covers this root-first ordering. The separate `unlock-cache` runtime test exercises concurrent requests on secondary disks. The client submits to root only and reports only the state of that mapping.
+
+## Early networking
 
 Configure the intended NIC, driver, routes and addressing through the host's existing `boot.initrd.systemd.network` settings. Enable stage-1 networkd explicitly. Public discovery uses stage-1 resolved (the pinned networkd default). Public discovery and relay operation need working DNS, a clock suitable for TLS and outbound reachability to the public services. In that mode the service applies the existing resolved tmpfiles rule for `/etc/resolv.conf` without waiting for all local filesystems. PeerUnlock does not configure DHCP, interfaces, firewall rules or port forwarding. The default N0 preset uses the embedded WebPKI trust roots in the locked Iroh relay library for its TLS configuration, including the HTTPS publisher and resolver. No separately copied OS CA bundle is needed for that preset.
 
@@ -103,15 +99,12 @@ The dual wildcard pair can operate on IPv4 alone if the kernel lacks IPv6. All r
 
 ## Provision and enroll
 
-Generate each identity once. On the provisioning host, outside Git, use a protected directory with trusted ancestry. For the appended-file example:
-
-```sh
-sudo install -d -m 0700 /etc/peerunlock
-sudo peerunlockd --identity-file /etc/peerunlock/identity init
-sudo peerunlockd --identity-file /etc/peerunlock/identity id
-```
-
-The private file is a 32-byte raw seed. Preserve root ownership and mode 0400 or 0600, including when transferring it over a trusted provisioning channel. Keep a protected backup. The two commands print only the public ID on stdout. On each client, run `peerunlock init` once, obtain its ID with `peerunlock id`, and verify the public IDs out of band in both directions. Enroll the verified server with `peerunlock pair homeserver <server-public-id>`. Only public client IDs belong in `authorizedPeers`. The module checks their canonical spelling and uniqueness. The daemon parses each as an Iroh endpoint ID before serving. [Identity format and rotation](IDENTITIES.md)
+[Prepare the server identity and protect boot storage](guides/NIXOS.md#prepare-the-private-identity-and-boot-storage)
+using the selected daemon and the actual protected source filename. For
+external provisioning use the [same 32-byte seed format](IDENTITIES.md)
+and keep a protected backup. [Verify both public IDs](guides/QUICKSTART.md#set-up-the-two-machines).
+The module checks client IDs for canonical spelling and uniqueness. The
+daemon parses each as an Iroh endpoint ID before serving.
 
 Choose **exactly one** identity source. The installed encrypted-boot test exercises `identityFile`. For `runtimeIdentityFile`, the module/image check validates the unit configuration and inspects the built initrd. The direct-boot smoke fixture exercised a disposable systemd-supplied credential on x86_64-linux. The maintainer also qualified a TPM-backed runtime identity on a NixOS 26.11 host with Limine Secure Boot. [Smoke fixture and acceptance](../review/16-quick-qualification.md)
 
@@ -151,7 +144,7 @@ The maintainer qualified this optional configuration on NixOS 26.11 with Limine 
 
 **Provision on the trusted target.** Boot through the signed Limine loader with its configuration digest enrolled. Check Secure Boot enforcement and the expected signing authorities in the firmware event log. `systemd-analyze pcrs 7` shows the current measurement. The running host and the initrd credential consumers need the same PCR 7 value. [PCR inspection](https://github.com/systemd/systemd/blob/v262.2/man/systemd-analyze.xml#L1068-L1090)
 
-Keep the dedicated 32-byte seed and optional complete supplicant configuration in a root-private directory on encrypted storage outside the flake. The example uses `/etc/peerunlock-private/`. For a new seed, use the identity initialization and public ID verification procedure above with the filename `server.seed` in that directory.
+Keep the dedicated 32-byte seed and optional complete supplicant configuration in a root-private directory on encrypted storage outside the flake. The example uses `/etc/peerunlock-private/`. For a new seed, adapt the [initialization and public ID commands](guides/NIXOS.md#prepare-the-private-identity-and-boot-storage) to that private directory and the filename `server.seed`. Skip the append configuration.
 
 For migration, use source paths disjoint from any retained plaintext appender. **Encryption cannot undo previous plaintext exposure.** If an old initrd, ESP copy or backup may have exposed either secret, rotate it. Verify and re-enroll a replacement server ID on each client and revoke an exposed Wi-Fi credential on the network. [Historical appender migration](#upgrading-from-the-historical-appender)
 
@@ -356,6 +349,22 @@ For an update, build and run the module check first. For an isolated test config
 
 To revoke one client, remove its label and rebuild the boot entries. Other verified IDs remain authorized. To rotate a server, provision a new dedicated identity at a new protected path and explicitly verify and re-enroll the new public ID on every client. Keep protected source files needed by corrected generations, subject to the historical-appender migration above. Older boot entries, initrd copies and backups can retain old identities and allowlists. Retire or restrict those copies as part of revocation while retaining a tested local recovery path.
 
+## Qualification history
+
+The isolated x86_64 Linux EFI fixture used NixOS `27.05pre-git (Axolotl)`, systemd 262.2 and stock systemd-boot 262.2 from nixpkgs `78cc855faf4382e44b781c23bf9f456b924ef0e2`. This revision always uses systemd in stage 1 and has removed `boot.initrd.systemd.enable`. The maintainer separately confirmed a comprehensive pass on published NixOS 26.11. Its exact revisions and guest versions are outstanding. [Baseline results](../review/05-encrypted-boot.md#nixpkgs-baselines)
+
+On the locked baseline the maintainer qualified runtime secondary volumes, the module/image check and installed EFI boots. The two single-entry remote boots and the boot after incorrect-passphrase renewal returned exit 0. On the link-loss boot the driver disconnected the NIC when the local request was retired. The client exited 5 with an unknown outcome. The guest independently verified root mounted and swap active. The maintainer reported that local recovery reached `multi-user.target` with one console entry when the initrd identity was absent or malformed, when the backend failed, and when the network was disconnected. [Installed-boot qualification record](../review/05-encrypted-boot.md)
+
+Those boot results predate the SEC-001 provisioning change. The maintainer qualified the corrected `identityFile` appender on the locked baseline with a fresh lab installation, an independent local console unlock and a production-network unlock. [SEC-001 closure record](../review/08-sec-001-provisioning.md)
+
+A separate physical deployment before hybrid adoption demonstrated wireless initrd networking, remote unlocking and disconnected console recovery on one x86_64 NixOS 26.05 configuration with stock systemd-boot. It used the module's `package` override to select the static daemon built against PeerUnlock's locked Nixpkgs input. [Physical qualification record](../review/23-physical-deployment.md)
+
+The installed qualification fixture builds its prior and current generations with the same daemon, boots the retained entry after a failed publication, then boots the repaired generation.
+
+A hybrid client rejects the classical handshake of a pre-adoption Ring-based
+daemon before sending an application request. A hybrid daemon denies a
+pre-adoption client stream credit. The enrolled Ed25519 identities continue
+to identify the peers across the upgrade. [Transport contract](PROTOCOL.md#transport-and-trust)
 
 ## Separate production-network acceptance
 

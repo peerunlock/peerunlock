@@ -1,54 +1,93 @@
 # Your first remote unlock
 
-Allow for two reboots with someone at the server console. You need an x86_64 NixOS server with a working LUKS2 root passphrase, a systemd initrd, stock EFI systemd-boot with a separate initrd, and a client (Linux, Apple Silicon macOS or Android). Have your normal console recovery credentials and a known-good boot entry available. Verify a local console unlock before changing the server.
+Start with an [eligible server and client](README.md#qualified-platforms).
+For a new server setup, allow two reboots with someone at the console.
+**Before changing anything**, unlock locally and keep a known-good boot
+entry, recovery media and independent LUKS recovery credentials available.
 
-Command examples assume a POSIX-compatible shell, such as Bash or Zsh.
+If someone else manages the server, do steps 1 and 3 on your device and ask
+the administrator to do step 2 and arrange a test boot. Use a trusted channel
+to compare the full public IDs in both directions, for example by reading them
+directly from each device. Share only public IDs (64 lowercase hexadecimal
+characters) for enrollment. Never send a private identity or passphrase to
+the other person.
 
 ## Set up the two machines
 
-1. **On Android**, install the signed APK and create your identity using the [Android guide](https://github.com/peerunlock/peerunlock-android). Match the server to the app’s bundled native library. Android v0.1.0 and v0.2.1 require PeerUnlock v0.1.2.
+### 1. Install a client and create its identity
 
-   **On desktop**, use the same release as the server. With Nix, install the published client from `github:peerunlock/peerunlock-nixos` at the same distribution tag (such as `v0.1.2`) that you will use for the server module. For development, build both peers from the same application revision. [Nix installation](../../README.md#install-with-nix) · [Standalone Linux client](LINUX.md) · [Standalone Apple Silicon client](MACOS.md)
+Choose [matching releases](README.md#matching-releases). Each client needs
+its own identity. Reuse it when adding another server.
 
-   As the user who will unlock the server, create a persistent identity once. To display its public ID again, run the second command.
+**Desktop** — install with [Nix](../../README.md#install-with-nix) or a
+standalone archive for [Linux](LINUX.md) or [Apple Silicon macOS](MACOS.md).
+In Bash or Zsh, as the user who will unlock the server, run `peerunlock init`
+once. Run `peerunlock id` to display the same public ID again.
 
-   ```sh
-   peerunlock init
-   peerunlock id
-   ```
+**Android** — [verify and install the signed APK](https://github.com/peerunlock/peerunlock-android#download-and-install)
+from the matching app release. Open **Identity**, tap **Create identity** once,
+then **Copy public ID**.
 
-2. **At the server**, follow [NixOS server setup](NIXOS.md) through installing the boot entry. Generate a separate server identity there. Put the client’s verified public ID in `boot.initrd.services.peerunlock.authorizedPeers`. Verify the full IDs in both directions, for example by comparing the IDs at the server console and on the client device. Only the public IDs (64 lowercase hex characters) travel between machines.
+### 2. Authorize the client on the server
 
-3. **On Android**, use **Add server** to pin the verified server public ID. **On desktop**, choose a local name such as `vault`. Run the first line, paste the full public server ID and press Enter, then run the remaining commands.
+Follow [NixOS server setup](NIXOS.md) through installing the boot entry.
+The server gets its own identity. Add the verified **client** public ID to
+the allowlist and give the **server** public ID to the client user.
+For a configured server, [add the client](MANAGING-IDENTITIES.md#authorize-another-client)
+without creating another server identity.
 
-   ```sh
-   read -r server_id
-   peerunlock pair vault "$server_id"
-   peerunlock list
-   ```
+### 3. Enroll the server on the client
 
-   Check that the row for `vault` has the ID you verified. Pairing works offline.
+Verify the server public ID at the console or with the administrator.
+Save it under a local name such as `vault`. This lets the client check the
+server's identity every time it connects.
+
+**Desktop** — run `read -r server_id`, paste the verified public ID and
+press Enter. Then save the ID and list the enrolled servers.
+
+```sh
+peerunlock pair vault "$server_id"
+peerunlock list
+```
+
+**Android** — tap **Add server**, enter the name and verified public ID,
+leave the direct address blank for normal internet access and tap **Save**.
+
+Check the saved name and ID in `peerunlock list` or in the app (long-press
+the row, then tap **Details**). Saving the ID works offline. The server
+will only answer an authorized client while the early boot service is running.
 
 ## Test recovery, then try a remote boot
 
-1. **Boot the new generation once with the server network disconnected.** Use the ordinary console LUKS prompt and confirm that the installed system comes up. If local recovery fails, use your known-good entry or recovery media and correct the configuration before continuing.
-2. Restore networking. From the running server, run `sudo systemctl reboot` and boot the same generation again. Leave the local disk prompt unanswered. The PeerUnlock service runs in this early boot environment.
-3. **On Android**, refresh the server list and select the server marked **Awaiting unlock**. Follow the [app’s unlock instructions](https://github.com/peerunlock/peerunlock-android#enroll-and-unlock), then confirm boot in step 5. **On desktop**, check connectivity and the disk request.
+1. **Disconnect the server's network and boot the new entry.** Unlock at
+   the normal console prompt and confirm the system starts. If that fails,
+   use your known-good entry or recovery media. Fix local recovery before
+   continuing.
+2. Reconnect the network and reboot into the same entry. Leave the console
+   disk prompt unanswered. Allow time for networking to start.
+3. **Check the server and approve one unlock** using the instructions below.
+   Stop if you see an unexpected server or boot.
+4. **Check normal boot independently.** Log in at the console and confirm
+   that `findmnt -no SOURCE,FSTYPE,OPTIONS /` shows the expected root mounted
+   read-write. Check `cat /proc/swaps` for any configured swap and confirm
+   `systemctl is-active multi-user.target` prints `active`.
 
-   ```sh
-   peerunlock ping vault
-   peerunlock status vault
-   ```
+## Unlock when the server restarts
 
-   Look for `Received Pong.` and then a row with `awaiting unlock`. The path can be `direct` or `relay`. If the first check times out, allow time for initrd networking to come up. If there is still no answer, use [troubleshooting](TROUBLESHOOTING.md).
+**Desktop** — run `peerunlock status vault`. When you see `awaiting unlock`,
+run `peerunlock unlock vault` in a foreground terminal. Check the displayed
+name, type the LUKS passphrase at the hidden prompt and press Enter once.
+Ctrl-C cancels during entry.
 
-4. **On desktop**, in a foreground terminal run `peerunlock unlock vault`. Check the displayed target before typing. The terminal hides input at the `Passphrase:` prompt. Enter the server's LUKS passphrase and press Enter once. Ctrl-C cancels during entry. If the outcome is uncertain, inspect the server independently before deciding on another attempt.
-5. **Confirm the boot at the server.** `Target unlocked.` means the daemon observed the configured mapping open. Another agent could have opened it, and more boot steps can still fail. Log in through the normal console and check the mounted root, the expected swap if configured, and the boot target.
+**Android** — pull down to refresh. Tap the **Awaiting unlock** row with
+the arrow. Check the server, enter the passphrase and tap **Unlock**.
+On eligible phones, **Unlock and save** enables [biometric unlocking](https://github.com/peerunlock/peerunlock-android#enroll-and-unlock).
+The app encrypts the saved passphrase. Any eligible strong biometric
+enrolled on the phone can authorize its use. Each unlock still needs
+approval. Keep a separate way to enter the passphrase.
 
-   ```sh
-   findmnt -no SOURCE,FSTYPE,OPTIONS /
-   cat /proc/swaps
-   systemctl is-active multi-user.target
-   ```
-
-   For the root/swap example, look for the configured root mapping mounted read-write, active encrypted swap, and `active` for the target. The initrd daemon stops before the normal system takes over. If the machine is still waiting for a passphrase, its console prompt remains available.
+`Target unlocked.` or a **Successful** result means the server observed
+the configured volume open. Someone at the console could have opened it.
+Check normal login separately. **If the result is uncertain, inspect the
+server independently before any retry.** An unreachable server may already
+have finished booting. [Troubleshooting and recovery](TROUBLESHOOTING.md)

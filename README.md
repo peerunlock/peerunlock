@@ -9,9 +9,14 @@
 
 When a server restarts, you can check its status and enter its disk passphrase
 from the desktop CLI or an enrolled Android phone before remote login is available.
+Every unlock requires your approval. On eligible Android devices, you can
+[use biometrics](https://github.com/peerunlock/peerunlock-android#enroll-and-unlock)
+to authorize each use of a saved passphrase.
 The ordinary console prompt stays available if the network is down.
 
-**[Desktop releases](https://github.com/peerunlock/peerunlock/releases) · [Android app](https://github.com/peerunlock/peerunlock-android) · [Android releases](https://github.com/peerunlock/peerunlock-android/releases) · [Quickstart](docs/guides/QUICKSTART.md)**
+**[Quickstart](docs/guides/QUICKSTART.md) · [Desktop downloads](https://github.com/peerunlock/peerunlock/releases) · [Android app](https://github.com/peerunlock/peerunlock-android) · [Android downloads](https://github.com/peerunlock/peerunlock-android/releases)**
+
+[NixOS server setup](docs/guides/NIXOS.md) · [Desktop installation](#install-and-configure) · [Security](#security) · [Troubleshooting](docs/guides/TROUBLESHOOTING.md) · [All guides](docs/guides/README.md)
 
 ## Unlock with the desktop CLI
 
@@ -28,61 +33,58 @@ Target unlocked.
 ```
 
 The terminal hides what you type. `Target unlocked.` means the daemon observed
-the configured disk open. Boot can still fail later. If the result is uncertain,
-PeerUnlock reports that and never automatically resends the passphrase.
+the configured disk open. Check boot completion separately. An unreachable
+server may already have finished booting. If delivery or the result is
+uncertain, inspect the server independently before trying again. PeerUnlock
+never automatically resends the passphrase. [Recovery](docs/guides/TROUBLESHOOTING.md)
 
 ## Platform support
 
+PeerUnlock separates its platform-independent protocol and peer-to-peer
+transport from each operating system's early-boot integration. The currently
+qualified server runs x86_64 NixOS with a systemd initrd and a directly
+backed LUKS2 volume.
+
 | Platform | Client | Server |
 | --- | --- | --- |
-| Linux x86_64 | Standalone | Qualified NixOS integration |
-| Linux ARM64 | Standalone | Daemon available. Server integration unqualified. |
-| Apple Silicon macOS | Standalone | — |
-| Android (arm64-v8a and x86_64) | [Official app and system requirements](https://github.com/peerunlock/peerunlock-android) | — |
-
-The qualified server uses a NixOS systemd initrd to unlock a directly backed
-LUKS2 volume. [Server requirements](docs/guides/NIXOS.md) · [Platform limits](docs/releases/v0.1.0.md)
+| Linux x86_64 | [Standalone CLI](docs/guides/LINUX.md) or [Nix](#install-with-nix) | [Qualified NixOS integration](docs/guides/NIXOS.md) |
+| Linux ARM64 | [Standalone CLI](docs/guides/LINUX.md) or [Nix](#install-with-nix) | Daemon available. Server integration unqualified. |
+| Apple Silicon macOS | [Standalone CLI](docs/guides/MACOS.md) or [Nix](#install-with-nix) | — |
+| Android 11 or later (arm64-v8a and x86_64) | [Official app](https://github.com/peerunlock/peerunlock-android#download-and-install) | — |
 
 ## Install and configure
 
-1. **Install a client and create its identity.** On Android, follow the app’s
-   [installation and verification instructions](https://github.com/peerunlock/peerunlock-android#download-and-install).
-   On desktop, install with Nix below or verify your standalone archive against
-   `SHA256SUMS`, then run `peerunlock init`.
-   [Linux installation](docs/guides/LINUX.md) · [Apple Silicon installation](docs/guides/MACOS.md)
-2. **Authorize the client on your server.** Verify the public ID shown by
-   the app’s Identity screen or by `peerunlock id`. Add it to the server’s
-   allowlist and deploy the boot entry for your LUKS2 volume with early
-   networking enabled. Keep a known-good boot entry. [NixOS server setup](docs/guides/NIXOS.md)
+PeerUnlock is [experimental](SECURITY.md) before v1.0.0. Match the desktop
+CLI or the Android app's **bundled native library** to the booted daemon
+release. [Matching releases and platform limits](docs/guides/README.md#matching-releases) · [Upgrade and rollback](docs/guides/UPGRADING.md)
+
+1. **Install a client and create its identity.** On desktop, install with
+   [Nix](#install-with-nix) or verify the standalone archive for your platform
+   against `SHA256SUMS`, then run `peerunlock init`. On Android,
+   [verify and install the signed APK](https://github.com/peerunlock/peerunlock-android#download-and-install)
+   and create an identity in the app.
+2. **Authorize the client on your server.** Use a trusted channel to verify
+   the public ID shown by `peerunlock id` or the app’s **Identity** screen.
+   Add it to the server’s allowlist and [install the boot entry](docs/guides/NIXOS.md)
+   with early networking enabled. Keep a known-good boot entry.
 3. **Enroll the server on your client.** Verify the server’s public ID at
    its console, then pin it with **Add server** on Android or `peerunlock pair`
    on desktop. Test a console unlock with networking disconnected before your
    first remote boot. [Quickstart](docs/guides/QUICKSTART.md)
 
-PeerUnlock is experimental before v1.0.0. Match the desktop CLI or the Android
-app’s bundled PeerUnlock library to the booted daemon release. Android v0.1.0
-and [v0.2.1](https://github.com/peerunlock/peerunlock-android/releases/tag/v0.2.1)
-bundle PeerUnlock v0.1.2. Keep the v0.1.2 daemon if you rely on either app.
-The [v0.1.3 native release](docs/releases/v0.1.3.md) is separate from the app.
-
 ### Install with Nix
 
-`github:peerunlock/peerunlock-nixos` is the recommended Nix interface for
-published releases. To install the v0.1.2 client on Linux or Apple Silicon,
-use the distribution's version tag.
+With flakes enabled, install the published desktop client from the official
+[Nix distribution](https://github.com/peerunlock/peerunlock-nixos#install-the-client).
 
 ```sh
-nix profile add github:peerunlock/peerunlock-nixos/v0.1.2#peerunlock
+nix profile add github:peerunlock/peerunlock-nixos/v0.1.3#peerunlock
 peerunlock --version
 ```
 
-Expect `peerunlock 0.1.2`. For a declarative installation, pin the same
-distribution input on both machines. It provides the client package and a
-NixOS module that selects the matching prebuilt daemon. [NixOS and Home Manager examples](https://github.com/peerunlock/peerunlock-nixos#install-with-nixos-or-home-manager) · [Server setup](docs/guides/NIXOS.md#import-the-module)
-
-For development, use the application flake at `github:peerunlock/peerunlock/<revision>`
-or run `nix shell .#peerunlock` from its checkout. Build the client and daemon
-from the same source revision. [Development instructions](CONTRIBUTING.md)
+Expect `peerunlock 0.1.3`. Continue with [client enrollment](docs/guides/QUICKSTART.md#set-up-the-two-machines).
+For declarative installs, see the
+[NixOS and Home Manager examples](https://github.com/peerunlock/peerunlock-nixos#install-with-nixos-or-home-manager).
 
 ## Security
 
@@ -90,10 +92,10 @@ The client checks the server's pinned identity before prompting and again
 before sending the passphrase. The server checks each client's identity
 against its allowlist before accepting requests.
 
-By default, the client uses Iroh's public discovery service to find the server.
-The peers can connect directly or through a public relay.
-Both paths require end-to-end encryption. A relay can see connection metadata
-or interrupt the connection, but it cannot read the passphrase.
+By default, peers use Iroh's public discovery and relay services. You
+don't need to operate any dedicated infrastructure. Connections can be
+direct or relayed. Both require end-to-end encryption with hybrid
+post-quantum key establishment.
 
 ```mermaid
 flowchart LR
@@ -102,23 +104,23 @@ flowchart LR
 ```
 
 Hybrid X25519 and ML-KEM-768 key establishment protects against
-harvest-now, decrypt-later attacks. Under the documented TLS and hybrid
-assumptions, captured traffic stays confidential if either component remains secure.
-Endpoint authentication uses classical Ed25519 signatures. Anyone who copies
-the server's private identity can impersonate it. Unlock only a boot you
-expect, since authentication alone cannot verify boot integrity.
-[Threat model](docs/THREAT-MODEL.md)
+harvest-now, decrypt-later attacks. Under the [documented TLS and hybrid assumptions](docs/THREAT-MODEL.md),
+recorded traffic stays confidential if either component remains secure.
+Endpoint authentication uses classical Ed25519 signatures.
 
-## Learn more
+Public services can observe connection metadata or become unavailable.
+A relay cannot read the passphrase. With a known, reachable UDP address,
+you can [connect directly without discovery or relays](docs/guides/MANAGING-IDENTITIES.md#connect-to-a-known-address).
 
-- [User guides](docs/guides/README.md) collect the installation and recovery instructions.
-- [Managing identities and connections](docs/guides/MANAGING-IDENTITIES.md) covers pairing, revoking a client, and connecting by address.
-- [Troubleshooting](docs/guides/TROUBLESHOOTING.md) explains client messages and local recovery.
-- [Protocol](docs/PROTOCOL.md) describes what the client and daemon exchange.
-- [Security reporting](SECURITY.md) explains how to report a vulnerability privately.
-- [Contributing](CONTRIBUTING.md) covers building and testing PeerUnlock.
-- [Android native archive](review/40-mobile-client-library.md#build-and-consume-the-archive) documents the libraries and Kotlin bindings for app developers.
-- [Roadmap](ROADMAP.md) describes the project’s scope and plans.
+**Anyone who copies the server's private identity can impersonate it.**
+The standard setup puts a plaintext copy in the initrd, readable offline
+on unencrypted boot media. Authentication cannot prove boot integrity or
+physical location. Unlock only a boot you expect.
+[Revoke or replace an identity](docs/guides/MANAGING-IDENTITIES.md#revoke-or-replace-an-identity) · [Report a vulnerability](SECURITY.md)
+
+## For developers
+
+[Build and contribute](CONTRIBUTING.md) · [Protocol](docs/PROTOCOL.md) · [Roadmap](ROADMAP.md) · [Release notes](docs/releases/) · [Engineering and qualification records](review/)
 
 ## License
 

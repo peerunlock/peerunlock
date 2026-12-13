@@ -7,6 +7,23 @@ security requirements in [AGENTS.md](AGENTS.md), the
 Preserve local console recovery when remote unlocking or its dependencies fail.
 Never use real unlocking credentials or encrypted root devices in tests.
 
+## Build from source
+
+For published packages, use the [user guides](docs/guides/README.md).
+For development, build both peers from **the same application commit**.
+A version string or shared ALPN alone cannot establish compatibility.
+
+From a checkout, `nix shell .#peerunlock` provides the development CLI.
+For a development server flake, replace `REVISION` in
+`inputs.peerunlock.url = "github:peerunlock/peerunlock/REVISION";` with the
+full application commit used for the client. Import
+`peerunlock.nixosModules.default`. This module builds the daemon with the
+host package set by default. To select the application's locked package on
+x86_64 Linux, set `boot.initrd.services.peerunlock.package = peerunlock.packages.x86_64-linux.peerunlockd;`.
+The host still supplies the [boot environment](docs/SYSTEMD.md#host-compatibility).
+
+[CLI behavior](docs/USER-FLOWS.md) · [Unprivileged connectivity test](#ping-between-two-machines) · [Android native archive](review/40-mobile-client-library.md#build-and-consume-the-archive) · [Release workflow](docs/RELEASING.md) · [Engineering records](review/)
+
 ## Development validation
 
 From the repository root, use the available Rust environment (`nix develop`

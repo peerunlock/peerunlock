@@ -1,12 +1,13 @@
 # Identity storage and provisioning
 
-This document describes the current file-based identity implementation.
+This reference covers desktop CLI and daemon files. For phone storage, see
+[Android security](https://github.com/peerunlock/peerunlock-android#security).
 For the basic commands, see the [quickstart](guides/QUICKSTART.md#set-up-the-two-machines).
 
 Both `init` and `id` print only the public endpoint ID and a newline to stdout.
 Successful `init` also reports the identity file location on stderr.
 
-For v0.1.0 the canonical public ID is Iroh's native spelling of the 32-byte
+The canonical public ID is Iroh's native spelling of the 32-byte
 public key as 64 lowercase hexadecimal characters. This fixed length and
 native format allow direct use with Iroh tools. Most routine commands use
 enrolled aliases. Base58 offers too little practical benefit to justify an
