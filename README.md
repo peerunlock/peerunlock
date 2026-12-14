@@ -10,7 +10,7 @@
 When a server restarts, you can check its status and enter its disk passphrase
 from the desktop CLI or an enrolled Android phone before remote login is available.
 Every unlock requires your approval. On eligible Android devices, you can
-[use biometrics](https://github.com/peerunlock/peerunlock-android#enroll-and-unlock)
+[use biometrics](https://github.com/peerunlock/peerunlock-android#biometric-unlocking)
 to authorize each use of a saved passphrase.
 The ordinary console prompt stays available if the network is down.
 
@@ -68,23 +68,16 @@ release. [Matching releases and platform limits](docs/guides/README.md#matching-
    Add it to the server’s allowlist and [install the boot entry](docs/guides/NIXOS.md)
    with early networking enabled. Keep a known-good boot entry.
 3. **Enroll the server on your client.** Verify the server’s public ID at
-   its console, then pin it with **Add server** on Android or `peerunlock pair`
-   on desktop. Test a console unlock with networking disconnected before your
-   first remote boot. [Quickstart](docs/guides/QUICKSTART.md)
+   its console, then pin it with `peerunlock pair` on desktop or
+   [enroll it on Android](https://github.com/peerunlock/peerunlock-android#enroll-and-unlock).
+   Test a console unlock with networking disconnected before your first
+   remote boot. [Quickstart](docs/guides/QUICKSTART.md)
 
 ### Install with Nix
 
-With flakes enabled, install the published desktop client from the official
-[Nix distribution](https://github.com/peerunlock/peerunlock-nixos#install-the-client).
-
-```sh
-nix profile add github:peerunlock/peerunlock-nixos/v0.1.3#peerunlock
-peerunlock --version
-```
-
-Expect `peerunlock 0.1.3`. Continue with [client enrollment](docs/guides/QUICKSTART.md#set-up-the-two-machines).
-For declarative installs, see the
-[NixOS and Home Manager examples](https://github.com/peerunlock/peerunlock-nixos#install-with-nixos-or-home-manager).
+With flakes enabled, install the matching desktop client in your
+[Nix profile](https://github.com/peerunlock/peerunlock-nixos#install-the-client)
+or with [NixOS or Home Manager](https://github.com/peerunlock/peerunlock-nixos#install-with-nixos-or-home-manager).
 
 ## Security
 

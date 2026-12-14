@@ -15,8 +15,7 @@ Never automate a retry. [Desktop unlock results](#interpret-an-unlock-result)
 First check whether normal login works. PeerUnlock stops during boot, so
 **unreachable can mean the server has already started**. If it is still at
 the disk prompt, compare the [client and booted daemon releases](README.md#matching-releases)
-and check the network below. On Android, long-press the server and open
-**Details** for diagnostics.
+and check the network below.
 
 ### Desktop status and errors
 
@@ -31,24 +30,15 @@ and check the network below. On Android, long-press the server and open
 
 ### Android status and errors
 
-The age beside a status shows how long the app has observed that status.
-Open **Details** for the time of the last completed check. **Last unlock**
-shows a separate result and age that survive an app restart.
+The app reports [current status](https://github.com/peerunlock/peerunlock-android#check-server-status)
+separately from the [last unlock result](https://github.com/peerunlock/peerunlock-android#unlock-with-a-passphrase).
+Check boot completion independently.
+[Biometric unlocking](https://github.com/peerunlock/peerunlock-android#biometric-unlocking) · [App recovery](https://github.com/peerunlock/peerunlock-android#troubleshooting-and-recovery)
 
-- **Unknown** or **Unreachable** — tap the row to refresh.
-- **Successful** means the volume opened. **Verified** under **Biometric
-  unlocking** means the app previously observed an unlock after submitting
-  that saved passphrase. Check normal boot separately in both cases.
-- **Client authorization failed** — compare the public ID under **Identity**
-  with the allowlist in the booted entry. For **Server identity verification
-  failed**, stop and check the server ID through a trusted channel.
-- **No pending unlock** or **Unlock unavailable** — check the local prompt
-  and the configured target. **Still locked** means another request appeared.
-  Verify the target before a fresh attempt. The app removes a saved passphrase
-  after a new request and offers manual entry.
-- **Network session cleanup failed** — check any uncertain unlock independently
-  first. If the app stalls, force stop PeerUnlock in Android settings and
-  reopen it. Keep the app data intact. [App recovery and biometric settings](https://github.com/peerunlock/peerunlock-android#enroll-and-unlock)
+For **Client authorization failed**, compare the phone's public ID with the
+allowlist in the **booted** entry. For **Server identity verification failed**,
+stop and verify the server ID through a trusted channel. If another request
+appears after submission, check the target at the console before trying again.
 
 ### Check the early boot network
 

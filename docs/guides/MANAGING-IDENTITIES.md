@@ -19,9 +19,8 @@ Discovery cannot verify an ID for you.
    ASCII letter and contain up to 32 lowercase ASCII letters, digits or
    hyphens. Check the saved ID, then check status at the next disk prompt.
 
-To forget `backup`, run `peerunlock unpair backup` or long-press the Android
-row and choose **Remove**. This only changes the local enrollment. The server
-still authorizes that client.
+Running `peerunlock unpair backup` or removing a server on Android only
+changes the local enrollment. The server still authorizes that client.
 
 ## Authorize another client
 
@@ -75,8 +74,10 @@ console and verify what changed before sending another passphrase.
 For a new identity on the same trusted desktop, select a fresh protected file
 with `peerunlock --identity-file "$HOME/.config/peerunlock/replacement.key" init`.
 Use that `--identity-file` with all subsequent commands. The existing server
-pins remain in place. On Android, clearing data or uninstalling destroys
-local enrollment. Revoke the old ID even if you cannot access it on the phone.
+pins remain in place.
+
+For a [lost or compromised phone](https://github.com/peerunlock/peerunlock-android#troubleshooting-and-recovery),
+revoke the old ID even if you can no longer access it.
 
 ### Lost or compromised server identity
 
@@ -89,9 +90,9 @@ local enrollment. Revoke the old ID even if you cannot access it on the phone.
    ID at the console and share it through a trusted channel.
 3. On **every desktop**, run `peerunlock unpair vault` for the affected
    alias and [pair the verified replacement](QUICKSTART.md#3-enroll-the-server-on-the-client).
-   On **Android**, long-press the row, choose **Details**, edit the public ID
-   and tap **Save**. Compare the old and new IDs before choosing **Replace ID**.
-   This removes the saved passphrase. Confirm each new pin before using it.
+   On **Android**, [replacing the pinned ID](https://github.com/peerunlock/peerunlock-android#troubleshooting-and-recovery)
+   removes the saved passphrase. Compare the old and new IDs before
+   replacement and confirm each new pin before using it.
 4. If a passphrase might have reached an impersonator, treat it as exposed.
    Change it locally on all affected volumes and keep independent recovery.
 
@@ -112,8 +113,8 @@ peerunlock status vault --direct-addr 192.0.2.10:61212
 peerunlock unlock vault --direct-addr 192.0.2.10:61212
 ```
 
-On Android, open **Details → Advanced settings**, enter the numeric address
-and port, then save. Clear the address to restore discovery and relay support.
+On Android, the [direct address](https://github.com/peerunlock/peerunlock-android#enroll-and-unlock)
+applies to the enrolled server until you clear it to restore discovery and relays.
 
 The CLI uses the same pin, with public lookup and relay fallback disabled for that invocation. Quote an IPv6 socket address, for example `'[2001:db8::10]:61212'`. The default server also accepts direct connections. An administrator who configures `directOnly = true;` on the server must supply a reachable address to clients. [Listener options](../NIXOS.md#configure-udp-listeners)
 

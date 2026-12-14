@@ -9,8 +9,8 @@ The POSIX shell examples assume Bash or a compatible shell.
 | I want to… | Guide |
 | --- | --- |
 | Set up a server | [NixOS server setup](NIXOS.md) |
-| Install just the desktop client | [Nix](../../README.md#install-with-nix) · [Linux archive](LINUX.md) · [Apple Silicon archive](MACOS.md) |
-| Install the Android app | [Verify the signed APK](https://github.com/peerunlock/peerunlock-android#download-and-install) · [Enroll and unlock](https://github.com/peerunlock/peerunlock-android#enroll-and-unlock) |
+| Install just the desktop client | [Nix](https://github.com/peerunlock/peerunlock-nixos#install-the-client) · [Linux archive](LINUX.md) · [Apple Silicon archive](MACOS.md) |
+| Install the Android app | [Download and install](https://github.com/peerunlock/peerunlock-android#download-and-install) · [Verify the signing identity](https://github.com/peerunlock/peerunlock-android#verify-the-signing-identity) · [Enroll and unlock](https://github.com/peerunlock/peerunlock-android#enroll-and-unlock) |
 | Add another device | [Authorize a client](MANAGING-IDENTITIES.md#authorize-another-client) · [Enroll a server](MANAGING-IDENTITIES.md#add-a-server) |
 | Update or revert an installation | [Upgrade and roll back](UPGRADING.md) |
 | Recover from a failed unlock | [Troubleshooting and local recovery](TROUBLESHOOTING.md) |
@@ -25,7 +25,7 @@ administrator which daemon release is in the **booted** entry.
 | --- | --- | --- |
 | PeerUnlock | [v0.1.3 downloads](https://github.com/peerunlock/peerunlock/releases/tag/v0.1.3) | Desktop CLI and server daemon from the same release |
 | peerunlock-nixos | [v0.1.3 distribution](https://github.com/peerunlock/peerunlock-nixos/tree/v0.1.3) | Prebuilt packages and the matching NixOS module |
-| PeerUnlock Android | [v0.2.2 downloads](https://github.com/peerunlock/peerunlock-android/releases/tag/v0.2.2) | Signed APK with PeerUnlock **0.1.3** built in |
+| PeerUnlock for Android | [v0.2.2 downloads](https://github.com/peerunlock/peerunlock-android/releases/tag/v0.2.2) | Signed APK with bundled native library **0.1.3** |
 
 The Android app has its own version number. Match `mobile_library_version`
 in the app release's `build.json` to the daemon. The `peerunlock-mobile`

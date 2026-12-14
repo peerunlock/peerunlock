@@ -20,31 +20,25 @@ running system alone leaves the old daemon in any previously installed initrd.
 
 ## Update the server and clients
 
-1. Follow the [Nix distribution's update instructions](https://github.com/peerunlock/peerunlock-nixos#pin-update-and-roll-back)
-   with the [matching release tag](NIXOS.md#import-the-module). If migrating from a
-   source build, add the distribution input, replace the old module import
-   and remove any `boot.initrd.services.peerunlock.package` override that
-   selects the old daemon. Preserve the target, identity and current
-   authorized peers. Review the lock changes.
+1. [Update the server's PeerUnlock distribution input](https://github.com/peerunlock/peerunlock-nixos#nixos-and-home-manager)
+   or [switch from a source build](https://github.com/peerunlock/peerunlock-nixos#configure-a-nixos-server).
+   Review the lock changes and any daemon package override. Preserve the
+   target, identity and current allowlist.
 2. [Check the selected daemon version](NIXOS.md#prepare-the-private-identity-and-boot-storage)
    and verify the existing public ID with `id`. Skip `init`.
    [Build and install the boot entry](NIXOS.md#install-the-boot-entry).
    Stop on any failure.
 3. Update each client using its installation method below. Compare
-   `peerunlock --version` or the app's bundled version with the selected
-   daemon. Verify the saved IDs. Stop on any unexpected change.
+   `peerunlock --version` or the app's bundled native library version with
+   the selected daemon. Verify the saved IDs. Stop on any unexpected change.
 4. [Test console recovery and a remote unlock](QUICKSTART.md#test-recovery-then-try-a-remote-boot)
    on the new entry. Confirm normal boot independently before retiring the
    recovery entry.
 
 ### Desktop
 
-- **NixOS or Home Manager** — update the same distribution input in the
-  client flake if separate, then rebuild and activate the client configuration.
-- **Nix profile** — use `nix profile history` to record the current profile
-  version and `nix profile list` to identify the package. If its name is
-  `peerunlock`, run `nix profile remove peerunlock`. Substitute the actual
-  name if different. [Add the new pinned release](../../README.md#install-with-nix).
+- **Nix** — [update a Nix profile](https://github.com/peerunlock/peerunlock-nixos#nix-profile)
+  or [update with NixOS or Home Manager](https://github.com/peerunlock/peerunlock-nixos#nixos-and-home-manager).
 - **Standalone** — verify and extract the new [Linux](LINUX.md) or
   [Apple Silicon](MACOS.md) archive in a fresh directory. Check
   `./peerunlock --version`. On Linux repeat the install step. On macOS,
@@ -54,11 +48,9 @@ running system alone leaves the old daemon in any previously installed initrd.
 
 ### Android
 
-Check `mobile_library_version` in the app release's `build.json`.
-[Verify the signed APK](https://github.com/peerunlock/peerunlock-android#verify-the-signing-identity)
-and install it over the existing app. **Uninstalling or clearing app data
-loses the phone's identity, enrollments and saved passphrases.** Check the
-public ID under **Identity** and the saved servers after updating.
+[Update the app in place](https://github.com/peerunlock/peerunlock-android#update-the-app).
+**Uninstalling or clearing app data removes the phone's identity,
+enrollments and saved passphrases.**
 
 ## Roll back safely
 
@@ -67,15 +59,15 @@ locally. **Disconnect networking before booting an obsolete or suspect entry.**
 It can expose an old listener, private identity or revoked allowlist even if
 you use the console.
 
-Restore the previous distribution input and corresponding lock, keeping
-security fixes, current identities and revocations intact. Rebuild and
+[Roll back the distribution input and lock](https://github.com/peerunlock/peerunlock-nixos#nixos-and-home-manager).
+Keep security fixes, current identities and revocations intact. Rebuild and
 [install the entry](NIXOS.md#install-the-boot-entry). Repeat the recovery
 test. Resume remote use only with a safe, matching client and daemon.
 
-Restore the matching desktop package from its verified archive or previous
-declarative pin. For a Nix profile, `nix profile rollback --to 12` restores
-the **whole profile** if 12 was the retained version you recorded. Use your
-actual number from [Nix profile history](https://nix.dev/manual/nix/2.34/command-ref/new-cli/nix3-profile-rollback.html). A single step back after removing and adding can leave the
-client absent. If Android cannot use the restored release, use the console
+Restore the matching desktop client from its verified archive, declarative
+pin or [Nix profile generation](https://github.com/peerunlock/peerunlock-nixos#nix-profile).
+Profile rollback restores the **whole profile**.
+
+If Android cannot use the restored release, use the console
 or a matching authorized desktop client. Avoid uninstalling the app to
 downgrade. [Recover a lost identity](MANAGING-IDENTITIES.md#revoke-or-replace-an-identity)

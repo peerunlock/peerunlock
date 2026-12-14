@@ -19,14 +19,14 @@ the other person.
 Choose [matching releases](README.md#matching-releases). Each client needs
 its own identity. Reuse it when adding another server.
 
-**Desktop** — install with [Nix](../../README.md#install-with-nix) or a
+**Desktop** — install with [Nix](https://github.com/peerunlock/peerunlock-nixos#install-the-client) or a
 standalone archive for [Linux](LINUX.md) or [Apple Silicon macOS](MACOS.md).
 In Bash or Zsh, as the user who will unlock the server, run `peerunlock init`
 once. Run `peerunlock id` to display the same public ID again.
 
 **Android** — [verify and install the signed APK](https://github.com/peerunlock/peerunlock-android#download-and-install)
-from the matching app release. Open **Identity**, tap **Create identity** once,
-then **Copy public ID**.
+from the matching app release. [Create a client identity](https://github.com/peerunlock/peerunlock-android#enroll-and-unlock)
+and copy its public ID.
 
 ### 2. Authorize the client on the server
 
@@ -50,12 +50,12 @@ peerunlock pair vault "$server_id"
 peerunlock list
 ```
 
-**Android** — tap **Add server**, enter the name and verified public ID,
-leave the direct address blank for normal internet access and tap **Save**.
+**Android** — [enroll the server](https://github.com/peerunlock/peerunlock-android#enroll-and-unlock)
+with the verified public ID.
 
-Check the saved name and ID in `peerunlock list` or in the app (long-press
-the row, then tap **Details**). Saving the ID works offline. The server
-will only answer an authorized client while the early boot service is running.
+Check the saved name and ID in `peerunlock list` or in the app. Saving the
+ID works offline. The server will only answer an authorized client while
+the early boot service is running.
 
 ## Test recovery, then try a remote boot
 
@@ -79,12 +79,12 @@ run `peerunlock unlock vault` in a foreground terminal. Check the displayed
 name, type the LUKS passphrase at the hidden prompt and press Enter once.
 Ctrl-C cancels during entry.
 
-**Android** — pull down to refresh. Tap the **Awaiting unlock** row with
-the arrow. Check the server, enter the passphrase and tap **Unlock**.
-On eligible phones, **Unlock and save** enables [biometric unlocking](https://github.com/peerunlock/peerunlock-android#enroll-and-unlock).
-The app encrypts the saved passphrase. Any eligible strong biometric
-enrolled on the phone can authorize its use. Each unlock still needs
-approval. Keep a separate way to enter the passphrase.
+**Android** — when the app shows **Awaiting unlock**, check the server name
+and [unlock with a passphrase](https://github.com/peerunlock/peerunlock-android#unlock-with-a-passphrase).
+On eligible phones, [biometric unlocking](https://github.com/peerunlock/peerunlock-android#biometric-unlocking)
+requires approval for each use of a saved passphrase. Any eligible strong
+biometric enrolled on the phone can authorize it. Keep the passphrase
+available independently of the phone.
 
 `Target unlocked.` or a **Successful** result means the server observed
 the configured volume open. Someone at the console could have opened it.

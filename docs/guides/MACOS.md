@@ -2,7 +2,7 @@
 
 Use a native Apple Silicon terminal (`uname -m` prints `arm64`). The standalone client runs without Nix. The tested macOS baseline is 15.8.2. Older releases remain unqualified. There is no Intel Mac client.
 
-With Nix, install the published client from the official distribution flake at the tag matching your server. [Install with Nix](../../README.md#install-with-nix)
+[Install with Nix](https://github.com/peerunlock/peerunlock-nixos#install-the-client) using the tag matching your server, or follow the standalone instructions below.
 
 ## Download the standalone client
 

@@ -1,8 +1,8 @@
 # Install the Linux client
 
-Choose [Install with Nix](../../README.md#install-with-nix) or follow the
-standalone instructions below. Both install the desktop client. You don't
-need to install `peerunlockd` on your client.
+[Install with Nix](https://github.com/peerunlock/peerunlock-nixos#install-the-client)
+using the tag matching your server, or follow the standalone instructions
+below. You don't need `peerunlockd` on your client.
 
 ## Download the standalone client
 
